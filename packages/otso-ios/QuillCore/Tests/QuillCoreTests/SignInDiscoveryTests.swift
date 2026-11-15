@@ -18,13 +18,22 @@ final class SignInDiscoveryTests: XCTestCase {
         XCTAssertEqual(connection.micropub.absoluteString,"https://example.com/micropub")
         XCTAssertEqual(connection.scopes,"create update media draft")
     }
-    func testBareDomainIsRejectedUntilSchemeIsProvided() async {
+    func testBareDomainSignsInOverHTTPS() async throws {
+        let connection = try await SignInDiscovery.discover(site:" example.com ",transport:{ request in
+            XCTAssertEqual(request.url?.absoluteString,"https://example.com/")
+            let header = "</auth>; rel=authorization_endpoint, </token>; rel=token_endpoint, </mp>; rel=micropub"
+            return (Data(),HTTPURLResponse(url:request.url!,statusCode:200,httpVersion:nil,headerFields:["Link":header])!)
+        })
+        XCTAssertEqual(connection.me.absoluteString,"https://example.com/")
+        XCTAssertEqual(connection.micropub.absoluteString,"https://example.com/mp")
+    }
+    func testInvalidAddressIsRejectedBeforeAnyRequest() async {
         do {
-            _ = try await SignInDiscovery.discover(site:"example.com",transport:{ _ in
+            _ = try await SignInDiscovery.discover(site:"not a site",transport:{ _ in
                 XCTFail("Invalid input must be rejected before any request")
                 throw QuillError("Unexpected request")
             })
-            XCTFail("A full URL is required")
+            XCTFail("An invalid address must be rejected")
         } catch { XCTAssertTrue(error.localizedDescription.contains("URL")) }
     }
     func testLegacyEndpointDiscoveryNeedsNoNameOrMetadataInput() async throws {
