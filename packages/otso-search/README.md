@@ -29,7 +29,7 @@ On macOS, mount the SMB share in Finder with **Go → Connect to Server** and us
 ```sh
 otso_root="$PWD"
 chronicle_checkout="$HOME/GitHub/chronicle"
-share_data="/Volumes/Files/GitHub/chronicle/data"
+share_data="/Volumes/<share>/chronicle/data"
 run_dir="$(mktemp -d /tmp/otso-chronicle.XXXXXX)"
 mkdir -p "$run_dir/chronicle" "$run_dir/data/otso" "$run_dir/data/search"
 printf 'Snapshot directory: %s\n' "$run_dir"
