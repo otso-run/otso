@@ -63,3 +63,41 @@ test('mastodon: next links are only followed on the same https origin', () => {
   expect(nextLink('<https://evil.example/steal>; rel="next"', root)).toBeNull();
   expect(nextLink('<http://social.example/api>; rel="next"', root)).toBeNull();
 });
+
+test('mastodon: otso auth registers the app, signs in through the browser and keeps the token', async () => {
+  const { oauthBrowser } = await import('../src/core/oauth.js');
+  const { loadCredentials } = await import('../src/core/credentials.js');
+  sandbox();
+  const realOpen = oauthBrowser.open;
+  const seen: Record<string, string> = {};
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = new URL(typeof input === 'string' ? input : input.url);
+    if (url.hostname === '127.0.0.1') return realFetch(input, init);
+    if (url.pathname === '/api/v1/apps') {
+      seen.app = String(init?.body);
+      return Response.json({ client_id: 'cid', client_secret: 'csecret' });
+    }
+    if (url.pathname === '/oauth/token') {
+      seen.token = String(init?.body);
+      return Response.json({ access_token: 'user-token' });
+    }
+    if (url.pathname.endsWith('verify_credentials')) return Response.json({ id: '7', acct: 'me' });
+    return new Response('not mocked', { status: 404 });
+  }) as typeof fetch;
+  // The fake browser approves at once and follows the redirect back to the CLI.
+  oauthBrowser.open = async (consent: string) => {
+    const u = new URL(consent);
+    expect(u.pathname).toBe('/oauth/authorize');
+    expect(u.searchParams.get('scope')).toBe('read');
+    await realFetch(`${u.searchParams.get('redirect_uri')}?code=the-code&state=${u.searchParams.get('state')}`);
+  };
+  try {
+    expect(await authenticate('mastodon', { instance: 'social.example' })).toBe('@me@social.example');
+  } finally {
+    oauthBrowser.open = realOpen;
+  }
+  expect(seen.app).toContain('redirect_uris=http%3A%2F%2F127.0.0.1%3A8765%2Fcallback');
+  expect(seen.token).toContain('code=the-code');
+  const saved = await loadCredentials('mastodon');
+  expect(saved).toMatchObject({ instance: 'social.example', clientId: 'cid', accessToken: 'user-token', accountId: '7' });
+});

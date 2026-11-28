@@ -11,6 +11,9 @@ import { execa } from 'execa';
 export const OAUTH_PORT = 8765;
 export const redirectUri = (port = OAUTH_PORT) => `http://127.0.0.1:${port}/callback`;
 
+/** How the consent page is opened; tests swap this for a fake browser. */
+export const oauthBrowser = { open: (url: string): Promise<unknown> => execa('open', [url]) };
+
 export interface OAuthOptions {
   /** The consent page URL, already carrying client_id, redirect_uri and scope. */
   authorizeUrl: string;
@@ -52,7 +55,7 @@ export async function waitForAuthorizationCode(opts: OAuthOptions): Promise<stri
   const timer = setTimeout(() => settle.reject(new Error('Timed out waiting for the browser sign-in')), opts.timeoutMs ?? 15 * 60_000);
   try {
     opts.log?.(`Opening your browser to sign in. If it doesn't open, visit:\n${url}`);
-    await (opts.openBrowser ?? ((u: string) => execa('open', [u])))(url.toString());
+    await (opts.openBrowser ?? oauthBrowser.open)(url.toString());
     opts.log?.(`Waiting for you to approve in the browser (listening on 127.0.0.1:${port}; keep this terminal open)…`);
     return await done;
   } finally {
