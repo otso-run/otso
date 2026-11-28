@@ -401,8 +401,14 @@ export async function busySources(statuses: { id: string }[]): Promise<Record<st
 
 /** `otso` with no arguments: the app, then a sync if it asked for one. */
 export async function appCommand() {
-  const { runApp, loadAppData } = await import('./app.js');
-  const exit = await runApp({ load: () => loadAppData(busySources), busy: busySources });
+  const { runApp, loadAppData, loadAppDataInWorker, readAppCache, writeAppCache } = await import('./app.js');
+  const exit = await runApp({
+    // Off the main thread so a slow share can't freeze the app; in-process if workers fail.
+    load: () => loadAppDataInWorker().catch(() => loadAppData(busySources)),
+    busy: busySources,
+    cached: () => readAppCache(),
+    save: writeAppCache,
+  });
   if (exit.action === 'sync') await syncCommand([], {});
 }
 

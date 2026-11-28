@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
+import { Database } from 'bun:sqlite';
 import { getConnector, requireConnector, CONNECTORS } from '../connectors/index.js';
 import type { Connector, RunStats } from '../connectors/types.js';
 import { openArchive, keepExportCopy } from './archive.js';
@@ -11,6 +12,7 @@ import { resolveLocalPath } from '../connectors/util.js';
 import { getSourcesDir } from './paths.js';
 import { ensureSourceBlock, getLocalSourcesPath, readSourcesToml } from './sources-config.js';
 import { withLocalStaging } from './staging.js';
+import { journalModeFor } from './storage.js';
 
 /**
  * The engine shared by the CLI commands and the TUI: authenticate, sync and
@@ -85,10 +87,16 @@ function readLastRun(store: ChronicleStore): LastRun | undefined {
   }
 }
 
-async function recordRun(store: ChronicleStore, kind: string, stats: RunStats) {
+/** Saves the run, and the row totals so status can show them without counting. */
+async function recordRun(store: ChronicleStore, kind: string, stats: RunStats, connector: Connector): Promise<Record<string, number>> {
   const run: LastRun = { kind, at: new Date().toISOString(), device: await getDeviceName(), stats };
   store.setState('last_run', JSON.stringify(run));
+  const totals = totalsOf(store, connector);
+  store.setState(ROW_COUNTS_KEY, JSON.stringify(totals));
+  return totals;
 }
+
+const ROW_COUNTS_KEY = 'row_counts';
 
 function totalsOf(store: ChronicleStore, connector: Connector): Record<string, number> {
   return Object.fromEntries(connector.tables.map((t) => [t.name, store.count(t.name)]));
@@ -138,10 +146,10 @@ export async function runSync(id: string, opts: { full?: boolean; log?: Log } = 
         log,
         sourceDir: join(getSourcesDir(), target.dbPath.split('/')[0]),
       });
-      await recordRun(store, 'sync', stats);
+      const totals = await recordRun(store, 'sync', stats, connector);
       if (connector.perDevice) await moveOutOfSharedSource(connector, store, log);
       ok = true;
-      return { source: target.sourceName, dbPath: target.dbPath, stats, notes: [], totals: totalsOf(store, connector), previous };
+      return { source: target.sourceName, dbPath: target.dbPath, stats, notes: [], totals, previous };
     } finally {
       store.close();
       // Don't leave an empty database behind when the very first sync fails.
@@ -200,7 +208,7 @@ export async function runIngest(id: string, inputs: string[], opts: { log?: Log 
         try {
           prepare(store, connector);
           const s = await connector.ingest!({ store, credentials: {}, full: false, log, sourceDir }, archive);
-          await recordRun(store, 'ingest', s);
+          await recordRun(store, 'ingest', s, connector);
           return s;
         } finally {
           store.close();
@@ -236,22 +244,45 @@ export interface SourceStatus {
 function fillFromDb(status: SourceStatus, path: string, tables: Connector['tables']) {
   status.dbExists = existsSync(path) && statSync(path).size > 0;
   if (!status.dbExists) return;
-  // Another Mac's sync can replace this file on the share while we read it
-  // (SQLITE_IOERR_VNODE). The counts are only for display, so carry on
-  // without them rather than failing the whole sync.
-  let store: ChronicleStore | undefined;
+  // Status is for display, and on a network share every SQLite lock is a
+  // round trip and COUNT(*) reads the whole table (minutes for the big
+  // sources). So open read-only, without locks on a share (immutable; those
+  // databases use the rollback journal, see storage.ts), take the totals the
+  // last sync saved, and fall back to the highest rowid, which matches the
+  // count unless rows were deleted. Another Mac's sync can replace the file
+  // while we read it; then the numbers are simply left out.
+  let db: Database | undefined;
   try {
-    store = ChronicleStore.open(path);
-    status.rows = tables.reduce((n, t) => n + store!.count(t.name), 0);
-    status.lastRun = readLastRun(store);
+    const onShare = journalModeFor(path) === 'delete';
+    db = new Database(onShare ? `file:${encodeURI(path).replace(/[?#]/g, encodeURIComponent)}?immutable=1` : path, { readonly: true });
+    const state = (key: string) => (db!.query('SELECT value FROM _otso_sync WHERE key = ?').get(key) as { value: string } | null)?.value;
+    const saved = parseJson<Record<string, number>>(state(ROW_COUNTS_KEY));
+    status.rows = tables.reduce((n, t) => {
+      if (typeof saved?.[t.name] === 'number') return n + saved[t.name];
+      try {
+        return n + ((db!.query(`SELECT MAX(rowid) AS n FROM "${t.name.replace(/"/g, '""')}"`).get() as { n: number | null }).n ?? 0);
+      } catch {
+        return n; // no such table yet
+      }
+    }, 0);
+    status.lastRun = parseJson<LastRun>(state('last_run'));
   } catch {
     // leave rows and lastRun unset
   } finally {
     try {
-      store?.close();
+      db?.close();
     } catch {
       // already gone
     }
+  }
+}
+
+function parseJson<T>(raw: string | undefined): T | undefined {
+  if (!raw) return undefined;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return undefined;
   }
 }
 
