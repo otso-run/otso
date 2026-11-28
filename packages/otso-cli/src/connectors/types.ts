@@ -26,6 +26,8 @@ export interface AuthField {
 
 export interface AuthSpec {
   setupUrl: string;
+  /** Signing in happens in the browser during verify, so `otso auth` shouldn't also open setupUrl. */
+  browserSignIn?: boolean;
   instructions: string[];
   fields: AuthField[];
   /** Resolves to a label for the account (username) or throws. */

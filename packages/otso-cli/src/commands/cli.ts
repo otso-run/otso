@@ -77,7 +77,7 @@ export async function authCommand(id: string, opts: { logout?: boolean; open?: b
     console.log(`\n${c.displayName}\n`);
     for (const line of c.auth.instructions) console.log(`  ${line}`);
     console.log(`\n  ${c.auth.setupUrl}\n`);
-    if (opts.open !== false && process.stdout.isTTY) await openUrl(c.auth.setupUrl);
+    if (opts.open !== false && process.stdout.isTTY && !c.auth.browserSignIn) await openUrl(c.auth.setupUrl);
 
     const input: Record<string, string> = {};
     for (const f of c.auth.fields) {
