@@ -205,7 +205,7 @@ const fmtTime = (iso: string) => {
     : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 };
 
-/** "7,633 events stored in total · previous sync 3:39 PM from caseys-macbook-pro" */
+/** "7,633 events stored in total · previous sync 3:39 PM from macbook-pro" */
 export function describeStored(
   r: { source: string; totals?: Record<string, number>; previous?: { at: string; device?: string } },
   requested?: string

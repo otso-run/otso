@@ -113,7 +113,7 @@ export function willSync(state: PanelState, id: string): boolean {
   return state.checked.has(id) && !state.archived.has(id);
 }
 
-/** "connected as casey", "not connected: otso auth arena", "app not on this Mac" */
+/** "connected as alex", "not connected: otso auth arena", "app not on this Mac" */
 export function statusLabel(s: SourceStatus, archived = false): { text: string; ok: boolean } {
   if (archived) return { text: 'archived (every Mac)', ok: false };
   if (s.kind === 'api') return s.connected ? { text: `connected${s.account ? ` as ${s.account}` : ''}`, ok: true } : { text: 'not connected', ok: false };
