@@ -52,7 +52,36 @@
   let searchInput: HTMLInputElement | null = $state(null);
   let timelineBuckets = $state<TimelineBucket[]>([]);
   let showSources = $state(false);
-  const PAGE_SIZE = 500;
+  // Rows fetched per request. The table only draws what's on screen and asks
+  // for the next page as you scroll, and a page costs the server one snippet
+  // per row, which is the slow part of a broad search.
+  const PAGE_SIZE = 100;
+
+  // The query the results on screen are for. The timeline follows this rather
+  // than every keystroke.
+  let searchedQuery = $state('');
+
+  // Typing waits for a pause before searching, and each request for a fresh
+  // result list takes a number so a slow, older response can't overwrite a
+  // newer one.
+  const SEARCH_DELAY_MS = 150;
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  let requestSeq = 0;
+
+  function startRequest(): number {
+    clearTimeout(searchTimer);
+    pendingFilterFetch = false;
+    return ++requestSeq;
+  }
+
+  function handleQueryInput() {
+    clearTimeout(searchTimer);
+    if (!query.trim()) {
+      doSearch();
+      return;
+    }
+    searchTimer = setTimeout(doSearch, SEARCH_DELAY_MS);
+  }
 
   // Load more results when scrolling
   async function handleLoadMore() {
@@ -81,9 +110,10 @@
       url += `&sources=${encodeURIComponent(Array.from(sources).join(','))}`;
     }
 
+    const seq = requestSeq;
     const res = await fetch(url);
     const data = await res.json();
-    results = [...results, ...data.results];
+    if (seq === requestSeq) results = [...results, ...data.results];
     loading = false;
   }
 
@@ -304,9 +334,12 @@
   });
 
   async function loadRecent() {
+    const seq = startRequest();
+    searchedQuery = '';
     clearResults();
     const res = await fetch(`/api/search?q=&recent=1&limit=${PAGE_SIZE}`);
     const data = await res.json();
+    if (seq !== requestSeq) return;
     totalCount = data.total ?? data.results.length;
     results = data.results;
     serverFacets = data.facets;
@@ -325,10 +358,13 @@
     selectedCategories = new Set();
     dateRange = null;
     selectedIdx = 0;
+    const seq = startRequest();
+    searchedQuery = query.trim();
     clearResults();
 
     const res = await fetch(`/api/search?q=${encodeURIComponent(query)}&limit=${PAGE_SIZE}`);
     const data = await res.json();
+    if (seq !== requestSeq) return;
     totalCount = data.total ?? data.results.length;
     results = data.results;
     serverFacets = data.facets;
@@ -378,6 +414,7 @@
   }
 
   async function browseSource() {
+    const seq = startRequest();
     pendingFilterFetch = true;
     clearResults();
 
@@ -407,6 +444,7 @@
     const sources = sourcesToQuery.join(',');
     const res = await fetch(`/api/search?q=&sources=${encodeURIComponent(sources)}&limit=${PAGE_SIZE}`);
     const data = await res.json();
+    if (seq !== requestSeq) return;
     totalCount = data.total ?? data.results.length;
     results = data.results;
     searchTime = data.time;
@@ -435,6 +473,7 @@
   }
 
   async function browseCategory() {
+    const seq = startRequest();
     pendingFilterFetch = true;
     clearResults();
     // Get all sources in selected categories
@@ -450,6 +489,7 @@
 
     const res = await fetch(`/api/search?q=&sources=${encodeURIComponent(sources)}&limit=${PAGE_SIZE}`);
     const data = await res.json();
+    if (seq !== requestSeq) return;
     totalCount = data.total ?? data.results.length;
     results = data.results;
     searchTime = data.time;
@@ -478,6 +518,7 @@
 
   async function fetchDateRangeResults() {
     if (!dateRange) return;
+    const seq = startRequest();
     pendingFilterFetch = true;
     clearResults();
 
@@ -499,6 +540,7 @@
 
     const res = await fetch(url);
     const data = await res.json();
+    if (seq !== requestSeq) return;
     totalCount = data.total ?? data.results.length;
     results = data.results;
     serverFacets = data.facets;
@@ -508,6 +550,7 @@
 
   async function fetchFilteredResults() {
     if (!query.trim()) return;
+    const seq = startRequest();
     pendingFilterFetch = true;
     clearResults();
 
@@ -550,6 +593,7 @@
     }
     const res = await fetch(url);
     const data = await res.json();
+    if (seq !== requestSeq) return;
 
     totalCount = data.total ?? data.results.length;
     results = data.results;
@@ -586,7 +630,7 @@
           type="search"
           bind:value={query}
           bind:this={searchInput}
-          oninput={doSearch}
+          oninput={handleQueryInput}
           placeholder={searchPlaceholder}
           enterkeyhint="search"
           autocapitalize="off"
@@ -668,7 +712,7 @@
     <!-- Timeline histogram (sticky bottom) -->
     <div class="timeline-container">
       <TimelineHistogram
-        {query}
+        query={searchedQuery}
         sources={timelineSources}
         expanded={showTimeline}
         {dateRange}
