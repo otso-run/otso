@@ -22,6 +22,7 @@ Typical flow:
   otso auth arena                  connect an API source (token saved to ~/.otso/config)
   otso sync arena                  fetch new data (safe to repeat; run it on a schedule)
   otso ingest spotify ~/Downloads/my_spotify_data.zip
+  otso ingest apple-music ~/Downloads/Apple\\ Media\\ Services*.zip
   otso sync safari                 read a local macOS database
   otso index                       rebuild the search index from data/sources
   otso schedule install --every 60 sync every hour from this Mac (launchd)
@@ -72,6 +73,22 @@ program
   .description('Process a downloaded export (zip, folder, json or csv); without a file, shows how to get one')
   .option('-i, --index', 'Run the indexer afterwards')
   .action(async (source, files, opts) => (await import('../src/commands/cli.js')).ingestCommand(source, files, opts));
+
+program
+  .command('scrobble <source>')
+  .description('Opt-in: send plays Last.fm is missing (apple-music) to Last.fm; a dry run unless --send')
+  .option('--csv <path>', 'Also write the missing plays to a CSV')
+  .option('--send', 'Scrobble the recent ones (asks first; Last.fm ignores old timestamps)')
+  .option('--max-age-days <days>', 'With --send: only plays newer than this', '14')
+  .option('-y, --yes', "With --send: don't ask for confirmation")
+  .action(async (source, opts) => {
+    try {
+      await (await import('../src/commands/scrobble.js')).scrobbleCommand(source, opts);
+    } catch (err) {
+      console.error(`\n✗ ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    }
+  });
 
 program
   .command('index')

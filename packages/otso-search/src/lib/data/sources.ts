@@ -23,6 +23,7 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
   // Listen (Music)
   'spotify': { label: 'Spotify', cat: 'listen', icon: '●' },
   'lastfm': { label: 'Last.fm', cat: 'listen', icon: '♪' },
+  'apple-music': { label: 'Apple Music', cat: 'listen', icon: '♫' },
   'applemusic': { label: 'Apple Music', cat: 'listen', icon: '♫' },
 
   // Read (Podcasts/Video/Articles)

@@ -126,6 +126,41 @@ export const SOURCE_METADATA: Record<string, SourceMeta> = {
   // MEDIUM - Export Required
   // ═══════════════════════════════════════════════════════════════
 
+  'apple-music': {
+    name: 'apple-music',
+    displayName: 'Apple Music',
+    description: 'Play history from the Apple privacy export',
+    category: 'music',
+    complexity: 'medium',
+    extractionType: 'export',
+    settingsUrl: 'https://privacy.apple.com/',
+    expectedFilePatterns: ['Apple Media Services*.zip'],
+    exportInstructions: [
+      {
+        step: 1,
+        title: 'Open Data and Privacy',
+        description: 'Sign in at privacy.apple.com and choose "Request a copy of your data"',
+        action: { type: 'open_url', url: 'https://privacy.apple.com/' },
+      },
+      {
+        step: 2,
+        title: 'Pick Apple Media Services',
+        description: 'Tick "Apple Media Services information", which holds Apple Music play activity',
+      },
+      {
+        step: 3,
+        title: 'Wait for Email',
+        description: 'Apple emails you when the export is ready (up to 7 days)',
+        action: { type: 'wait_for_file', patterns: ['Apple Media Services*.zip'] },
+      },
+      {
+        step: 4,
+        title: 'Download',
+        description: 'Download every part; each zip can be processed as it arrives',
+      },
+    ],
+  },
+
   spotify: {
     name: 'spotify',
     displayName: 'Spotify',

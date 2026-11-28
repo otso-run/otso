@@ -11,6 +11,7 @@ import { notion } from './notion.js';
 import { todoist } from './todoist.js';
 import { granola } from './granola.js';
 import { spotify } from './spotify.js';
+import { appleMusic } from './apple-music.js';
 import { claude } from './claude.js';
 import { linkedin } from './linkedin.js';
 import { twitter } from './twitter.js';
@@ -43,6 +44,7 @@ export const CONNECTORS: Connector[] = [
   granola,
   // Archive exports
   spotify,
+  appleMusic,
   claude,
   linkedin,
   twitter,
