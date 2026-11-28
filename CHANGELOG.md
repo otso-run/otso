@@ -32,6 +32,7 @@ All notable changes to Otso are recorded here. The format is based on
 - `otso auth notion` and `otso sync notion` keep Notion pages up to date through an integration token, instead of relying on a one-time export. Synced pages replace their exported copies, only pages edited since the last sync are fetched, and pages you trash are removed. [#55](https://github.com/otso-run/otso/pull/55)
 - `otso auth todoist` and `otso sync todoist` bring in Todoist tasks, open and completed, with project, labels and due dates. The first sync reaches back to when you joined Todoist; after that only changes are fetched, each completion of a repeating task is kept, and deleted tasks are removed. [#54](https://github.com/otso-run/otso/pull/54)
 - `otso sync timing` reads app and document usage from the Timing app's database, so Timing stays current instead of stopping where the Chronicle import ended. It continues an existing Timing archive from its newest entry rather than reading the whole history again, re-reads the last week each run to pick up project changes, and removes entries deleted in Timing. No Full Disk Access needed. [#44](https://github.com/otso-run/otso/pull/44)
+- `otso auth bluesky` and `otso sync bluesky` bring in your Bluesky posts and replies, reposts, likes and bookmarks, with the text of the posts you liked or reposted. It signs in with an app password, so scheduled syncs keep working until you revoke it, and later syncs only fetch what's new. [#66](https://github.com/otso-run/otso/pull/66)
 
 ### Changed
 
