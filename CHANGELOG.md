@@ -37,6 +37,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Changed
 
+- Twitter account sources in Otso Search are labelled `Twitter/X · <handle>` for any account, instead of only two built-in ones. Docs and examples no longer use one person's names or paths. [#69](https://github.com/otso-run/otso/pull/69)
 - A bare `otso sync` now includes every local app installed on this Mac, not only ones some Mac had synced before, so a newly installed browser or app isn't silently skipped. Untick any you don't want in `otso config sources`. [#61](https://github.com/otso-run/otso/pull/61)
 - `otso sync` runs `otso index` afterwards when at least one source synced, so search stays current without `--index`. Turn it off with `otso config set index-after-sync off` (or in `otso config sources`), or skip it once with `--no-index`. A scheduled sync installed without `--index` now follows this setting too, so on a Mac that doesn't hold the index, turn it off there. [#61](https://github.com/otso-run/otso/pull/61)
 - `otso index` picks up edited rows. When a source row changes, or a `sources.toml` query starts selecting more, its search entry is replaced on the next build, so `otso index --fresh` is no longer needed after changing a query. Queries can also return a `metadata` JSON column that shows in the result detail. [#38](https://github.com/otso-run/otso/pull/38)
