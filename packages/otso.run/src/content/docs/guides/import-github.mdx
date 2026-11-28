@@ -1,30 +1,19 @@
 ---
-title: Import from GitHub
-description: Bring GitHub activity into Otso.
+title: Sync GitHub
+description: Bring your GitHub repositories, stars and activity into Otso.
 sidebar:
-  order: 6
+  order: 8
 ---
 
-Track your commits, issues, and stars.
-
-## Token and permissions
-
-Create a personal access token with `repo` and `read:user` scopes and store it in `GITHUB_TOKEN`.
-
-## Fetch events
-
 ```bash
-otso import github <username>
+otso auth github
+otso sync github
 ```
 
-The importer walks the Events API and upserts each action.
+`otso auth github` opens GitHub's page for a new fine-grained personal access token. A read-only token is enough, and no repository permissions are needed for public activity and stars. Otso checks the token before saving it.
 
-## Mapping
+## What comes in
 
-- Push and merge events → `entry` with commit URLs.
-- Issues and PRs → `entry` with labels mapped to tags.
-- Stars → `bookmark` events.
-
-## Rate limits
-
-GitHub allows 5k requests/hour. The importer sleeps and resumes when limits are reached.
+- Your repositories
+- Repositories you starred
+- Your recent activity

@@ -1,0 +1,16 @@
+---
+/** A grayed-out block for something that isn't built yet. */
+interface Props {
+        title?: string;
+        status?: 'planned' | 'in progress';
+}
+const { title, status = 'planned' } = Astro.props;
+---
+
+<div class="otso-planned not-content">
+        <div class="otso-planned-head">
+                <span class="otso-planned-title">{title}</span>
+                <span class="otso-pill" data-status={status}>{status}</span>
+        </div>
+        <slot />
+</div>

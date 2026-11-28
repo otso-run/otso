@@ -1,29 +1,44 @@
 ---
 title: Security & Privacy
-description: Managing secrets, storage boundaries, and privacy rules.
+description: Where Otso keeps credentials and data, and what it never records.
 sidebar:
   order: 5
 ---
 
-Otso is designed to keep sensitive data local and under your control.
+import Planned from '../../../components/Planned.astro';
 
-## Secrets management
+Otso runs on your machines and has no service of its own. Your data goes where you point it and nowhere else.
 
-- Load API keys from environment variables or the OS keychain.
-- Never commit secrets to the repository.
-- Use `.env` for local development and hosting dashboards for production.
+## Credentials
 
-## Visibility rules
+- Tokens and app passwords are saved in `~/.otso/config`, readable only by your user, outside any checkout of the repo.
+- `otso auth` verifies a credential with its service before saving it, and `otso auth <source> --logout` removes it.
+- For scripts, credentials can come from environment variables such as `OTSO_ARENA_ACCESS_TOKEN`.
+- `otso migrate chronicle` never prints the values it copies.
 
-Each event has a `visibility` field:
+## Your data
 
-- `public` – included in feeds and search.
-- `unlisted` – accessible via permalink but excluded from lists.
-- `private` – visible only in local tools.
-- `secret` – stored encrypted; not exported.
+- Source databases live in the sources folder you choose. The search index lives in a local data folder.
+- Personal source definitions go in `~/.otso/config/sources.local.toml`, not in the repo.
+- Local data folders are ignored by git at any depth, so a database copied into the checkout isn't committed by accident.
+- Apps on your Mac are read from a temporary copy of their database. Otso never writes to them.
+- Google Photos import reads metadata only, never the photos.
 
-## Backup and encryption
+## The run log
 
-- Keep regular database snapshots.
-- For SQLite, pair backups with tools like Litestream or LiteFS.
-- Encrypt archives at rest using `age` or similar tools when storing off‑device.
+`~/.otso/logs/runs.jsonl` records each sync and index run: source names, counts, timings and error messages. It never records the data itself.
+
+## Otso Search
+
+- It runs on your machine and reads the local index. If you expose it on your network, anyone who can reach it can search your archive, so put it behind something you trust.
+- Result titles and snippets are shown as text, never as HTML, and only http, https, mailto and file links can be opened. Text from an invite, message or saved page can't run scripts in the search page.
+
+## macOS permissions
+
+Safari, Messages, Notes, Photos, Calendar and Reminders need Full Disk Access for the terminal, or for the background job's `bun` binary, to be read.
+
+## Planned
+
+<Planned title="Visibility levels and encryption">
+	Per-item visibility (public, unlisted, private, secret) and encrypted storage for secret items belong to the publishing design and aren't built. Today nothing is published, and the archive is as private as the disk it's on. Encrypt that disk and its backups.
+</Planned>

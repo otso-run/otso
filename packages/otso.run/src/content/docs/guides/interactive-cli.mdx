@@ -1,114 +1,54 @@
 ---
-title: Interactive CLI
-description: Key features of the Otso CLI's text user interface.
+title: The otso terminal app
+description: One terminal app for choosing sources, syncing, importing, checking status and changing settings.
 sidebar:
   order: 1
 ---
 
-Otso includes an interactive CLI built with a text user interface (TUI) for common tasks:
+import TerminalDemo from '../../../components/TerminalDemo.astro';
+import Planned from '../../../components/Planned.astro';
 
-- Guided imports from other platforms.
-- Duplicate scanning and merge review.
-- Publishing drafts to sites and social networks.
-- Full-text search and tagging.
-- Configuration and plugin management.
-- View building, event tails, data cleanup, and encrypted backups.
+Run `otso` with no arguments (`pnpm otso` inside the repo) and it opens one app for everything. Press a number or use the arrows, enter to open, and esc to go back.
+
+| Key | Section | What it's for |
+| --- | --- | --- |
+| `1` | Sources | What `otso sync` runs on this Mac, and archiving |
+| `2` | Sync now | Leaves the app and syncs the chosen sources |
+| `3` | Import | Connect accounts and bring in exports, step by step |
+| `4` | Status and log | What each source holds, and recent runs |
+| `5` | Settings | Index after sync, this Mac's name, where data lives |
+
+Every section is also a plain command, so scripts and schedules don't need the app. See the [command reference](/reference/cli-commands/).
+
+## Sources
+
+<TerminalDemo />
+
+The panel lists every source with its status, how many rows it holds, and when and from which Mac it last synced. If another Mac is syncing a source right now, it says so.
+
+- **Space** ticks or unticks a source for this Mac.
+- **r** puts a source back to the automatic choice.
+- **a** archives or unarchives it, for every Mac.
+- **Enter** saves.
+
+Out of the box, a sync runs every connected account and every supported app installed on this Mac, so a newly installed app is picked up on the next run. Your choices are saved per Mac, and only where they differ from that default. That's how one Mac gets to be the one that syncs a shared source such as Messages: untick it on the others.
+
+The top line turns **Index after sync** on or off.
 
 ## Import
 
-```bash
-$ otso import
-```
+The guided setup walks through choosing sources, connecting an account or requesting an export, and running a first sync. For an export it watches for the downloaded file, so you can leave it open while the archive arrives.
 
-```text
-┌──────────────────────────────────────────────────────────────────────┐
-│ Otso • Import                                                        │
-│----------------------------------------------------------------------│
-│ Choose a platform (↑↓/Enter, type to search):                        │
-│  ▸ Twitter / X                                                       │
-│    Instagram                                                         │
-│    Google Photos                                                     │
-│    Slack                                                             │
-│    YouTube                                                           │
-│    Reddit                                                            │
-│    GitHub                                                            │
-│    ChatGPT                                                           │
-│    Back                                                              │
-└──────────────────────────────────────────────────────────────────────┘
-```
+## Status and log
 
-## Dedupe & Merge
+A table of every source with its type, status, row count and last run, followed by recent sync and index runs. `otso log` has more detail, including which sources are slow or failing.
 
-```bash
-$ otso dedupe resolve
-```
+## Settings
 
-```text
-┌──────────────────────────────────────────────────────────────────────┐
-│ Resolve Duplicates & Merges (↑↓ navigate • Enter open • / search)    │
-│----------------------------------------------------------------------│
-│ 1) [DUP] 0.98  p_9f3  "Sunny day at the lake"   twitter ←→ mastodon  │
-│ 2) [MER] 0.92  p_a1c  Photo + caption + alt text (two variants)      │
-│ 3) [CNF]  —    p_77   Visibility mismatch: public vs private         │
-│----------------------------------------------------------------------│
-│ [A]ccept suggestion  [M]anual merge  [K]eep both  [S]kip  [Q]uit     │
-└──────────────────────────────────────────────────────────────────────┘
-```
+Index after sync, this Mac's name, and where the archive and the index live. Paths are changed with `otso config set`.
 
-## Publish
+## Not in the app yet
 
-```bash
-$ otso publish
-```
-
-```text
-┌──────────────────────────────────────────────────────────────────────┐
-│ Publish • Choose a target                                            │
-│----------------------------------------------------------------------│
-│  ▸ My Site (Micropub, blog view)                                     │
-│    Mastodon (@alex@mastodon.social)                                  │
-│    Bluesky (@alex.bsky.social)                                       │
-│    WordPress (alex.blog)                                             │
-│----------------------------------------------------------------------│
-│ [ Back ]                                                             │
-└──────────────────────────────────────────────────────────────────────┘
-```
-
-## Search
-
-```bash
-$ otso search "sunny day lake"
-```
-
-```text
-┌──────────────────────────────────────────────────────────────────────┐
-│ Search: "sunny day lake"   [↑↓ to scroll • Enter to open • / refine] │
-│----------------------------------------------------------------------│
-│ 1) p_9f3  note  2025-09-08  "Sunny day at the lake"  tags: life,photo│
-│ 2) p_b42  photo 2025-08-21  lake.jpg  alt:"mountain lake"            │
-│ 3) p_a1c  article 2025-07-30 "Lakes I love"                          │
-│----------------------------------------------------------------------│
-│ [ Open ] [ Tag ] [ Publish ] [ Copy link ] [ Back ]                  │
-└──────────────────────────────────────────────────────────────────────┘
-```
-
-## Config
-
-```bash
-$ otso config get
-```
-
-```text
-┌──────────────────────────────────────────────────────────────────────┐
-│ Config                                                               │
-│----------------------------------------------------------------------│
-│ storage.path            ~/.otso                                      │
-│ visibility.default      private                                      │
-│ publish.defaultTargets  [site]                                       │
-│ connect.pollInterval    15m                                          │
-│ web.port                5173                                         │
-│----------------------------------------------------------------------│
-│ [ Edit ] [ Reset ] [ Export ] [ Back ]                               │
-└──────────────────────────────────────────────────────────────────────┘
-```
-
+<Planned title="Search, publishing and merge review">
+	Earlier versions of this page showed terminal screens for search, publishing drafts and reviewing duplicates. Those were sketches and don't exist. Search runs in the browser with Otso Search.
+</Planned>

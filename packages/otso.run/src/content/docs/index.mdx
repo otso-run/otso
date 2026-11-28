@@ -1,102 +1,159 @@
 ---
 title: Otso
-description: Local-first toolkit for archiving, searching, and owning your digital trails.
+description: A local-first archive of your digital life. Sync your accounts, apps and exports into SQLite on your own disks, see what's missing, and search all of it.
 template: splash
 hero:
-  tagline: Archive your digital life. Search everything locally. Own your data.
+  tagline: Keep your own copy of everything you've made, saved and done online. Otso syncs it to your disks, shows you where the gaps are, and searches all of it locally.
   image:
     file: ../../assets/otso.png
   actions:
-    - text: Run Local Search
+    - text: Get started
       link: /tutorials/run-local-search/
       icon: rocket
-    - text: What is Otso?
-      link: /overview/what-is-otso/
+    - text: What works today
+      link: /overview/key-capabilities/
       icon: open-book
+      variant: minimal
 ---
 
-import { Card, CardGrid, Aside } from '@astrojs/starlight/components';
+import { Card, CardGrid } from '@astrojs/starlight/components';
+import CoverageDemo from '../../components/CoverageDemo.astro';
+import TerminalDemo from '../../components/TerminalDemo.astro';
+import MacsDiagram from '../../components/MacsDiagram.astro';
+import SourceGrid from '../../components/SourceGrid.astro';
+import Planned from '../../components/Planned.astro';
+import Status from '../../components/Status.astro';
 
-<Aside type="tip" title="What's Working Now">
-Otso can index 23+ data sources and search them locally via a web UI. Clone the repo, build the indexer, and start searching in minutes.
-</Aside>
+<p class="otso-kicker">Works today <Status is="shipped" /></p>
 
-## Available Now
+## One archive, from 36 sources
+
+Otso reads accounts through their APIs, apps through their own databases on your Mac, and everything else through the export a service will send you. Every run can be repeated safely, and later syncs only fetch what changed. The whole archive is plain SQLite files you can open with anything.
+
+<SourceGrid />
+
+[Every source and what it brings in](/reference/extensions/sources/)
+
+## See what your archive is missing
+
+<div class="otso-split">
+<div>
+
+The Coverage page lines up every source on one time axis. You can see where each archive starts, where it has gaps, and which sources have gone quiet.
+
+- Sources group by category, so all your browsers share one lane that only shows a gap when none of them had anything.
+- Pick the smallest gap worth flagging, drag to zoom, and jump from a gap straight into search.
+- Archive a service you've stopped using. Its data stays searchable, syncs skip it, and it stops being flagged as quiet.
+
+[About the Coverage page](/guides/coverage/)
+
+</div>
+<CoverageDemo />
+</div>
+
+## One archive for all your Macs
+
+<MacsDiagram />
 
 <CardGrid>
-        <Card title="Run Local Search" icon="magnifier">
-          Index your data and search it locally.
-
-          - [Set up the indexer and search UI](/tutorials/run-local-search/)
-          - [Configure data sources](/reference/sources-toml/)
-          - Browse Twitter archives, bookmarks, notes, and more
-        </Card>
-        <Card title="23+ Data Sources" icon="puzzle">
-          Pre-configured extractors for common platforms.
-
-          - **Reading**: Pinboard, Readwise
-          - **Music**: Spotify, Last.fm, Apple Podcasts
-          - **Social**: Twitter/X archives, LinkedIn
-          - **Notes**: Apple Notes, Notion
-          - **Code**: GitHub activity
-          - [Full source list](/reference/sources-toml/#configured-sources)
-        </Card>
-</CardGrid>
-
-## Learn More
-
-<CardGrid stagger>
-        <Card title="Overview" icon="information">
-                What Otso is and why it matters.
-
-		– [What is Otso?](/overview/what-is-otso/)
-
-		– [Key capabilities](/overview/key-capabilities/)
-
-		– [Architecture](/overview/architecture/)
+	<Card title="A shared folder is the source of truth" icon="laptop">
+		Point every Mac at the same folder on a NAS or network share. Messages, Notes and Photos are stored once however many Macs sync them, and browser history is kept per Mac so search can say where a visit came from.
 	</Card>
-        <Card title="Reference" icon="document">
-                Configuration and internals.
-
-                – [sources.toml format](/reference/sources-toml/)
-
-                – [Event model](/reference/event-model/)
-
-                – [Schema mappings](/reference/data-schema-mappings/)
-        </Card>
-        <Card title="Explanations" icon="comment">
-                Concepts and trade‑offs.
-
-                – [POSSE vs PESOS](/explanations/posse-vs-pesos/)
-
-                – [Local‑first choices](/explanations/local-first-choices/)
-
-                – [Event‑driven design](/explanations/event-driven-design/)
-        </Card>
-        <Card title="Ecosystem" icon="external">
-                Alternatives and inspirations.
-
-                – [Related projects](/explanations/ecosystem-alternatives-inspirations/)
-        </Card>
+	<Card title="Two Macs can't write the same source at once" icon="approve-check">
+		Each write takes a lock next to the database. A second Mac skips that source, says which Mac has it, and picks it up on its next run.
+	</Card>
+	<Card title="Hourly sync" icon="seti:clock">
+		`otso schedule install` adds a background job that syncs every hour, or as often as every five minutes. It follows the sources you chose for that Mac.
+	</Card>
+	<Card title="One Mac holds the index" icon="magnifier">
+		The other Macs leave a small marker when they sync something new, and the Mac with the index re-indexes within about a minute. Only one index run happens at a time.
+	</Card>
 </CardGrid>
 
-## Roadmap
+[Set up several Macs](/guides/several-macs/)
 
-These features are planned but not yet implemented:
+## One terminal app
+
+<div class="otso-split flip">
+<div>
+
+Run `otso` and everything is in one place: choose which sources this Mac syncs, sync now, connect an account or bring in an export, check status and recent runs, and change settings.
+
+- The Sources panel shows what each source holds, when it last synced and from which Mac, or that another Mac is syncing it right now.
+- Search is re-indexed after every sync, so new records show up without another step.
+- Every screen is also a plain command for scripts and schedules. `otso --help` lists them.
+
+[Tour the terminal app](/guides/interactive-cli/)
+
+</div>
+<TerminalDemo />
+</div>
+
+## Search that stays fast
 
 <CardGrid>
-        <Card title="Publishing" icon="pencil">
-          Planned: CLI and web UI for publishing.
+	<Card title="Full text across everything" icon="magnifier">
+		One search box over every source, with a timeline, category, source and date filters, and keyboard navigation. Readwise Reader articles are searchable by their full text.
+	</Card>
+	<Card title="Quick on a large archive" icon="rocket">
+		Opening the page, browsing a source or a date range and opening a result take milliseconds, because they no longer read the whole index. Results load 100 at a time as you scroll.
+	</Card>
+	<Card title="On your phone too" icon="phone">
+		Otso Search has a phone layout with touch-sized filters and bottom sheets. Reach it from anywhere you can reach the Mac that runs it.
+	</Card>
+	<Card title="Google Takeout, all of it" icon="document">
+		Search history, Chrome, YouTube, Calendar, Chat, Voice, Maps, Gemini, NotebookLM, Keep, Contacts, Blogger, Groups and Photos metadata each become a source. Gmail is streamed from its mbox, however large.
+	</Card>
+</CardGrid>
 
-          - `otso publish` command
-          - Micropub support
-          - POSSE to Mastodon/Bluesky
-        </Card>
-        <Card title="Live Import" icon="download">
-          Planned: Pull from live APIs.
+<p class="otso-kicker">Not built yet <Status is="planned" /></p>
 
-          - PESOS from Mastodon
-          - Automatic sync jobs
-          - Webmention backfeed
-        </Card>
+## Where Otso is going
+
+Everything in this section is an idea or a prototype. None of it works today, and the pages that describe it are marked **Planned** in the sidebar.
+
+<div class="otso-planned-grid">
+	<Planned title="Publish from your archive">
+		Write a post and send it to your own site over Micropub, then cross-post to Mastodon and Bluesky with a link back.
+	</Planned>
+	<Planned title="iPhone app" status="in progress">
+		A quick-capture Micropub client. There's a composer prototype in the repo. It can't sign in or post yet.
+	</Planned>
+	<Planned title="Search from the terminal">
+		`otso search` exists as a placeholder. For now, search runs in the browser.
+	</Planned>
+	<Planned title="Webmentions">
+		Send and receive replies, likes and reposts, and show the conversation on your own site.
+	</Planned>
+	<Planned title="Enrichment">
+		Clean reading views for saved links, alt text for images, tags and summaries, each with a record of what produced it.
+	</Planned>
+	<Planned title="Plugins and an SDK">
+		A stable way to add sources, publishers and storage without changing Otso itself. Today a source is a connector in the repo.
+	</Planned>
+	<Planned title="Desktop app and site generator">
+		A drag-and-drop desktop shell, and a personal site rendered from your archive with Microformats.
+	</Planned>
+	<Planned title="Beyond the Mac">
+		App connectors and scheduling are macOS only today. Linux and Windows are untested.
+	</Planned>
+</div>
+
+[Roadmap and principles](/overview/roadmap-philosophy/)
+
+## Start here
+
+<CardGrid>
+	<Card title="Run it" icon="rocket">
+		[Set up Otso and search your archive](/tutorials/run-local-search/)
+
+		[Command reference](/reference/cli-commands/)
+	</Card>
+	<Card title="Understand it" icon="open-book">
+		[What Otso is](/overview/what-is-otso/)
+
+		[Architecture](/overview/architecture/)
+
+		[What changed recently](https://github.com/otso-run/otso/blob/main/CHANGELOG.md)
+	</Card>
 </CardGrid>

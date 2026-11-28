@@ -1,0 +1,78 @@
+---
+/**
+ * An illustration of the Sources panel in the otso terminal app. The Mac
+ * names, sources and row counts are made up.
+ */
+type Row = { on: boolean; name: string; status: string; rows: string; last: string; dim?: boolean; busy?: boolean };
+const rows: Row[] = [
+        { on: true, name: 'Readwise', status: 'connected', rows: '4,120', last: '12 min ago · desk-mac' },
+        { on: true, name: 'Raindrop.io', status: 'connected', rows: '1,870', last: '12 min ago · desk-mac' },
+        { on: true, name: 'Safari', status: 'app on this Mac', rows: '8,104', last: '12 min ago · desk-mac' },
+        { on: true, name: 'Calendar', status: 'app on this Mac', rows: '1,932', last: 'syncing now on laptop', busy: true },
+        { on: false, name: 'Messages', status: 'left to laptop', rows: '9,455', last: '1 h ago · laptop' },
+        { on: true, name: 'Obsidian', status: 'app on this Mac', rows: '642', last: '12 min ago · desk-mac' },
+        { on: false, name: 'Foursquare', status: 'archived', rows: '310', last: '3 y ago', dim: true },
+];
+---
+
+<figure class="otso-frame term not-content" aria-label="Illustration of the otso terminal app with sample data">
+        <div class="otso-frame-bar">
+                <span>otso · Sources</span>
+                <span class="otso-sample">sample data</span>
+        </div>
+        <div class="otso-frame-body">
+                <div class="t-line"><span class="acc">▸ [✓]</span> <span class="hi">Index after sync</span> <span class="dim">run otso index after each sync</span></div>
+                <div class="t-line dim t-head"><span></span><span>SOURCE</span><span>STATUS</span><span class="r">ROWS</span><span>LAST SYNC</span></div>
+                {
+                        rows.map((r) => (
+                                <div class:list={['t-line', 't-row', { dim: r.dim }]}>
+                                        <span class={r.on ? 'acc' : 'dim'}>[{r.on ? '✓' : ' '}]</span>
+                                        <span class="hi">{r.name}</span>
+                                        <span>{r.status}</span>
+                                        <span class="r">{r.rows}</span>
+                                        <span class={r.busy ? 'warn' : ''}>{r.last}</span>
+                                </div>
+                        ))
+                }
+                <div class="t-line dim t-foot">space tick · r automatic · a archive · enter save · esc back</div>
+        </div>
+</figure>
+
+<style>
+        .term {
+                margin: 0;
+        }
+        .t-line {
+                white-space: nowrap;
+        }
+        .t-head,
+        .t-row {
+                display: grid;
+                grid-template-columns: 1.8rem 6.5rem 8rem 3rem minmax(10rem, 1fr);
+                gap: 0.6rem;
+        }
+        .t-head {
+                margin-top: 0.6rem;
+        }
+        .t-foot {
+                margin-top: 0.6rem;
+        }
+        .r {
+                text-align: right;
+        }
+        .acc {
+                color: #fb923c;
+        }
+        .hi {
+                color: #fff;
+        }
+        .dim {
+                color: #71717a;
+        }
+        .dim .hi {
+                color: #a1a1aa;
+        }
+        .warn {
+                color: #facc15;
+        }
+</style>

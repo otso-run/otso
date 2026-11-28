@@ -25,7 +25,7 @@ Before starting, ensure you have:
 1. **Clone the repository**
 
    ```bash
-   git clone https://github.com/yourusername/otso.git
+   git clone https://github.com/otso-run/otso.git
    cd otso
    ```
 
@@ -114,6 +114,10 @@ Filter by content type using the category chips:
 - **/** — Focus search box
 
 ## Adding Your Own Data
+
+The easiest way is the `otso` CLI. Run `pnpm otso` from the repo root to open the [terminal app](/guides/interactive-cli/), connect accounts and bring in exports, and it writes the databases and runs the indexer for you. See [Sources](/reference/extensions/sources/) for what it can bring in.
+
+The rest of this section is for adding a database by hand.
 
 ### Data Format Requirements
 
@@ -224,4 +228,5 @@ If parsing fails, events default to the current time with a warning.
 
 - [Configure more sources](/reference/sources-toml/) — Full reference for `sources.toml`
 - [Understand the event model](/reference/event-model/) — How data is stored internally
-- [See the roadmap](/overview/key-capabilities/#on-the-roadmap) — What's coming next
+- [Bring in your own accounts, apps and exports](/reference/extensions/sources/) with the `otso` CLI
+- [See the roadmap](/overview/roadmap-philosophy/) — What's coming next
