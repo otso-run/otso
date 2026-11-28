@@ -5,7 +5,7 @@ import { getCoverage } from '$lib/search/coverage';
 export const GET: RequestHandler = async () => {
   const start = performance.now();
   try {
-    const data = getCoverage();
+    const data = await getCoverage();
     const time = Math.round((performance.now() - start) * 100) / 100;
     console.log(`[coverage] ${data.sources.length} sources in ${time}ms`);
     return json({ ...data, time });
