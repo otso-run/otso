@@ -1,0 +1,42 @@
+---
+title: Check coverage and gaps
+description: Use the Coverage page to see where each source starts, where it has gaps and which have gone quiet.
+sidebar:
+  order: 2
+---
+
+import CoverageDemo from '../../../components/CoverageDemo.astro';
+
+An archive is only as good as what's in it. The Coverage page in Otso Search, at `/coverage`, lines up every source on one time axis so missing stretches are easy to see.
+
+<CoverageDemo />
+
+The picture above is an illustration with made-up data.
+
+## Reading the page
+
+- **A lane** is one source, or one category of sources. Brighter means busier.
+- **A gap** is a stretch with no records at least as long as the threshold you pick.
+- **Quiet** means a source has had nothing since some point in the past. It usually means a sync stopped working or you stopped using the service.
+
+Drag across the lanes or the axis to zoom, or pick a preset range. Selecting a source lists its longest gaps and links to that source in search.
+
+## Grouping by category
+
+Sources group by the same categories search uses. All your browsers share one lane, and that lane only shows a gap when none of them had anything, so switching browsers doesn't look like a hole in your history. Select a group to see its sources, or turn grouping off with **by category**.
+
+## Archiving a source you've stopped using
+
+A service you left years ago will always look quiet. Archive it and it moves to an Archived group at the bottom.
+
+```bash
+otso archive foursquare     # stop syncing it; its data stays searchable
+otso archive                # list archived sources
+otso unarchive foursquare   # sync it again
+```
+
+The Coverage page has archive and unarchive buttons too. The list is kept in the sources folder, so every Mac that syncs into the same folder shares it. Archiving `safari` covers every Mac's Safari history.
+
+## On a phone
+
+The page works on a phone too.

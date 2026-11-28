@@ -1,39 +1,60 @@
 ---
 title: Roadmap & Philosophy
-description: Near‑term roadmap and guiding principles.
+description: What's done, what's next, and the principles behind Otso.
 sidebar:
   order: 5
 ---
 
-## Near‑term roadmap
+import Planned from '../../../components/Planned.astro';
+import Status from '../../../components/Status.astro';
 
-- M1 · Basics: CLI quickstart, SQLite store, Micropub publish to a minimal site, snapshots.
-- M2 · Imports: GitHub, Mastodon, Bluesky, bookmarks/NDJSON; checkpointed pagination; media handling.
-- M3 · POSSE: publish to Mastodon/Bluesky with canonical backlinks; simple retry/backoff.
-- M4 · Webmention: send/receive and show conversations on your site.
-- M5 · Enrichment: Defuddle‑style readability, alt‑text, tags, summaries with provenance.
-- M6 · Search & projections: fast listings and full‑text with strict privacy rules.
-- M7 · Plugins & SDK: stable interfaces, example plugins, testing and docs.
+## Done <Status is="shipped" />
 
-These steps are informed by real platform constraints (e.g., Twitter/X limits, Mastodon app passwords) and a focus on idempotency and safety.
+- **An archive you own.** 36 sources across accounts, Mac apps and exports, stored as SQLite on your own disks.
+- **Search.** Full text across everything, with a timeline, filters and a phone layout, fast on a large archive.
+- **Coverage.** A page that shows gaps and quiet sources, with category grouping and archived sources.
+- **Staying current.** Hourly sync, indexing after each sync, and a run log.
+- **Several Macs.** One shared folder as the source of truth, with locking, per-Mac source choices and one Mac holding the index.
+- **One terminal app** for all of it.
 
-## Guiding principles
+The [changelog](https://github.com/otso-run/otso/blob/main/CHANGELOG.md) has the detail.
 
-- Local‑first by default: keep a copy you control; sync/replicate when useful.
-- Standards‑first: Micropub, IndieAuth, Webmention, Microformats2.
-- Small core, strong edges: plugins add service‑specific logic; the core stays tiny and boring.
-- Idempotent and observable: every operation is safe to retry; events are auditable.
-- Privacy by design: explicit visibility; no secrets in indexes; credentials in env/keychain.
-- Portability: projections you can export (JSON, Markdown) without losing fidelity.
-- Performance: prefer rebuildable projections over complicated live queries.
+## Next <Status is="planned" />
 
-## What this means for you
+Nothing below works yet. The order is a guess, not a promise.
 
-You can start small—import a few sources, publish a note—and grow into more. Because Otso is modular and event‑driven, you can swap storage, add plugins, or change your site without repainting your whole house.
+<div class="otso-planned-grid">
+	<Planned title="More sources" status="in progress">
+		Apple Music play history from the Apple privacy export is in progress. Health, messaging apps and reading services are on the list.
+	</Planned>
+	<Planned title="Search from the terminal">
+		`otso search`, over the same index the web app uses.
+	</Planned>
+	<Planned title="Publish to your own site">
+		Micropub publishing with IndieAuth sign-in, from the command line and an iPhone app.
+	</Planned>
+	<Planned title="POSSE">
+		Cross-post to Mastodon and Bluesky with a link back to the original.
+	</Planned>
+	<Planned title="Webmentions">
+		Send and receive, and show conversations on your site.
+	</Planned>
+	<Planned title="Enrichment">
+		Readable copies of saved pages, alt text, tags and summaries, with a record of what produced them.
+	</Planned>
+	<Planned title="Plugins and SDK">
+		Stable interfaces so sources and publishers can live outside the repo.
+	</Planned>
+	<Planned title="Beyond the Mac">
+		App connectors and scheduling on Linux and Windows.
+	</Planned>
+</div>
 
-This page will outline the short‑term roadmap and the principles guiding Otso’s design.
+## Principles
 
-Planned sections:
-- Milestones and priorities
-- Local‑first trade‑offs
-- IndieWeb alignment and interoperability
+- **Local first.** Keep a copy you control. Nothing in Otso needs a server you don't run.
+- **Your data stays yours.** The archive is plain SQLite. Credentials live outside the repo, and the run log records names, counts and timings, never the data.
+- **Safe to repeat.** Every sync and import can be run again without doubling anything.
+- **Rebuildable.** The index is derived from the archive and can always be rebuilt.
+- **Standards first, when publishing arrives.** Micropub, IndieAuth, Webmention and Microformats rather than something new.
+- **Honest about status.** These docs separate what works from what's planned, and planned pages say so at the top.

@@ -1,101 +1,66 @@
 ---
 title: What Is Otso
-description: A concise introduction to Otso and its core components.
+description: A short introduction to Otso and the parts that work today.
 sidebar:
   order: 1
 ---
 
-import { Aside } from '@astrojs/starlight/components';
+import Planned from '../../../components/Planned.astro';
 
-Otso is a local‑first toolkit that helps you own your content and activity across the web. It indexes your digital trails from dozens of sources and makes them searchable on your machine.
+Otso is a local-first archive of your digital life. It copies what you've made, saved and done across your accounts and apps into SQLite files on your own disks, then indexes them so you can search everything in one place.
 
-## Current Components
+## The parts that work today
 
-These components are working today:
+### otso, the command line and terminal app
 
-### otso-indexer (Rust)
+`otso` gets data in and keeps it current. Run it with no arguments for the terminal app, or use the commands directly.
 
-The indexer reads data from SQLite databases and builds a unified, searchable event store.
+- **36 sources** in three kinds: accounts you sign in to, apps on your Mac, and exports a service sends you. See [Sources](/reference/extensions/sources/).
+- **Repeatable.** Every write is an upsert on a stable id, so syncing or importing the same thing twice changes nothing. Account syncs only fetch what's new.
+- **Scheduled.** `otso schedule install` syncs every hour in the background.
+- **Several Macs, one archive.** Macs can sync into one shared folder without overwriting each other. See [Several Macs](/guides/several-macs/).
 
-- **Configuration-driven** — Add sources via `sources.toml`, no code changes needed
-- **Parallel processing** — Indexes multiple sources concurrently
-- **Transaction-safe** — Batch operations with automatic rollback on failure
-- **Robust parsing** — Handles 15+ timestamp formats automatically
+### otso-indexer
 
-### otso-search (SvelteKit)
+A Rust indexer that reads each source database and builds one event store and a full-text index.
 
-A web UI for searching your indexed data.
+- Sources are described in [`sources.toml`](/reference/sources-toml/), so a new one needs a query, not new indexer code.
+- A routine run only adds what's new and takes seconds. Edited rows replace their old search entries.
+- High-volume sources such as browser history can be rolled up by day, hour or session.
 
-- **Full-text search** — FTS5-powered search across all sources
-- **Timeline histogram** — Visual overview of your activity over time
-- **Category filters** — Filter by source type (reading, music, social, etc.)
-- **Keyboard navigation** — Arrow keys, Enter to open, Escape to close
+### Otso Search
+
+A web app, run on your own machine, over the index.
+
+- Full-text search with a timeline and category, source and date filters.
+- A [Coverage page](/guides/coverage/) that shows where each source starts, where it has gaps and which have gone quiet.
+- A phone layout, and keyboard navigation on the desktop.
 
 ```
-┌─────────────────────────────────────────────────┐
-│  SOURCE DATA (SQLite databases)                 │
-│  Twitter, Pinboard, Spotify, GitHub, etc.       │
-└───────────────────────┬─────────────────────────┘
+ accounts        apps on your Mac        exports
+     │                  │                   │
+     └──────── otso sync / otso ingest ─────┘
                         ▼
-┌─────────────────────────────────────────────────┐
-│  otso-indexer (Rust)                            │
-│  Configurable via sources.toml                  │
-└───────────────────────┬─────────────────────────┘
+      one SQLite database per source
+      (a local folder or a network share)
                         ▼
-┌─────────────────────────────────────────────────┐
-│  Event Store + FTS5 Search Index (SQLite)       │
-└───────────────────────┬─────────────────────────┘
+              otso index (otso-indexer)
                         ▼
-┌─────────────────────────────────────────────────┐
-│  otso-search (SvelteKit)                        │
-│  Timeline · Filters · Full-text search          │
-└─────────────────────────────────────────────────┘
+      event store + full-text index, on a local disk
+                        ▼
+                   Otso Search
 ```
 
-## Planned Components
+## What isn't built yet
 
-<Aside type="note">
-These features are on the roadmap but not yet implemented.
-</Aside>
+<Planned title="Publishing, apps and plugins">
+	Otso started from the idea of an IndieWeb toolkit: publish to your own site, syndicate to social networks, receive webmentions, and extend it all through plugins. None of that works yet. The pages that describe it are marked **Planned** in the sidebar, and the [roadmap](/overview/roadmap-philosophy/) lists what's intended.
+</Planned>
 
-- **CLI** — Commands for import, publish, and maintenance (`otso import`, `otso publish`)
-- **Web dashboard** — Compose posts, review imports, manage accounts
-- **Site generator** — Render posts with Microformats2 and Webmention support
-- **Live API connectors** — PESOS import from Mastodon, Bluesky, and more
+## A mental model
 
-## Supported content types
+1. **Sources** are SQLite databases, one per service or app, that `otso` writes.
+2. **Events** are normalized records the indexer extracts from them.
+3. **The search index** is derived from the events and can be rebuilt at any time with `otso index --fresh`.
 
-The indexer extracts events matching these types:
-
-| Type | Examples |
-|------|----------|
-| Bookmarks | Pinboard saves, Readwise highlights |
-| Listens | Spotify plays, Last.fm scrobbles |
-| Notes | Apple Notes, Notion pages |
-| Posts | Tweets, toots, skeets |
-| Photos | Apple Photos with location/description |
-| Check-ins | Foursquare visits |
-| Tasks | Things to-dos |
-| Events | Calendar entries |
-| Code | GitHub commits, issues, PRs |
-
-## Visibility & privacy
-
-Every item can carry a visibility: `public`, `unlisted`, `private`, or `secret`.
-
-- **Public**: included in search results
-- **Unlisted**: searchable but not in feeds
-- **Private**: visible only in local tools
-- **Secret**: excluded from search indexes entirely
-
-The search projection enforces these rules—private and secret items are never indexed.
-
-## Quick mental model
-
-Think of Otso as an append‑only event log plus projections:
-
-1. **Sources** (SQLite databases with your data)
-2. **Events** (normalized records in a unified store)
-3. **Projections** (FTS5 search index, timeline views)
-
-Projections are rebuildable. If something goes wrong, rebuild from the event store.
+The source databases are the archive, and they are the thing to back up. Everything after them can be regenerated.

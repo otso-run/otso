@@ -1,0 +1,81 @@
+---
+title: Use several Macs with one archive
+description: Keep the archive on a NAS or network share, let every Mac sync into it, and have one Mac hold the search index.
+sidebar:
+  order: 3
+---
+
+import MacsDiagram from '../../../components/MacsDiagram.astro';
+import { Steps } from '@astrojs/starlight/components';
+
+If you use more than one Mac, they can all sync into one archive. The archive lives in a shared folder, and one Mac builds the search index.
+
+<MacsDiagram />
+
+## Set it up
+
+<Steps>
+
+1. **Point every Mac at the shared folder.**
+
+   ```bash
+   otso config set sources-dir /Volumes/<share>/otso/sources
+   otso config set data-dir ~/.otso/data
+   ```
+
+   `sources-dir` is the archive: one database per source. `data-dir` is the search index. Keep the index on a local disk, because the indexer's parallel writes don't work over a network share.
+
+2. **Sync on a schedule on each Mac.**
+
+   ```bash
+   otso schedule install
+   ```
+
+   This syncs every hour. See [Schedule sync](/guides/schedule-sync/).
+
+3. **Choose which Mac syncs what.**
+
+   Open the Sources panel with `otso config sources` on each Mac. Untick a source on one Mac to leave it to another.
+
+4. **Pick the Mac that holds the index.** On that Mac:
+
+   ```bash
+   otso schedule install-watch
+   ```
+
+   It prints the Mac's device name. On every other Mac:
+
+   ```bash
+   otso config set index-device <that name>
+   ```
+
+</Steps>
+
+## What happens after that
+
+- **No overwriting.** Each write takes a `<db>.lock` file next to the database on the share. A second Mac that wants the same source skips it with a note saying which Mac has it, and picks it up on its next run. A lock left by a run that died is cleared after six hours, or straight away when it belonged to this Mac.
+- **Safe copies.** A database is copied to the share under a temporary name and size-checked before it replaces the real one.
+- **One index.** A sync on another Mac that stores something new leaves a small marker on the share. The indexing Mac checks every minute and re-indexes only when there's a marker. The watch, the hourly sync and a manual `otso index` never run at the same time.
+- **Share not mounted.** A sync stops, rather than writing into an empty folder where the share should be.
+
+## What's shared and what's per Mac
+
+| Data | How it's stored |
+| --- | --- |
+| Messages, Notes, Photos, Calendar | One source each. They sync through iCloud, so the same item from two Macs is stored once |
+| Browser history (Safari, Chrome, Arc, Dia, Helium) | One source per Mac, so search shows which Mac a visit came from |
+| Accounts (Readwise, Mastodon and so on) | One source each. Any Mac can sync them |
+| Archived sources | One list, shared by every Mac |
+| Which sources a Mac syncs | Per Mac |
+| Credentials | Per Mac, in `~/.otso/config` |
+
+A Mac's name comes from its hostname the first time, and can be changed with `otso config set device <name>`.
+
+## Undo it
+
+```bash
+otso schedule uninstall-watch     # on the indexing Mac
+otso config unset index-device    # on the others
+```
+
+Without these settings, every Mac indexes for itself.

@@ -6,9 +6,13 @@ Local-first toolkit for archiving, searching, and owning your digital trails.
 
 Otso currently provides:
 
-- **Data Extraction** — Index events from 23+ data sources (Twitter archives, Pinboard, Spotify, GitHub, Apple Notes, and more) via a Rust-based indexer
-- **Unified Search** — SvelteKit web UI with full-text search, timeline histogram, and category filters
-- **Local Storage** — SQLite event store with FTS5 projections, all on your machine
+- **Getting data in** — the `otso` CLI and terminal app bring in 36 sources: accounts (Readwise, Raindrop.io, Mastodon, Bluesky, Notion and more), apps on your Mac (Calendar, Notes, Messages, browsers, Obsidian, Zotero and more) and exports (Google Takeout, Gmail, Claude, Twitter/X)
+- **Unified Search** — SvelteKit web UI with full-text search, timeline histogram, category filters and a phone layout
+- **Coverage** — a page that shows where each source starts, where it has gaps and which have gone quiet
+- **Several Macs, one archive** — a shared folder as the source of truth, with locking, hourly sync and one Mac holding the index
+- **Local Storage** — one SQLite database per source, plus an event store with FTS5 projections, all on your machines
+
+Publishing, the iPhone app and plugins are planned, not built. The docs site marks those pages as planned.
 
 ```
 ┌─────────────────────────────────────────────────┐
@@ -43,7 +47,7 @@ Otso currently provides:
 
 ```bash
 # Clone and install
-git clone https://github.com/yourusername/otso.git
+git clone https://github.com/otso-run/otso.git
 cd otso
 pnpm install
 

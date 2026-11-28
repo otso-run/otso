@@ -7,27 +7,42 @@ sidebar:
 
 ## Glossary
 
-- **Adapter** – Plugin that knows how to talk to an external service.
-- **Event** – An immutable record representing an import, publish, or enrichment.
-- **Projection** – A derived view built from events for fast reads.
-- **POSSE** – Publish on your Own Site, Syndicate Elsewhere.
-- **PESOS** – Publish Elsewhere, Syndicate to Own Site.
+- **Source** – One service, app or export, with its own SQLite database.
+- **Connector** – The code that brings a source in.
+- **Sources folder** – Where the source databases live. This is the archive.
+- **Event** – A normalized record the indexer extracts from a source.
+- **Index** – The event store and full-text index that Otso Search reads. It can always be rebuilt.
+- **Coverage** – How much of your history a source holds, and where it has gaps.
+- **Archived source** – A source you've stopped using. It stays searchable and is no longer synced.
+- **POSSE** – Publish on your Own Site, Syndicate Elsewhere. Planned.
+- **PESOS** – Publish Elsewhere, Syndicate to Own Site. What syncing a social account amounts to.
 
 ## FAQ
 
-### Is Otso open source?
-
-Yes. The code is available under the MIT license.
-
 ### Do I need a server?
 
-No. You can run Otso locally with SQLite and deploy later if desired.
+No. Everything runs on your own machine.
 
-### Can I mix SQLite and Postgres?
+### Does it work on Linux or Windows?
 
-Not in the same project, but you can migrate using the export/import commands.
+App connectors and scheduling are macOS only, and only macOS is tested.
+
+### Where should the archive live?
+
+Anywhere, including a network share. Keep the search index on a local disk.
+
+### What do I back up?
+
+The sources folder. The index can be rebuilt with `otso index --fresh`.
+
+### Can I use more than one Mac?
+
+Yes. See [Several Macs](/guides/several-macs/).
+
+### Can I publish with Otso?
+
+Not yet. Publishing is [planned](/overview/roadmap-philosophy/).
 
 ### How are credentials stored?
 
-Secrets live in environment variables or the OS keychain. They are never committed to your repo.
-
+In `~/.otso/config`, readable only by your user. They are never committed to the repo.
