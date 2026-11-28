@@ -21,6 +21,8 @@ import { NotOnThisMacError } from '../connectors/util.js';
 import { SourceBusyError } from '../core/lock.js';
 import { getDeviceName, ShareNotMountedError, slugDevice } from '../core/device.js';
 import { appendRun, summarizeRun, type SourceRun } from '../core/runlog.js';
+import { markChanged, pendingChanges, readMarkers, recordIndexed, remoteIndexDevice } from '../core/changes.js';
+import { SourceBusyError as IndexBusyError, withSourceLock } from '../core/lock.js';
 import { archive, archivedSources, isArchived, unarchive } from '../core/archived.js';
 
 /**
@@ -166,8 +168,27 @@ export async function syncCommand(ids: string[], opts: { full?: boolean; index?:
     }
   }
   await logRun();
-  if (index && synced) await indexCommand({});
+  // Any rows written, new or re-stored: connectors upsert on stable ids and
+  // don't say whether a stored row actually changed, so count them all and
+  // let the indexer (which skips unchanged rows cheaply) sort it out.
+  const changed = runs.filter((r) => r.ok && (r.inserted ?? 0) + (r.skipped ?? 0) > 0).map((r) => r.name);
+  await markChanged(changed);
+  if (index && synced) await indexOrHandOff(changed);
   if (failed) process.exitCode = 1;
+}
+
+/**
+ * Index here, or, when another Mac holds the index (index-device), leave it
+ * the change marker that sync just wrote; its watch agent picks it up.
+ */
+async function indexOrHandOff(changed: string[]) {
+  const host = await remoteIndexDevice();
+  if (!host) return indexCommand({});
+  console.log(
+    changed.length
+      ? `\nLeft ${changed.length === 1 ? 'a change' : `${changed.length} changes`} for ${host} to index (${changed.join(', ')})`
+      : `\nNothing new for ${host} to index`
+  );
 }
 
 /** Rows new / already stored across a run's tables. */
@@ -210,17 +231,47 @@ export async function ingestCommand(id: string, files: string[], opts: { index?:
       return;
     }
     console.log(`\n${c.displayName}`);
+    const ingested: string[] = [];
     for (const r of await runIngest(id, files, { log })) {
       console.log(`  ✓ ${r.source}: ${formatStats(r.stats)}`);
       r.notes.forEach((n) => console.log(`  ${n}`));
+      const s = sumStats(r.stats);
+      if (s.inserted + s.skipped > 0) ingested.push(r.source);
     }
-    if (opts.index) await indexCommand({});
+    await markChanged(ingested);
+    if (opts.index) await indexOrHandOff(ingested);
   } catch (err) {
     fail(err);
   }
 }
 
-export async function indexCommand(opts: { source?: string; fixtures?: boolean; fresh?: boolean }) {
+export async function indexCommand(opts: { source?: string; fixtures?: boolean; fresh?: boolean; ifChanged?: boolean; quiet?: boolean }) {
+  // What each Mac had changed when this run started: recorded once it
+  // finishes, so a change that lands mid-run triggers the next one.
+  const markers = opts.fixtures ? [] : readMarkers();
+  if (opts.ifChanged) {
+    const pending = pendingChanges(markers);
+    if (!pending.length) {
+      if (!opts.quiet) console.log('Nothing changed since the last index.');
+      return;
+    }
+    console.log(`${new Date().toLocaleString()}: changes from ${pending.map((m) => `${m.device} (${m.sources.join(', ') || 'sources'})`).join('; ')}`);
+  }
+  // One index run at a time on this Mac: the watch agent, the hourly
+  // sync --index and a manual run would otherwise build the same index at once.
+  try {
+    await withSourceLock(join(getDataRoot(), 'otso-index'), () => buildIndex(opts));
+  } catch (err) {
+    if (err instanceof IndexBusyError) {
+      console.log(`Another index run is going (${err.holder.device}, since ${new Date(err.holder.at).toLocaleTimeString()}); its changes are picked up next.`);
+      return;
+    }
+    throw err;
+  }
+  if (!opts.fixtures && !opts.source) recordIndexed(markers);
+}
+
+async function buildIndex(opts: { source?: string; fixtures?: boolean; fresh?: boolean }) {
   if (opts.fresh) {
     // Start the event store and search index over; keep the old ones beside them.
     const { existsSync } = await import('node:fs');
@@ -276,6 +327,7 @@ const SETTING_KEYS = {
   indexer: 'indexerPath',
   device: 'device',
   'index-after-sync': 'indexAfterSync',
+  'index-device': 'indexDevice',
 } as const;
 
 const parseBool = (v: string) => {
@@ -292,7 +344,7 @@ export async function configCommand(action?: string, key?: string, value?: strin
     if (action === 'set' && !value) fail(`Usage: otso config set ${key} <value>`);
     const settings = readSettings();
     if (action === 'set' && k === 'indexAfterSync') settings.indexAfterSync = parseBool(value!);
-    else if (action === 'set') (settings as Record<string, unknown>)[k] = key === 'indexer' ? value : key === 'device' ? slugDevice(value!) : resolve(expandHome(value!));
+    else if (action === 'set') (settings as Record<string, unknown>)[k] = key === 'indexer' ? value : key === 'device' || key === 'index-device' ? slugDevice(value!) : resolve(expandHome(value!));
     else delete settings[k];
     await writeSettings(settings);
     console.log(action === 'set' ? `✓ ${key} = ${settings[k]}` : `✓ ${key} reset to default`);
@@ -306,13 +358,14 @@ export async function configCommand(action?: string, key?: string, value?: strin
   console.log(`indexer      ${settings.indexerPath ?? process.env.OTSO_INDEXER ?? '(repo build, or cargo run)'}`);
   console.log(`device       ${await getDeviceName()}${settings.device ? '' : '  (from hostname)'}`);
   console.log(`index after sync ${(settings.indexAfterSync ?? true) ? 'on' : 'off'}${settings.indexAfterSync === undefined ? '  (default)' : ''}`);
+  console.log(`index device ${settings.indexDevice ? `${settings.indexDevice}${settings.indexDevice === (await getDeviceName()) ? '  (this Mac)' : ''}` : '(each Mac indexes for itself)'}`);
   if (isNetworkPath(getDataRoot())) {
     console.log('\n⚠ data-dir is on a network share. Keep it local and set sources-dir to the share instead; the index needs a local disk.');
   } else if (isNetworkPath(getSourcesDir())) {
     console.log('\nsources-dir is on a network share: source databases there use a rollback journal instead of WAL.');
   }
   console.log(
-    `\nChange with: otso config set data-dir|sources-dir|indexer <path>, otso config set device <name>, otso config set index-after-sync on|off`
+    `\nChange with: otso config set data-dir|sources-dir|indexer <path>, otso config set device <name>, otso config set index-after-sync on|off, otso config set index-device <device>`
   );
   console.log('Choose what a bare otso sync runs on this Mac: otso config sources');
 }

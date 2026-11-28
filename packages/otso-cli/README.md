@@ -150,7 +150,27 @@ pnpm otso schedule status
 pnpm otso schedule uninstall
 ```
 
-Without source names, each run reads the current choices, so changes in `otso config sources` apply from the next run without reinstalling. Runs are logged to `~/Library/Logs/otso/sync.log`. Indexing follows the index-after-sync setting; on a Mac that doesn't hold the index, turn it off there (or install with `--no-index`). Safari, Messages, Notes and Photos need Full Disk Access for the `bun` binary the agent runs (install prints its path).
+Without source names, each run reads the current choices, so changes in `otso config sources` apply from the next run without reinstalling. Runs are logged to `~/Library/Logs/otso/sync.log`. Indexing follows the index-after-sync setting; on a Mac that doesn't hold the index, set `index-device` (below) instead of turning it off. Safari, Messages, Notes and Photos need Full Disk Access for the `bun` binary the agent runs (install prints its path).
+
+### Several Macs, one index
+
+When several Macs sync into one shared sources folder and one of them holds the search index, the others can tell it when there's something new. By default every Mac indexes for itself, and nothing below happens until you set it up.
+
+1. On the Mac that holds the index, install the watch agent. Every minute it checks for changes from any Mac and indexes only when it finds some:
+
+   ```bash
+   pnpm otso schedule install-watch
+   ```
+
+   It prints this Mac's device name (also shown by `otso config`).
+
+2. On each other Mac, name that Mac as the index device:
+
+   ```bash
+   pnpm otso config set index-device <device name from step 1>
+   ```
+
+After that, a sync on any Mac that stores rows writes a small marker for its own device in `<sources-dir>/.otso/changes/`. On the other Macs, indexing after a sync leaves that marker instead of building a second index, and the indexing Mac re-indexes within about a minute. Only one index run happens at a time on the indexing Mac: when the watch agent, the hourly `sync --index` and a manual `otso index` overlap, the later one skips and its changes are picked up on the next check. `otso index --if-changed` is the check the agent runs, and `otso schedule status` shows whether the agent is loaded. Its log is `~/Library/Logs/otso/index-watch.log`. To stop, run `otso schedule uninstall-watch` and `otso config unset index-device`.
 
 For non-interactive auth, set the credential fields as environment variables, for example `OTSO_ARENA_ACCESS_TOKEN`, `OTSO_LASTFM_USERNAME` and `OTSO_LASTFM_API_KEY`.
 

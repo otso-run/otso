@@ -12,8 +12,17 @@ import { displayPath, findRepoRoot, homeDir } from '../core/paths.js';
  */
 
 export const LABEL = 'run.otso.sync';
-export const plistPath = () => join(homeDir(), 'Library', 'LaunchAgents', `${LABEL}.plist`);
-export const logPath = () => join(homeDir(), 'Library', 'Logs', 'otso', 'sync.log');
+export const plistPath = (label = LABEL) => join(homeDir(), 'Library', 'LaunchAgents', `${label}.plist`);
+export const logPath = (name = 'sync') => join(homeDir(), 'Library', 'Logs', 'otso', `${name}.log`);
+
+/**
+ * The watch agent, on the Mac that holds the index: every minute it runs
+ * `otso index --if-changed --quiet`, which reads a few small change markers
+ * on the share and indexes only when another Mac's sync (or this Mac's own)
+ * left something new. See core/changes.ts.
+ */
+export const WATCH_LABEL = 'run.otso.index-watch';
+export const WATCH_SECONDS = 60;
 
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -27,10 +36,20 @@ export interface ScheduleOptions {
   /** true/false pins --index/--no-index; undefined follows index-after-sync at run time. */
   index?: boolean;
   env?: Record<string, string>;
+  /** For other agents (the watch agent): label, arguments after the entry point, interval and log. */
+  label?: string;
+  command?: string[];
+  everySeconds?: number;
+  log?: string;
 }
 
 export function launchdPlist(o: ScheduleOptions): string {
-  const args = [o.bun, o.entry, 'sync', ...o.sources, ...(o.index === true ? ['--index'] : o.index === false ? ['--no-index'] : [])];
+  const args = [
+    o.bun,
+    o.entry,
+    ...(o.command ?? ['sync', ...o.sources, ...(o.index === true ? ['--index'] : o.index === false ? ['--no-index'] : [])]),
+  ];
+  const log = o.log ?? logPath();
   const env = {
     HOME: homeDir(),
     PATH: [dirname(o.bun), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'),
@@ -41,7 +60,7 @@ export function launchdPlist(o: ScheduleOptions): string {
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>${LABEL}</string>
+  <string>${xml(o.label ?? LABEL)}</string>
   <key>ProgramArguments</key>
   <array>
 ${args.map((a) => `    <string>${xml(a)}</string>`).join('\n')}
@@ -55,7 +74,7 @@ ${Object.entries(env)
   .join('\n')}
   </dict>
   <key>StartInterval</key>
-  <integer>${Math.round(o.everyMinutes * 60)}</integer>
+  <integer>${Math.round(o.everySeconds ?? o.everyMinutes * 60)}</integer>
   <key>RunAtLoad</key>
   <true/>
   <key>ProcessType</key>
@@ -63,9 +82,9 @@ ${Object.entries(env)
   <key>LowPriorityIO</key>
   <true/>
   <key>StandardOutPath</key>
-  <string>${xml(logPath())}</string>
+  <string>${xml(log)}</string>
   <key>StandardErrorPath</key>
-  <string>${xml(logPath())}</string>
+  <string>${xml(log)}</string>
 </dict>
 </plist>
 `;
@@ -84,6 +103,50 @@ export async function scheduleCommand(
   opts: { every?: string; index?: boolean; dryRun?: boolean }
 ) {
   const domain = `gui/${process.getuid?.() ?? 501}`;
+  if (action === 'install-watch') {
+    const root = findRepoRoot(resolve(import.meta.dir, '..', '..'));
+    if (!root) throw new Error("Can't find the otso checkout this command runs from");
+    const env: Record<string, string> = {};
+    for (const k of ['OTSO_CONFIG_DIR', 'OTSO_DATA_DIR', 'OTSO_SOURCES_DIR']) if (process.env[k]) env[k] = process.env[k]!;
+    const plist = launchdPlist({
+      bun: process.execPath,
+      entry: join(root, 'packages', 'otso-cli', 'bin', 'otso.ts'),
+      workingDirectory: root,
+      sources: [],
+      everyMinutes: 1,
+      everySeconds: WATCH_SECONDS,
+      label: WATCH_LABEL,
+      command: ['index', '--if-changed', '--quiet'],
+      log: logPath('index-watch'),
+      env,
+    });
+    if (opts.dryRun) {
+      console.log(plist);
+      return;
+    }
+    mkdirSync(dirname(plistPath(WATCH_LABEL)), { recursive: true });
+    mkdirSync(dirname(logPath()), { recursive: true });
+    writeFileSync(plistPath(WATCH_LABEL), plist);
+    await launchctl('bootout', `${domain}/${WATCH_LABEL}`);
+    const r = await launchctl('bootstrap', domain, plistPath(WATCH_LABEL));
+    if (r.exitCode !== 0) throw new Error(`launchctl bootstrap failed: ${r.stderr || r.stdout}`);
+    const { getDeviceName } = await import('../core/device.js');
+    console.log(`✓ Re-indexing on this Mac within a minute of a sync on any Mac`);
+    console.log(`  Agent: ${displayPath(plistPath(WATCH_LABEL))}`);
+    console.log(`  Log:   ${displayPath(logPath('index-watch'))}`);
+    console.log(`
+On each other Mac, run once: otso config set index-device ${await getDeviceName()}`);
+    console.log('so its syncs leave their changes for this Mac instead of building an index of their own.');
+    return;
+  }
+
+  if (action === 'uninstall-watch') {
+    await launchctl('bootout', `${domain}/${WATCH_LABEL}`);
+    if (existsSync(plistPath(WATCH_LABEL))) rmSync(plistPath(WATCH_LABEL));
+    console.log('✓ Index watch removed');
+    return;
+  }
+
   if (action === 'install') {
     const every = Number(opts.every ?? 60);
     if (!Number.isFinite(every) || every < 5) throw new Error('--every is in minutes, at least 5');
@@ -136,8 +199,14 @@ export async function scheduleCommand(
   }
 
   // status
+  const watching = existsSync(plistPath(WATCH_LABEL))
+    ? (await launchctl('print', `${domain}/${WATCH_LABEL}`)).exitCode === 0
+      ? `Index watch is loaded: re-indexes within a minute of a sync on any Mac (log: ${displayPath(logPath('index-watch'))})`
+      : 'Index watch is installed but not loaded (run otso schedule install-watch again)'
+    : null;
   if (!existsSync(plistPath())) {
     console.log('No scheduled sync. Set one up with: otso schedule install [sources...] --every 60');
+    if (watching) console.log(watching);
     return;
   }
   const plist = readFileSync(plistPath(), 'utf8');
@@ -149,4 +218,5 @@ export async function scheduleCommand(
   console.log(`  Runs:  otso ${args.slice(2).join(' ')}  (from ${displayPath(args[1] ?? '?')})`);
   if (interval) console.log(`  Every: ${Number(interval) / 60} minutes`);
   console.log(`  Log:   ${displayPath(logPath())}`);
+  if (watching) console.log(watching);
 }
