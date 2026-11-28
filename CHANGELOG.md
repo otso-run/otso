@@ -37,6 +37,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Changed
 
+- Twitter account sources in Otso Search are labelled `Twitter/X · <handle>` for any account, instead of only two built-in ones. Docs and examples no longer use one person's names or paths. [#69](https://github.com/otso-run/otso/pull/69)
 - Otso Search is much faster on a large archive. Opening the page, browsing a source or a date range, the timeline and opening a result no longer read the whole index, so they take milliseconds instead of a second or more (and far longer when the disk was busy). Searching a common word is several times faster because results now load 100 at a time as you scroll, and typing waits for a short pause instead of searching on every keystroke. [#67](https://github.com/otso-run/otso/pull/67)
 - A bare `otso sync` now includes every local app installed on this Mac, not only ones some Mac had synced before, so a newly installed browser or app isn't silently skipped. Untick any you don't want in `otso config sources`. [#61](https://github.com/otso-run/otso/pull/61)
 - `otso sync` runs `otso index` afterwards when at least one source synced, so search stays current without `--index`. Turn it off with `otso config set index-after-sync off` (or in `otso config sources`), or skip it once with `--no-index`. A scheduled sync installed without `--index` now follows this setting too, so on a Mac that doesn't hold the index, turn it off there. [#61](https://github.com/otso-run/otso/pull/61)
