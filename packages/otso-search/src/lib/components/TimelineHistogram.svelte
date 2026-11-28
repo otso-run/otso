@@ -39,6 +39,10 @@
   let sourceTotals = $state<SourceTotal[]>([]);
   let loading = $state(false);
 
+  // The whole-archive timeline, fetched once and shared by the global range
+  // and the first, unfiltered draw
+  let unfiltered: Promise<any> | null = null;
+
   // Global date range - fetched once on mount, never changes with filters
   let globalMinMonth = $state('');
   let globalMaxMonth = $state('');
@@ -51,8 +55,7 @@
   $effect(() => {
     if (globalRangeLoaded) return;
 
-    fetch('/api/timeline')
-      .then(res => res.json())
+    (unfiltered ??= fetch('/api/timeline').then(res => res.json()))
       .then(data => {
         globalMinMonth = data.minMonth || '';
         globalMaxMonth = data.maxMonth || '';
@@ -71,9 +74,13 @@
     if (query) url.searchParams.set('q', query);
     if (sources && sources.length > 0) url.searchParams.set('sources', sources.join(','));
 
-    fetch(url)
-      .then(res => res.json())
+    // With nothing filtered this is the same request as the global range above
+    const isUnfiltered = !query && !(sources && sources.length > 0);
+    const request = isUnfiltered && unfiltered ? unfiltered : fetch(url).then(res => res.json());
+    request
       .then(data => {
+        // A slower, older request must not replace a newer one's bars
+        if (params !== lastFetchParams) return;
         buckets = data.buckets || [];
         sourceTotals = data.sourceTotals || [];
         onBucketsChange?.(buckets);
