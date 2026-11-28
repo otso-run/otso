@@ -1,0 +1,244 @@
+---
+/**
+ * An illustration of the Coverage page in Otso Search, drawn from made-up
+ * sample data at build time. Nothing here comes from a real archive.
+ */
+const FIRST = 2010;
+const LAST = 2026;
+const CELLS = 96; // two months per cell
+const perYear = CELLS / (LAST - FIRST);
+
+type Lane = {
+        label: string;
+        icon?: string;
+        kind: 'group' | 'member' | 'source';
+        open?: boolean;
+        count?: number;
+        color: string;
+        from: number;
+        to?: number; // last year with records; omitted = still active
+        gaps?: [number, number][]; // [start year, length in years]
+        records: string;
+        seed: number;
+        archived?: boolean;
+};
+
+const lanes: Lane[] = [
+        { label: 'Listen', kind: 'group', count: 2, color: '#10b981', from: 2011.4, records: '21k', seed: 3 },
+        { label: 'Browse', kind: 'group', open: true, count: 3, color: '#a78bfa', from: 2012, records: '14k', seed: 5 },
+        { label: 'Safari · desk-mac', kind: 'member', color: '#a78bfa', from: 2012, gaps: [[2016.2, 0.5]], records: '8.1k', seed: 7 },
+        { label: 'Safari · laptop', kind: 'member', color: '#a78bfa', from: 2019.5, records: '3.6k', seed: 11 },
+        { label: 'Chrome', kind: 'member', color: '#a78bfa', from: 2013, to: 2021.3, records: '2.3k', seed: 13 },
+        { label: 'Messages', kind: 'source', color: '#60a5fa', from: 2013.2, gaps: [[2018.6, 0.4]], records: '9.4k', seed: 17 },
+        { label: 'Bookmark', kind: 'group', count: 2, color: '#3b82f6', from: 2010.6, gaps: [[2011.5, 0.3], [2014, 0.35]], records: '4.2k', seed: 19 },
+        { label: 'Note', kind: 'group', count: 3, color: '#ec4899', from: 2010.2, gaps: [[2012.3, 0.3], [2015.1, 0.5], [2020.4, 0.3]], records: '2.8k', seed: 23 },
+        { label: 'Calendar', kind: 'source', color: '#f97316', from: 2011, gaps: [[2013.2, 0.4], [2017.7, 0.3]], records: '1.9k', seed: 29 },
+        { label: 'Archived', kind: 'group', open: true, count: 1, color: '#71717a', from: 2014.5, to: 2019.2, records: '310', seed: 31, archived: true },
+        { label: 'Check-ins', kind: 'member', color: '#71717a', from: 2014.5, to: 2019.2, gaps: [[2016.6, 0.5]], records: '310', seed: 31, archived: true },
+];
+
+function rng(seed: number) {
+        let s = seed * 9301 + 49297;
+        return () => {
+                s = (s * 9301 + 49297) % 233280;
+                return s / 233280;
+        };
+}
+
+function cells(lane: Lane) {
+        const rand = rng(lane.seed);
+        const out: { state: 'empty' | 'on' | 'gap' | 'quiet'; alpha: number }[] = [];
+        for (let i = 0; i < CELLS; i++) {
+                const year = FIRST + i / perYear;
+                const alpha = 0.45 + rand() * 0.55;
+                if (year < lane.from) out.push({ state: 'empty', alpha: 0 });
+                else if (lane.to && year > lane.to) out.push({ state: lane.archived ? 'empty' : 'quiet', alpha: 0 });
+                else if ((lane.gaps ?? []).some(([g, len]) => year >= g && year < g + len)) out.push({ state: 'gap', alpha: 0 });
+                else out.push({ state: 'on', alpha });
+        }
+        return out;
+}
+
+const years = [];
+for (let y = FIRST; y <= LAST; y += 2) years.push(y);
+---
+
+<figure class="otso-frame cov not-content" aria-label="Illustration of the Coverage page with sample data">
+        <div class="otso-frame-bar">
+                <span>
+                        <strong>Coverage</strong> · 12 sources · <span class="cov-gap-text">7 with gaps</span> ·
+                        <span class="cov-quiet-text">1 quiet</span>
+                </span>
+                <span class="otso-sample">sample data</span>
+        </div>
+        <div class="otso-frame-body">
+                <div class="cov-controls" aria-hidden="true">
+                        <span class="cov-btn on">All</span><span class="cov-btn">10y</span><span class="cov-btn">5y</span><span class="cov-btn">1y</span>
+                        <span class="cov-dim">gaps ≥</span><span class="cov-btn">1 month</span>
+                        <span class="cov-btn on">by category</span>
+                </div>
+                <div class="cov-row cov-axis" aria-hidden="true">
+                        <span></span>
+                        <span class="cov-years">{years.map((y) => <i style={`left:${((y - FIRST) / (LAST - FIRST)) * 100}%`}>{y}</i>)}</span>
+                        <span></span>
+                </div>
+                {
+                        lanes.map((lane) => (
+                                <div class:list={['cov-row', lane.kind, { archived: lane.archived }]}>
+                                        <span class="cov-label">
+                                                {lane.kind === 'group' && <b style={`color:${lane.color}`}>{lane.open ? '▾' : '▸'}</b>}
+                                                {lane.label}
+                                                {lane.count && <small>{lane.count}</small>}
+                                        </span>
+                                        <span class="cov-bar" style={`--c:${lane.color}`}>
+                                                {cells(lane).map((c) => <i class={c.state} style={c.state === 'on' ? `opacity:${c.alpha.toFixed(2)}` : undefined} />)}
+                                        </span>
+                                        <span class="cov-meta">
+                                                {lane.records}
+                                                {lane.gaps && !lane.archived && <em>{lane.gaps.length === 1 ? '1 gap' : `${lane.gaps.length} gaps`}</em>}
+                                        </span>
+                                </div>
+                        ))
+                }
+                <div class="cov-legend" aria-hidden="true">
+                        <span><i class="k on"></i>records, brighter is busier</span>
+                        <span><i class="k gap"></i>gap of a month or more</span>
+                        <span><i class="k quiet"></i>nothing since</span>
+                </div>
+        </div>
+</figure>
+
+<style>
+        .cov {
+                margin: 0;
+        }
+        .cov-gap-text,
+        .cov-meta em {
+                color: #f87171;
+                font-style: normal;
+        }
+        .cov-quiet-text {
+                color: #facc15;
+        }
+        .cov-controls {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.35rem;
+                align-items: center;
+                margin-bottom: 0.6rem;
+        }
+        .cov-btn {
+                border: 1px solid #3f3f46;
+                border-radius: 0.3rem;
+                padding: 0 0.45rem;
+                color: #a1a1aa;
+        }
+        .cov-btn.on {
+                border-color: #3b82f6;
+                background: #1e3a5f;
+                color: #fff;
+        }
+        .cov-dim {
+                color: #71717a;
+                margin-left: 0.4rem;
+        }
+        .cov-row {
+                display: grid;
+                grid-template-columns: 9.5rem minmax(0, 1fr) 5.5rem;
+                gap: 0.6rem;
+                align-items: center;
+                min-height: 1.45rem;
+        }
+        .cov-row.member .cov-label {
+                padding-left: 1.1rem;
+                color: #a1a1aa;
+        }
+        .cov-row.archived {
+                opacity: 0.6;
+        }
+        .cov-label {
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+        }
+        .cov-label b {
+                display: inline-block;
+                width: 1.1rem;
+                font-weight: 400;
+        }
+        .cov-label small {
+                color: #71717a;
+                margin-left: 0.4rem;
+        }
+        .cov-years {
+                position: relative;
+                height: 1.2rem;
+                color: #71717a;
+        }
+        .cov-years i {
+                position: absolute;
+                font-style: normal;
+                border-left: 1px solid #3f3f46;
+                padding-left: 0.25rem;
+                line-height: 1;
+        }
+        .cov-bar {
+                display: grid;
+                grid-template-columns: repeat(96, minmax(0, 1fr));
+                height: 0.85rem;
+        }
+        .cov-bar i.on {
+                background: var(--c);
+        }
+        .cov-bar i.gap {
+                background: #4a2c2c;
+                box-shadow: inset 0 -2px 0 #f87171;
+        }
+        .cov-bar i.quiet {
+                background: #2a2516;
+                box-shadow: inset 0 -2px 0 #facc15;
+        }
+        .cov-meta {
+                color: #a1a1aa;
+                white-space: nowrap;
+                display: flex;
+                gap: 0.5rem;
+                justify-content: space-between;
+        }
+        .cov-legend {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.25rem 1rem;
+                margin-top: 0.7rem;
+                color: #71717a;
+        }
+        .cov-legend .k {
+                display: inline-block;
+                width: 1rem;
+                height: 0.6rem;
+                margin-right: 0.35rem;
+                vertical-align: baseline;
+        }
+        .k.on {
+                background: #10b981;
+        }
+        .k.gap {
+                background: #4a2c2c;
+                box-shadow: inset 0 -2px 0 #f87171;
+        }
+        .k.quiet {
+                background: #2a2516;
+                box-shadow: inset 0 -2px 0 #facc15;
+        }
+        @media (max-width: 40rem) {
+                .cov-row {
+                        grid-template-columns: 6.5rem minmax(0, 1fr);
+                }
+                .cov-row > :last-child {
+                        display: none;
+                }
+                .cov-row.member .cov-label {
+                        padding-left: 0.6rem;
+                }
+        }
+</style>

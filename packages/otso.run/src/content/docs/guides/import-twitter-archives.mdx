@@ -1,28 +1,31 @@
 ---
-title: Import Twitter/X Archive
-description: Import your Twitter/X export and map to Otso kinds.
+title: Import a Twitter/X archive
+description: Bring your tweets and likes into Otso from the archive X sends you.
 sidebar:
-  order: 7
+  order: 9
 ---
 
-## Prepare the archive
+import { Steps } from '@astrojs/starlight/components';
 
-1. Request your archive from Twitter and unzip it.
-2. Locate `data/tweets.js` and remove the JavaScript assignment to get pure JSON.
+<Steps>
 
-## Run the import
+1. **Request the archive.**
 
-```bash
-otso import twitter --archive ~/Downloads/twitter
-```
+   ```bash
+   otso ingest twitter
+   ```
 
-## Mapping
+   This explains the steps and opens the download page. X usually takes a day or more to prepare it.
 
-- Tweets → `note`
-- Retweets → `repost`
-- Favorites → `like`
-- Media URLs are resolved and downloaded.
+2. **Import the zip when it arrives.**
 
-## Rate limits
+   ```bash
+   otso ingest twitter ~/Downloads/twitter-archive.zip
+   otso index
+   ```
 
-If using the API, supply `TWITTER_BEARER_TOKEN`. Otso respects rate limit headers and retries with backoff.
+</Steps>
+
+Tweets and likes become searchable. Importing the same archive again, or a newer one later, adds only what's new. Otso keeps a copy of the zip alongside the source database.
+
+There's no live sync for X. To stay current, request a new archive from time to time.

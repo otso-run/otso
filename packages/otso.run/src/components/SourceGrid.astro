@@ -1,0 +1,127 @@
+---
+import { HOW, SOURCES, shipped, notYet, type How } from '../data/sources';
+
+interface Props {
+        /** Show what each source brings in, not just its name. */
+        detail?: boolean;
+}
+const { detail = false } = Astro.props;
+const hows: How[] = ['api', 'local', 'export'];
+---
+
+<div class="sg not-content">
+        {
+                hows.map((how) => (
+                        <section>
+                                <header>
+                                        <strong>{HOW[how].title}</strong>
+                                        <span>{shipped.filter((x) => x.how === how).length}</span>
+                                </header>
+                                <p>{HOW[how].blurb}</p>
+                                <ul>
+                                        {SOURCES.filter((x) => x.how === how && x.status === 'shipped').map((x) => (
+                                                <li title={x.what}>
+                                                        {x.name}
+                                                        {detail && <small>{x.what}</small>}
+                                                </li>
+                                        ))}
+                                </ul>
+                        </section>
+                ))
+        }
+        <section class="otso-planned not-yet">
+                <header>
+                        <strong>Not built yet</strong>
+                        <span class="otso-pill" data-status="planned">planned</span>
+                </header>
+                <p>Sources we'd like to add. None of these work today.</p>
+                <ul>
+                        {notYet.map((x) => (
+                                <li title={x.what}>
+                                        {x.name}
+                                        {x.status === 'in progress' && <em>in progress</em>}
+                                        {detail && <small>{x.what}</small>}
+                                </li>
+                        ))}
+                </ul>
+        </section>
+</div>
+
+<style>
+        .sg {
+                display: grid;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                gap: 1rem;
+        }
+        .sg > section {
+                margin: 0;
+                border: 1px solid var(--sl-color-gray-5);
+                border-radius: 0.5rem;
+                padding: 1rem 1.1rem;
+        }
+        .sg > section.not-yet {
+                grid-column: 1 / -1;
+                border-style: dashed;
+        }
+        header {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                gap: 0.5rem;
+        }
+        header strong {
+                font-size: var(--sl-text-h5);
+                color: var(--sl-color-white);
+        }
+        .not-yet header strong {
+                color: var(--sl-color-gray-2);
+        }
+        header > span:not(.otso-pill) {
+                font-family: var(--sl-font-mono);
+                color: var(--sl-color-gray-3);
+        }
+        p {
+                margin: 0.35rem 0 0.75rem;
+                font-size: var(--sl-text-sm);
+                color: var(--sl-color-gray-3);
+        }
+        ul {
+                list-style: none;
+                margin: 0;
+                padding: 0;
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.4rem;
+        }
+        li {
+                margin: 0;
+                border: 1px solid var(--sl-color-gray-5);
+                border-radius: 0.35rem;
+                padding: 0.1rem 0.5rem;
+                font-size: var(--sl-text-sm);
+                color: var(--sl-color-gray-1);
+                background: var(--sl-color-gray-6);
+        }
+        li small {
+                display: block;
+                color: var(--sl-color-gray-3);
+                font-size: var(--sl-text-xs);
+        }
+        .not-yet li {
+                border-style: dashed;
+                background: transparent;
+                color: var(--sl-color-gray-3);
+        }
+        .not-yet li em {
+                font-style: normal;
+                font-family: var(--sl-font-mono);
+                font-size: 0.6875rem;
+                margin-left: 0.35rem;
+                color: var(--sl-color-gray-2);
+        }
+        @media (max-width: 50rem) {
+                .sg {
+                        grid-template-columns: minmax(0, 1fr);
+                }
+        }
+</style>

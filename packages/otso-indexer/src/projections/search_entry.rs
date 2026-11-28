@@ -274,7 +274,7 @@ mod category_tests {
 
     #[test]
     fn per_device_sources_use_their_base_category() {
-        assert_eq!(derive_category("safari-caseys-mac-mini", &None), "browse");
+        assert_eq!(derive_category("safari-mac-mini", &None), "browse");
         assert_eq!(derive_category("helium-laptop", &None), "browse");
         assert_eq!(derive_category("apple-notes", &None), "notes");
         assert_eq!(derive_category("unknown-thing", &None), "other");

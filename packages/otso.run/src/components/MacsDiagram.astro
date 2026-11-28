@@ -1,0 +1,99 @@
+---
+/** How several Macs share one archive. Names are placeholders. */
+---
+
+<figure class="macs not-content" aria-label="Two Macs sync into one shared folder; one of them holds the search index">
+        <div class="macs-col">
+                <div class="box">
+                        <strong>A second Mac</strong>
+                        <span>syncs hourly</span>
+                        <span class="dim">its own browser history</span>
+                </div>
+                <div class="box">
+                        <strong>The Mac with the index</strong>
+                        <span>syncs hourly</span>
+                        <span class="dim">watches for changes, re-indexes within about a minute</span>
+                </div>
+        </div>
+        <div class="arrows" aria-hidden="true"><span>write, one at a time</span></div>
+        <div class="box share">
+                <strong>Shared folder</strong>
+                <span class="dim">a NAS or any network share</span>
+                <ul>
+                        <li>one database per source</li>
+                        <li><code>&lt;db&gt;.lock</code> while a Mac writes</li>
+                        <li>change markers for the indexing Mac</li>
+                        <li>the archived-sources list</li>
+                </ul>
+        </div>
+        <div class="arrows" aria-hidden="true"><span>read</span></div>
+        <div class="box">
+                <strong>Search index</strong>
+                <span class="dim">on a local disk, rebuildable</span>
+                <span>Otso Search reads it</span>
+        </div>
+</figure>
+
+<style>
+        .macs {
+                margin: 0;
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.15fr) auto minmax(0, 1fr);
+                gap: 0.5rem;
+                align-items: center;
+                font-size: var(--sl-text-sm);
+        }
+        .macs-col {
+                display: grid;
+                gap: 0.75rem;
+        }
+        .box {
+                border: 1px solid var(--sl-color-gray-5);
+                border-radius: 0.5rem;
+                padding: 0.75rem 0.9rem;
+                display: flex;
+                flex-direction: column;
+                gap: 0.15rem;
+                background: var(--sl-color-gray-6);
+        }
+        .box.share {
+                border-color: var(--sl-color-accent);
+        }
+        .box strong {
+                color: var(--sl-color-white);
+        }
+        .box ul {
+                margin: 0.4rem 0 0;
+                padding-left: 1.1rem;
+        }
+        .box li {
+                margin: 0;
+        }
+        .dim {
+                color: var(--sl-color-gray-3);
+        }
+        .arrows {
+                font-family: var(--sl-font-mono);
+                font-size: 0.6875rem;
+                color: var(--sl-color-gray-3);
+                text-align: center;
+                max-width: 5.5rem;
+        }
+        .arrows::after {
+                content: '→';
+                display: block;
+                font-size: 1.25rem;
+                color: var(--sl-color-gray-2);
+        }
+        @media (max-width: 50rem) {
+                .macs {
+                        grid-template-columns: minmax(0, 1fr);
+                }
+                .arrows {
+                        max-width: none;
+                }
+                .arrows::after {
+                        content: '↓';
+                }
+        }
+</style>

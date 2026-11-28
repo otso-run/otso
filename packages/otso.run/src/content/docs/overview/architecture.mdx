@@ -1,108 +1,74 @@
 ---
 title: Architecture at a Glance
-description: High‑level architecture and how pieces fit together.
+description: How the parts of Otso fit together today, and what's planned around them.
 sidebar:
   order: 4
 ---
 
+import Planned from '../../../components/Planned.astro';
+
+## What runs today
+
 ```mermaid
-flowchart LR
-  subgraph Clients
-    CLI
-    Desktop
-    iOS
+flowchart TB
+  subgraph In["Getting data in (otso)"]
+    API["Accounts<br/>otso auth, otso sync"]
+    Local["Apps on your Mac<br/>otso sync"]
+    Export["Exports<br/>otso ingest"]
   end
 
-  subgraph Otso["Otso core"]
-    SDK["SDK & runtime"]
-    API["HTTP API"]
-    DB[("Event store")]
-    PR["Projections"]
-    Plugins["Plugins"]
-    SDK --> DB
-    DB --> PR
-    SDK --> API
-    Plugins --> SDK
-  end
+  Sources[("One SQLite database per source<br/>local folder or network share")]
+  Indexer["otso-indexer (Rust)<br/>sources.toml queries"]
+  Events[("Event store")]
+  FTS[("Full-text index")]
+  Search["Otso Search (SvelteKit)<br/>search, timeline, coverage"]
 
-  CLI --> SDK
-  Desktop --> SDK
-  iOS --> SDK
-
-  Sources["Sources"] -- import --> Plugins
-  SDK -- publish --> Publishers["Publishers / networks"]
-  PR --> Site["Your site & dashboards"]
-  API --> Emulators["Emulators"]
-
-  classDef store fill:#2b5,stroke:#185,stroke-width:1,color:#fff;
-  class DB,PR store;
+  API --> Sources
+  Local --> Sources
+  Export --> Sources
+  Sources --> Indexer
+  Indexer --> Events
+  Events --> FTS
+  FTS --> Search
 ```
 
-## Core concepts
+### Getting data in
 
-- Events: append‑only records of actions (imported, enriched, published). Easy to audit and replay.
-- Projections: derived tables/JSON/search indexes for fast reads. Rebuildable on demand.
-- Adapters: thin plugins for sources (imports) and publishers (POSSE, Micropub).
+`otso` is a TypeScript command line and terminal app. Each source has a connector that writes rows into that source's own SQLite database.
 
-## Storage: SQLite or Postgres
+- **Stable ids.** Every row is upserted on an id taken from the service (a bookmark id, a message guid), so a run can always be repeated.
+- **Cursors.** Each database keeps its own sync cursor, so later syncs only ask for what changed. `--full` ignores it.
+- **Apps are read from a copy.** For a local app, Otso copies the app's database to a temporary file and reads that, so the app is never touched.
+- **Credentials** are stored in `~/.otso/config` with owner-only permissions, outside any checkout.
 
-- Start with SQLite: fast, simple, great for local use and CLIs.
-- Move to Postgres when you want concurrent writers, external services, or hosted ops.
-- Replication and backup: use Litestream/LiteFS for SQLite; standard tools for Postgres.
+### The source databases are the archive
 
-## Import flow (any API or archive)
+One folder holds a database per source, plus a copy of each export you ingested. It can be a local folder or a network share. It's the only thing that needs backing up.
 
-```mermaid
-sequenceDiagram
-  autonumber
-  participant Src as Source API/Archive
-  participant CLI as Otso CLI
-  participant DB as Store (SQLite/Postgres)
-  participant PR as Projections
+When it's on a share, several Macs can write to it. Each write takes a `<db>.lock` file next to the database, and copies to the share go to a file of their own and are size-checked before they replace the real one.
 
-  Src->>CLI: Fetch page (cursor / ETag / since‑ID)
-  CLI->>CLI: Normalize → kinds + media
-  CLI->>DB: Upsert with idempotency key
-  DB-->>CLI: Insert/Update (or No‑op)
-  CLI->>PR: Emit events → update projections
-```
+### Indexing
 
-## Publish flow (your site is the source)
+`otso index` runs `otso-indexer`, which reads the queries in [`sources.toml`](/reference/sources-toml/), extracts events from each source database, and appends them to an event store. The full-text index is built from the events.
 
-```mermaid
-sequenceDiagram
-  autonumber
-  participant You as You
-  participant CLI as Otso CLI
-  participant Site as Your Site (Micropub)
-  participant Net as Networks (POSSE)
-  participant WM as Webmention
+- A routine run only adds new events and takes seconds.
+- When the sources are on a network share, each database is copied to a local cache and read from there, and reused until it changes.
+- The index lives on a local disk. It can be deleted and rebuilt with `otso index --fresh`.
 
-  You->>CLI: Compose post
-  CLI->>Site: Micropub create
-  Site-->>CLI: 201 Created + canonical URL
-  CLI->>Net: Cross‑post with canonical link
-  Site->>WM: Send/Receive webmentions
-```
+### Searching
 
-## Privacy & visibility
+Otso Search is a SvelteKit app that reads the full-text index with SQLite FTS5. It runs on your machine and has no account or cloud service behind it.
 
-```mermaid
-flowchart LR
-  Item[Content item] -->|public| Pub[Public projections & feeds]
-  Item -->|unlisted| Unl[Permalink only<br/>no index/feed]
-  Item -->|private| Priv[Private tools only]
-  Item -->|secret| Sec[Secure projection<br/>or encrypted vault]
-  Idx[[Search Index]] -. excludes .-> Priv
-  Idx -. excludes .-> Sec
-```
+## Planned
 
-- Credentials live in env vars or OS keychain; never in the repo or search indexes.
+<Planned title="Publishing">
+	A publish path alongside the archive: compose a post, send it to your own site over Micropub, cross-post to social networks with a link back, and receive webmentions. See the [roadmap](/overview/roadmap-philosophy/).
+</Planned>
 
-## What lives where
+<Planned title="Plugins and other storage">
+	A plugin interface and SDK so sources, publishers and storage can be added from outside the repo, and a Postgres option alongside SQLite.
+</Planned>
 
-- Core SDK: stable data model, command surface, and utilities (rate limits, media).
-- Plugins: per‑service logic (API/format quirks) and small mapping functions.
-- Site/UI: thin layers over projections; easy to swap or customize.
-
-This separation keeps Otso fast to use, easy to reason about, and safe to extend.
+<Planned title="Visibility">
+	Per-item visibility (public, unlisted, private, secret) that projections respect. Today nothing is published, so everything is private.
+</Planned>

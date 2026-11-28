@@ -64,8 +64,6 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
 
   // Social (Public Posts)
   'twitter': { label: 'Twitter/X', cat: 'social', icon: '𝕏' },
-  'twitter-caseyg': { label: 'Twitter', cat: 'social', icon: '𝕏' },
-  'twitter-subtvveet': { label: 'Twitter', cat: 'social', icon: '𝕏' },
   'bluesky': { label: 'Bluesky', cat: 'social', icon: '🦋' },
   'mastodon': { label: 'Mastodon', cat: 'social', icon: '🐘' },
   'linkedin': { label: 'LinkedIn', cat: 'social', icon: '🔗' },

@@ -1,40 +1,38 @@
 ---
 title: Why Otso
-description: The value of owning your content and using open standards.
+description: Why keeping your own searchable copy matters.
 sidebar:
   order: 2
 ---
 
-You create across many places, but platforms change, rate limits move, and export tools are an afterthought. Otso helps you keep a durable, portable archive you control, while still meeting people where they are.
+import Planned from '../../../components/Planned.astro';
 
-## Own the source, share widely
+What you make and save is spread across dozens of services and apps. Each one keeps its own history, searches only itself, and can change its rules or disappear. Otso gives you one durable copy you control and one place to search it.
 
-- Your site holds the canonical copy. POSSE cross‑posts link back to it.
-- PESOS imports bring old posts home so you can search and reuse them.
-- Webmention connects conversations without ceding ownership.
+## One copy, on your disks
 
-## Local‑first reliability
+- Everything is stored as plain SQLite files that any tool can open.
+- Nothing in Otso needs a server you don't run. There's no Otso account.
+- The archive can live on a NAS, and several Macs can feed it.
 
-- Works offline with SQLite and file assets; easy to back up or sync.
-- Snapshots and idempotent commands make big operations safe and reversible.
-- Projections are rebuildable, so damage is contained and recoverable.
+## Find things across everything
 
-## Standards and interoperability
+A bookmark, the message where someone sent it to you, the note you wrote about it and the meeting where it came up are in four different apps. In Otso they're one search away, on one timeline.
 
-- Micropub + IndieAuth for publishing and auth; Microformats2 for semantic HTML.
-- Plays nicely with IndieWeb tools and other ecosystems.
+## Know what you actually have
 
-## Understand and control your data
+Exports go stale and syncs break without anyone noticing. The Coverage page shows where each source starts, where it has gaps and which have gone quiet, so you find out now and not when you need something.
 
-- Transparent, event‑driven internals—see what happened and why.
-- Clear privacy rules: public, unlisted, private, secret.
-- No secrets in indexes; credentials live in env or OS keychain.
+## Safe to run again
 
-## Why not “just Markdown in git”?
+Every sync and import can be repeated without doubling anything, and the search index can be rebuilt from the archive at any time.
 
-Git + Markdown is great for static content. Otso handles streams of activity, imports from APIs, media management, visibility rules, and cross‑posting—with a small database that makes queries and enrichment fast. You can still keep Markdown projections for portability, but a real store gives you power and safety.
+## Why not a folder of exports?
 
-- Own your data in a durable local‑first store.
-- Publish anywhere while keeping your site as the source.
-- Built on open standards (Micropub, IndieAuth, Webmention).
-- Extensible plugins and safe operations.
+A folder of zips is a backup, not an archive. It can't be searched as one thing, it doesn't stay current, and each export has its own format. Otso keeps the exports too, and puts their contents somewhere you can use them.
+
+## Where it's headed
+
+<Planned title="Publish from the same place">
+	The longer-term idea is to own what you publish as well as what you've collected: post to your own site first, syndicate copies elsewhere, and bring the replies home, using IndieWeb standards. None of that is built yet.
+</Planned>
