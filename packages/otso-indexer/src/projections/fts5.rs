@@ -59,6 +59,7 @@ impl Fts5Projection {
 
         // Update projection state
         self.update_state(stats.entries_added).await?;
+        self.tidy(stats.entries_added, 0).await;
 
         stats.duration_ms = start.elapsed().as_millis() as i64;
         Ok(stats)
@@ -114,9 +115,56 @@ impl Fts5Projection {
             .fetch_one(&self.pool)
             .await?;
         self.update_state(total).await?;
+        self.tidy(stats.entries_added, stats.entries_removed).await;
 
         stats.duration_ms = start.elapsed().as_millis() as i64;
         Ok(stats)
+    }
+
+    /// Housekeeping after a run that changed the index, so search stays fast.
+    /// None of it changes what the index holds, so a failure (a reader holding
+    /// the database, say) is logged and the run still counts as done.
+    async fn tidy(&self, added: i64, removed: i64) {
+        // An index from before planner statistics were kept gets them on its
+        // first run, changed or not.
+        let analyzed: bool = sqlx::query_scalar(
+            "SELECT COUNT(*) > 0 FROM sqlite_master WHERE name = 'sqlite_stat1'",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .unwrap_or(false);
+        if added == 0 && removed == 0 && analyzed {
+            return;
+        }
+
+        // Every batch of inserts leaves another segment in the FTS index, and
+        // a query has to look in each one. Merging them made text queries up
+        // to a quarter faster on a million entries, but it rewrites the whole
+        // index (over a minute there), so it is kept for runs that added a
+        // lot: a first build or a large import.
+        if added >= OPTIMIZE_AFTER_ENTRIES {
+            let start = Instant::now();
+            match sqlx::query("INSERT INTO search_entries(search_entries) VALUES('optimize')")
+                .execute(&self.pool)
+                .await
+            {
+                Ok(_) => tracing::info!("FTS5: merged index segments in {}ms", start.elapsed().as_millis()),
+                Err(e) => tracing::warn!("FTS5: could not merge index segments: {e}"),
+            }
+        }
+
+        // Row counts per index, so the query planner picks the right one.
+        if let Err(e) = sqlx::query("ANALYZE search_entry_map").execute(&self.pool).await {
+            tracing::warn!("FTS5: could not refresh planner statistics: {e}");
+        }
+
+        // Fold the write-ahead log back into the database and empty it. Left
+        // alone it only ever grows to the size of the largest run, and every
+        // read has to check it first. A reader mid-query makes this a partial
+        // checkpoint, which is fine: the next run finishes it.
+        if let Err(e) = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)").execute(&self.pool).await {
+            tracing::warn!("FTS5: could not checkpoint the write-ahead log: {e}");
+        }
     }
 
     /// Delete entries by event_id. event_id is an UNINDEXED FTS5 column, so
@@ -177,14 +225,17 @@ impl Fts5Projection {
 
     /// Insert a single entry into the FTS5 index
     async fn insert_entry(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, entry: &SearchEntry) -> Result<()> {
-        // Insert into FTS5 virtual table
+        // Insert into FTS5 virtual table. The rowid is set to the entry id, the
+        // same number search_entry_map uses, so search can go from a map row
+        // to its text (and back) by rowid without relying on the two tables
+        // happening to count alike.
         sqlx::query(
             r#"
             INSERT INTO search_entries (
-                title, content, source, entry_type, action_type, object_type,
+                rowid, title, content, source, entry_type, action_type, object_type,
                 category, content_rowid, event_id, external_id, url, ts,
                 visibility, year, month
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+            ) VALUES (?8, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
             "#,
         )
         .bind(&entry.title)
@@ -251,6 +302,9 @@ impl Fts5Projection {
     }
 }
 
+/// Entries added in one run before the FTS index's segments are merged.
+const OPTIMIZE_AFTER_ENTRIES: i64 = 200_000;
+
 /// Initialize the FTS5 schema
 async fn init_schema(pool: &SqlitePool) -> Result<()> {
     // FTS5 virtual table
@@ -311,25 +365,24 @@ async fn init_schema(pool: &SqlitePool) -> Result<()> {
             .await?;
     }
 
-    sqlx::query("CREATE INDEX IF NOT EXISTS idx_entry_map_source ON search_entry_map(source)")
-        .execute(pool)
-        .await?;
-
-    sqlx::query("CREATE INDEX IF NOT EXISTS idx_entry_map_ts ON search_entry_map(ts DESC)")
-        .execute(pool)
-        .await?;
-
-    sqlx::query(
-        "CREATE INDEX IF NOT EXISTS idx_entry_map_visibility ON search_entry_map(visibility)",
-    )
-    .execute(pool)
-    .await?;
-
-    sqlx::query(
-        "CREATE INDEX IF NOT EXISTS idx_entry_map_year_month ON search_entry_map(year, month)",
-    )
-    .execute(pool)
-    .await?;
+    // The indexes search reads from, each holding every column its query
+    // needs so the table itself is never visited:
+    //   (ts)             newest-first browsing and date ranges
+    //   (source, ts)     browsing a source, counts per source, coverage by day
+    //   (month, source)  the timeline
+    // On an index built before these existed, the first run adds them.
+    for statement in [
+        "CREATE INDEX IF NOT EXISTS idx_entry_map_ts ON search_entry_map(ts DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_entry_map_source_ts ON search_entry_map(source, ts)",
+        "CREATE INDEX IF NOT EXISTS idx_entry_map_month_source ON search_entry_map(month, source)",
+        // Replaced by (source, ts)
+        "DROP INDEX IF EXISTS idx_entry_map_source",
+        // Nothing queried these
+        "DROP INDEX IF EXISTS idx_entry_map_visibility",
+        "DROP INDEX IF EXISTS idx_entry_map_year_month",
+    ] {
+        sqlx::query(statement).execute(pool).await?;
+    }
 
     // Projection state tracking
     sqlx::query(
@@ -449,5 +502,67 @@ mod tests {
         // Nothing changed: nothing added or removed.
         let s = build(&store, &fts, article("only a summary, then caching and patience")).await;
         assert_eq!((s.entries_added, s.entries_removed), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn text_and_map_rows_share_a_rowid() {
+        let dir = TempDir::new().unwrap();
+        let data = dir.path().to_str().unwrap();
+        let store = SqliteEventStore::open(data).await.unwrap();
+        let fts = Fts5Projection::open(data).await.unwrap();
+
+        let mut other = article("a second article");
+        other.source_id = "doc-2".into();
+        build(&store, &fts, article("first version")).await;
+        build(&store, &fts, other).await;
+        // Replacing the first entry removes a row from the middle and adds one at the end.
+        build(&store, &fts, article("second version")).await;
+
+        let mismatched: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM search_entries f LEFT JOIN search_entry_map m ON m.rowid = f.rowid
+             WHERE m.rowid IS NULL OR m.event_id != f.event_id OR f.content_rowid != f.rowid",
+        )
+        .fetch_one(&fts.pool)
+        .await
+        .unwrap();
+        assert_eq!(mismatched, 0);
+        let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM search_entries")
+            .fetch_one(&fts.pool)
+            .await
+            .unwrap();
+        assert_eq!(rows, 2);
+    }
+
+    #[tokio::test]
+    async fn search_indexes_cover_browsing_and_the_timeline() {
+        let dir = TempDir::new().unwrap();
+        let data = dir.path().to_str().unwrap();
+        let fts = Fts5Projection::open(data).await.unwrap();
+
+        let plan = |sql: &'static str| {
+            let pool = fts.pool.clone();
+            async move {
+                sqlx::query_as::<_, (i64, i64, i64, String)>(&format!("EXPLAIN QUERY PLAN {sql}"))
+                    .fetch_all(&pool)
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .map(|r| r.3)
+                    .collect::<Vec<_>>()
+                    .join(" | ")
+            }
+        };
+        let browse = plan("SELECT rowid FROM search_entry_map WHERE source = 'a' ORDER BY ts DESC LIMIT 100").await;
+        assert!(browse.contains("COVERING INDEX idx_entry_map_source_ts") && !browse.contains("TEMP B-TREE"), "{browse}");
+        let timeline = plan("SELECT month, source, COUNT(*) FROM search_entry_map GROUP BY month, source").await;
+        assert!(timeline.contains("COVERING INDEX idx_entry_map_month_source"), "{timeline}");
+
+        let old: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('idx_entry_map_source', 'idx_entry_map_visibility', 'idx_entry_map_year_month')",
+        )
+        .fetch_one(&fts.pool)
+        .await
+        .unwrap();
+        assert_eq!(old, 0);
     }
 }

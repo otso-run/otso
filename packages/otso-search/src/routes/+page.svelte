@@ -65,6 +65,7 @@
   // result list takes a number so a slow, older response can't overwrite a
   // newer one.
   const SEARCH_DELAY_MS = 150;
+  const MIN_QUERY_LENGTH = 2;
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let requestSeq = 0;
 
@@ -80,6 +81,9 @@
       doSearch();
       return;
     }
+    // One character is almost never the search someone means, and it is the
+    // most expensive one to run. It waits for a second character, or Enter.
+    if ([...query.trim()].length < MIN_QUERY_LENGTH) return;
     searchTimer = setTimeout(doSearch, SEARCH_DELAY_MS);
   }
 
@@ -637,8 +641,11 @@
           autocorrect="off"
           spellcheck="false"
           onkeydown={(e) => {
+            if (e.key !== 'Enter') return;
+            // Enter searches right away, whatever the length, if typing hasn't already
+            if (query.trim() !== searchedQuery) doSearch();
             // Dismiss the on-screen keyboard once the search is submitted
-            if (e.key === 'Enter' && window.matchMedia('(pointer: coarse)').matches) {
+            if (window.matchMedia('(pointer: coarse)').matches) {
               searchInput?.blur();
             }
           }}
