@@ -6,6 +6,7 @@ import { raindrop } from './raindrop.js';
 import { lastfm } from './lastfm.js';
 import { github } from './github.js';
 import { mastodon } from './mastodon.js';
+import { bluesky } from './bluesky.js';
 import { foursquare } from './foursquare.js';
 import { notion } from './notion.js';
 import { todoist } from './todoist.js';
@@ -37,6 +38,7 @@ export const CONNECTORS: Connector[] = [
   lastfm,
   github,
   mastodon,
+  bluesky,
   foursquare,
   notion,
   todoist,
