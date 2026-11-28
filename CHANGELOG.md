@@ -40,6 +40,7 @@ All notable changes to Otso are recorded here. The format is based on
 - `otso index` picks up edited rows. When a source row changes, or a `sources.toml` query starts selecting more, its search entry is replaced on the next build, so `otso index --fresh` is no longer needed after changing a query. Queries can also return a `metadata` JSON column that shows in the result detail. [#38](https://github.com/otso-run/otso/pull/38)
 - `otso index` is several times faster when source databases sit on a network share. A fresh build that took over ten minutes now takes about two, and a routine run with nothing new went from about 50 seconds to about 15. Each source database is copied to `~/.otso/cache/sources` once and reused until it changes, events are written in large batches by one writer at a time, and the search index reads only the events it doesn't have yet. [#39](https://github.com/otso-run/otso/pull/39)
 - `otso index` prints a short summary (slowest sources, new search entries, slow queries and failures) instead of a warning for every slow database statement. [#39](https://github.com/otso-run/otso/pull/39)
+- `otso auth mastodon` signs you in through the browser: enter your instance, approve read access, and that's it. There's no access token to create or paste. [#65](https://github.com/otso-run/otso/pull/65)
 
 ### Fixed
 
