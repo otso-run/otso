@@ -198,6 +198,31 @@ FROM events
 """
 
 [[sources]]
+name = "apple-music"
+enabled = true
+db_path = "apple-music/chronicle/chronicle.db"
+category = "music"
+
+# Plays Last.fm already has carry its scrobble id in result.lastfm and are
+# left out here, so each listen is indexed once.
+[[sources.queries]]
+table = "events"
+entry_type = "listen"
+action_type = "ListenAction"
+object_type = "MusicRecording"
+sql = """
+SELECT
+    source_id as external_id,
+    CASE WHEN COALESCE(json_extract(object, '$.byArtist[0].name'), '') = '' THEN json_extract(object, '$.name')
+         ELSE json_extract(object, '$.byArtist[0].name') || ' - ' || json_extract(object, '$.name') END as title,
+    COALESCE(json_extract(object, '$.inAlbum.name'), '') as content,
+    startTime as occurred_at,
+    json_extract(object, '$.url') as url
+FROM events
+WHERE json_extract(result, '$.lastfm') IS NULL
+"""
+
+[[sources]]
 name = "apple-podcasts"
 enabled = true
 db_path = "apple-podcasts/chronicle/chronicle.db"
