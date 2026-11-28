@@ -79,6 +79,8 @@ program
   .option('-s, --source <name>', 'Index one sources.toml entry only')
   .option('--fixtures', 'Index data/fixtures (mock data) instead')
   .option('--fresh', 'Move the current index aside and rebuild it from scratch')
+  .option('--if-changed', 'Only index when a sync on any Mac has left changes since the last index')
+  .option('-q, --quiet', 'With --if-changed, print nothing when there is nothing to do')
   .action(async (opts) => (await import('../src/commands/cli.js')).indexCommand(opts));
 
 program
@@ -118,7 +120,9 @@ program
 
 program
   .command('schedule [action] [sources...]')
-  .description('Sync on a timer with a launchd agent: schedule install [sources...] | uninstall | status')
+  .description(
+    'Sync on a timer with a launchd agent: schedule install [sources...] | uninstall | status; on the Mac that indexes, install-watch | uninstall-watch re-indexes when another Mac syncs'
+  )
   .option('--every <minutes>', 'How often to sync', '60')
   .option('-i, --index', 'Always run the indexer after each sync')
   .option('--no-index', 'Never run the indexer after each sync (otherwise index-after-sync decides)')

@@ -56,6 +56,12 @@ export interface Settings {
   sync?: Record<string, boolean>;
   /** Run `otso index` after `otso sync` (default true). */
   indexAfterSync?: boolean;
+  /**
+   * The device name of the Mac that holds the index. On every other Mac,
+   * indexing after a sync leaves a change marker on the share for that Mac
+   * instead of building a second index here (see core/changes.ts).
+   */
+  indexDevice?: string;
   /** Obsidian vault folders to sync; defaults to the vaults Obsidian has open. */
   obsidianVaults?: string[];
 }
