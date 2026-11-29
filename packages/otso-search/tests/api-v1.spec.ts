@@ -120,7 +120,8 @@ test.describe('Otso API v1', () => {
   });
 
   test.describe('sync and schedule', () => {
-    test.skip(!process.env.OTSO_CLI, 'Set OTSO_CLI to tests/fake-otso.mjs for the server and the test');
+    // Both point away from the real CLI and the real ~/Library/LaunchAgents
+    test.skip(!process.env.OTSO_CLI || !process.env.OTSO_LAUNCH_AGENTS, 'Set OTSO_CLI to tests/fake-otso.mjs and OTSO_LAUNCH_AGENTS to a temporary folder');
 
     test('starts one sync at a time and reports its output', async ({ request }) => {
       const denied = await request.post('/api/v1/sync', { headers: auth(readOnly), data: {} });
@@ -151,6 +152,11 @@ test.describe('Otso API v1', () => {
       expect(on.schedule).toMatchObject({ installed: true, everyMinutes: 30, sources: [] });
       const read = await (await request.get('/api/v1/schedule', { headers: auth(readOnly) })).json();
       expect(read.schedule.everyMinutes).toBe(30);
+      // Changing only the interval keeps the folders the agent was installed with
+      const plist = join(process.env.OTSO_LAUNCH_AGENTS!, 'run.otso.sync.plist');
+      writeFileSync(plist, readFileSync(plist, 'utf8').replace(/<key>OTSO_DATA_DIR<\/key>\n<string>[^<]*<\/string>/, '<key>OTSO_DATA_DIR</key>\n<string>/Volumes/Archive/otso</string>'));
+      await request.put('/api/v1/schedule', { headers: auth(all), data: { everyMinutes: 45 } });
+      expect(readFileSync(plist, 'utf8')).toContain('<string>/Volumes/Archive/otso</string>');
       const off = await (await request.put('/api/v1/schedule', { headers: auth(all), data: { everyMinutes: null } })).json();
       expect(off.schedule).toMatchObject({ installed: false, everyMinutes: null });
     });

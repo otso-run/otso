@@ -92,7 +92,19 @@ export interface Schedule {
   index: boolean | null;
 }
 
-const plistFile = () => join(home(), 'Library', 'LaunchAgents', 'run.otso.sync.plist');
+/** $OTSO_LAUNCH_AGENTS moves the agent somewhere else, so tests never touch a real schedule. */
+const plistFile = () => join(process.env.OTSO_LAUNCH_AGENTS || join(home(), 'Library', 'LaunchAgents'), 'run.otso.sync.plist');
+
+/** The folders a schedule was installed with; reinstalling keeps them, whatever this server runs with. */
+const STORAGE_ENV = ['OTSO_CONFIG_DIR', 'OTSO_DATA_DIR', 'OTSO_SOURCES_DIR'] as const;
+const unxml = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
+function plistEnv(plist: string): Record<string, string> {
+  const dict = plist.match(/<key>EnvironmentVariables<\/key>\s*<dict>([\s\S]*?)<\/dict>/)?.[1] ?? '';
+  const out: Record<string, string> = {};
+  for (const m of dict.matchAll(/<key>([^<]*)<\/key>\s*<string>([^<]*)<\/string>/g)) out[unxml(m[1])] = unxml(m[2]);
+  return out;
+}
 
 /** Reads the agent `otso schedule install` wrote (see otso-cli commands/schedule.ts). */
 export async function readSchedule(): Promise<Schedule> {
@@ -116,10 +128,18 @@ export async function readSchedule(): Promise<Schedule> {
   };
 }
 
-function runCli(args: string[], timeoutMs = 60_000): Promise<{ ok: boolean; output: string }> {
+async function installedEnv(): Promise<Record<string, string> | null> {
+  try {
+    return plistEnv(await readFile(plistFile(), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function runCli(args: string[], env: NodeJS.ProcessEnv, timeoutMs = 60_000): Promise<{ ok: boolean; output: string }> {
   const [cmd, ...rest] = cli();
   return new Promise((resolve) => {
-    const child = spawn(cmd, [...rest, ...args], { cwd: findRepoRoot() ?? undefined, env: { ...process.env, NO_COLOR: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(cmd, [...rest, ...args], { cwd: findRepoRoot() ?? undefined, env: { ...env, NO_COLOR: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     child.stdout.on('data', (c) => (out += c));
     child.stderr.on('data', (c) => (out += c));
@@ -137,7 +157,14 @@ export async function setSchedule(everyMinutes: number | null): Promise<Schedule
     everyMinutes === null
       ? ['schedule', 'uninstall']
       : ['schedule', 'install', ...now.sources, '--every', String(everyMinutes), ...(now.index === true ? ['--index'] : now.index === false ? ['--no-index'] : [])];
-  const r = await runCli(args);
+  // An installed agent keeps the folders it was set up with; a new one gets this server's.
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  const before = now.installed ? await installedEnv() : null;
+  if (before) for (const k of STORAGE_ENV) {
+    if (before[k]) env[k] = before[k];
+    else delete env[k];
+  }
+  const r = await runCli(args, env);
   if (!r.ok) {
     const last = r.output.trim().split('\n').filter(Boolean).pop() ?? 'otso schedule failed.';
     throw new ApiError(500, 'failed', last.replace(/^✗\s*/, '').slice(0, 300));
