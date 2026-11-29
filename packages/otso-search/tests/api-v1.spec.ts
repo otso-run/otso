@@ -117,6 +117,38 @@ test.describe('Otso API v1', () => {
 
     const info = await (await request.get('/api/v1', { headers: auth(all) })).json();
     expect(info.features).toContain('capture');
+    expect(info.features).toContain('capture-media');
+  });
+
+  test('captures a photo or a voice note and serves it back', async ({ request }) => {
+    const id = randomBytes(8).toString('hex');
+    const png = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex');
+    const saved = await request.post('/api/v1/capture', {
+      headers: auth(all),
+      multipart: { id, text: 'Starter after feeding', file: { name: 'starter.png', mimeType: 'image/png', buffer: png } }
+    });
+    expect(saved.status()).toBe(201);
+    const capture = (await saved.json()).capture;
+    expect(capture).toMatchObject({ id, type: 'photo', text: 'Starter after feeding', media: { kind: 'photo', contentType: 'image/png', size: png.length, url: `/api/v1/capture/${id}/media` } });
+    const file = await request.get(capture.media.url, { headers: auth(readOnly) });
+    expect(file.status()).toBe(200);
+    expect(file.headers()['content-type']).toBe('image/png');
+    expect(Buffer.from(await file.body()).equals(png)).toBe(true);
+    expect((await request.get(capture.media.url)).status()).toBe(401);
+
+    const voice = await request.post('/api/v1/capture', { headers: auth(all), multipart: { file: { name: 'note.m4a', mimeType: 'audio/mp4', buffer: Buffer.from('fake audio') } } });
+    expect(voice.status()).toBe(201);
+    expect((await voice.json()).capture).toMatchObject({ type: 'voice-note', text: null, media: { kind: 'audio' } });
+
+    // Two tries with one id at once save it once
+    const twice = randomBytes(8).toString('hex');
+    const tries = await Promise.all([1, 2].map(() => request.post('/api/v1/capture', { headers: auth(all), multipart: { id: twice, file: { name: 'a.png', mimeType: 'image/png', buffer: png } } })));
+    expect(tries.map((r) => r.status()).sort()).toEqual([200, 201]);
+
+    const pdf = await request.post('/api/v1/capture', { headers: auth(all), multipart: { file: { name: 'a.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF') } } });
+    expect(pdf.status()).toBe(415);
+    const missing = await request.get('/api/v1/capture/0000000000000000/media', { headers: auth(readOnly) });
+    expect(missing.status()).toBe(404);
   });
 
   test.describe('sync and schedule', () => {

@@ -75,7 +75,7 @@ What the server offers and what the token may do.
 {
   "version": 1,
   "server": "otso-search",
-  "features": ["search", "documents", "timeline", "on-this-day", "sources", "archive", "capture", "sync", "schedule"],
+  "features": ["search", "documents", "timeline", "on-this-day", "sources", "archive", "capture", "capture-media", "sync", "schedule"],
   "token": { "id": "cb786f29", "name": "Phone", "scopes": ["read", "archive", "capture", "sync"] }
 }
 ```
@@ -164,8 +164,20 @@ Needs the `capture` scope. Saves a note or a link into your archive without publ
 - `text` is up to 100,000 characters, `title` up to 500, and `url` must be `http` or `https`.
 
 ```json
-{ "capture": { "id": "6f1c2a9e-8d4b-4c1e-9a57-2f0b3d6e1a44", "source": "capture", "type": "bookmark", "title": "Notes on sourdough hydration", "text": "Try 75% hydration next time", "url": "https://example.org/notes", "date": "2026-11-29T04:12:00.000Z" } }
+{ "capture": { "id": "6f1c2a9e-8d4b-4c1e-9a57-2f0b3d6e1a44", "source": "capture", "type": "bookmark", "title": "Notes on sourdough hydration", "text": "Try 75% hydration next time", "url": "https://example.org/notes", "date": "2026-11-29T04:12:00.000Z", "media": null } }
 ```
+
+**Photos and voice notes.** When `features` lists `capture-media`, send `multipart/form-data` instead of JSON: the same fields as form fields, and the photo or recording as a file field named `file`. A photo can be JPEG, PNG, HEIC or WebP, and a recording M4A (`audio/mp4`), AAC, MP3, WebM, Ogg or WAV, up to 50 MB. Text is optional then. The capture's `type` is `photo` or `voice-note`, and `media` describes the file:
+
+```json
+{ "capture": { "id": "0b6d1f8a-3c2e-4f7a-9d15-8e4a2c6b7f30", "source": "capture", "type": "voice-note", "title": null, "text": null, "url": null, "date": "2026-11-29T04:15:00.000Z", "media": { "kind": "audio", "contentType": "audio/mp4", "size": 48213, "url": "/api/v1/capture/0b6d1f8a-3c2e-4f7a-9d15-8e4a2c6b7f30/media" } } }
+```
+
+Another type answers `415` with code `unsupported_media`, and a bigger file `413` with code `too_large`. The file is kept in `<sources-dir>/capture/media/`, next to the database. A retry with the same `id` keeps the first file.
+
+### `GET /api/v1/capture/{id}/media`
+
+Needs the `read` scope. Answers the photo or recording saved with that capture, with its content type, or `404`.
 
 The server writes the capture to `<sources-dir>/capture/chronicle/chronicle.db` and leaves a change marker, so the Mac that holds the index adds it within about a minute (with `otso schedule install-watch`), or at the next `otso index`. It is not in search results until then.
 
