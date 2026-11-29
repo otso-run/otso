@@ -3,7 +3,7 @@
  * apps on an account page, and the server issues and checks access tokens. It takes the auth
  * slot, so Micropub and the other plugins check tokens here without a network call.
  */
-import { AUTH, CONNECTIONS, authorize, definePlugin, safePublicFetch, scopedFetcher, type PublicFetcher } from '@otso/core';
+import { AUTH, CONNECTIONS, PROTECTED_RESOURCES, authorize, definePlugin, safePublicFetch, scopedFetcher, type PublicFetcher } from '@otso/core';
 import { ACCOUNT_CSP, ACCOUNT_CSS, ACCOUNT_JS, accountPage } from './account';
 import { AUTH_SCOPES, type AuthSettings } from './contracts';
 import { createConnectionsHandler } from './connections';
@@ -54,7 +54,11 @@ export const indieauth = definePlugin<IndieAuthSettings>({
 		const settings: AuthSettings = { issuer: kit.origin + '/', me: kit.me, rpID: new URL(kit.origin).hostname, rpName: name, tokenTTL: tokenDays * 86400, setupToken };
 		const state = new IndieAuthState(blobStateStorage(kit.blob('auth')), settings);
 		const publicFetch: PublicFetcher = (url, init) => safePublicFetch(url, init, ((input: RequestInfo | URL, options?: RequestInit) => kit.fetch(String(input), options)) as typeof fetch);
-		const handler = createIndieAuthHandler({ settings, store: state, accountPath, introspectionToken, clientIpHeader }, { publicFetch });
+		const handler = createIndieAuthHandler({
+			settings, store: state, accountPath, introspectionToken, clientIpHeader,
+			// Read at request time, so plugins listed after this one are included. Only scopes this server knows are offered.
+			get resourceScopes() { return Object.fromEntries(kit.all(PROTECTED_RESOURCES).map(({ resource, scopes }) => [resource, scopes.filter(scope => (AUTH_SCOPES as readonly string[]).includes(scope))])); }
+		}, { publicFetch });
 
 		kit.route(['GET', 'POST', 'OPTIONS'], '/auth', handler);
 		kit.route(['GET', 'POST', 'OPTIONS'], '/auth/*', handler);

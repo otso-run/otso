@@ -2,13 +2,15 @@
  * Micropub and its media endpoint as a plugin. It needs an auth plugin (who may post) and a
  * content store plugin (where posts go), and finds both through the kit's slots.
  */
-import { AUTH, CONTENT_STORE, DOCUMENT_ENRICHERS, MEDIA_STORE, PUBLICATION_QUEUE, SYNDICATION_TARGETS, definePlugin, type MediaStore, type SavedPost } from '@otso/core';
+import { AUTH, CONTENT_STORE, DOCUMENT_ENRICHERS, MCP_TOOLS, MEDIA_STORE, PUBLICATION_QUEUE, SYNDICATION_TARGETS, definePlugin, type MediaStore, type SavedPost } from '@otso/core';
 import { createMediaHandler, serveMedia } from './media';
 import { createMicropubHandler } from './micropub';
+import { micropubMcpTools } from './mcp-tools';
 
 export { createMicropubHandler, timestamp, type MicropubOptions } from './micropub';
 export { createMediaHandler, serveMedia, storeMedia, mediaKind, MAX_MEDIA_BYTES } from './media';
 export * from './micropub-list';
+export { MICROPUB_TOOLS, callMicropubTool, micropubMcpTools, type MicropubCall } from './mcp-tools';
 
 export interface MicropubSettings {
 	path: string;
@@ -33,7 +35,7 @@ export const micropub = definePlugin<MicropubSettings>({
 		provides: {
 			routes: ['/micropub', '/micropub/media', '/media/*'],
 			micropub: ['q=config', 'q=syndicate-to', 'q=source', 'q=channels', 'post-list', 'post-types', 'post-status', 'mp-slug', 'mp-channel', 'mp-photo-alt', 'mp-post-type', 'syndication-thread'],
-			slots: ['media-store'],
+			slots: ['media-store', 'mcp-tools'],
 			events: ['post.saved']
 		}
 	},
@@ -45,7 +47,7 @@ export const micropub = definePlugin<MicropubSettings>({
 		if (media) kit.provide(MEDIA_STORE, media);
 		const mediaEndpoint = `${path.replace(/\/$/, '')}/media`;
 
-		kit.route(['GET', 'POST', 'OPTIONS'], path, request => {
+		const handle = (request: Request): Response | Promise<Response> => {
 			const auth = kit.use(AUTH), store = kit.use(CONTENT_STORE);
 			// Without someone to check tokens and somewhere to keep posts, the endpoint answers 503.
 			if (!auth || !store) return createMicropubHandler(undefined)(request);
@@ -63,7 +65,12 @@ export const micropub = definePlugin<MicropubSettings>({
 					return markdown;
 				}
 			})(request);
-		});
+		};
+		kit.route(['GET', 'POST', 'OPTIONS'], path, handle);
+		// The same endpoint as tools for AI clients, when an MCP plugin is there to serve them.
+		// Each call carries the caller's own token, so Micropub checks its scopes as for any client.
+		kit.provide(MCP_TOOLS, caller => micropubMcpTools(async (query, init = {}) =>
+			handle(new Request(`${kit.origin}${path}${query}`, { ...init, headers: { ...Object.fromEntries(new Headers(init.headers)), authorization: caller.authorization } }))));
 		if (!media) return;
 		kit.route(['POST', 'OPTIONS'], mediaEndpoint, request => {
 			const auth = kit.use(AUTH);

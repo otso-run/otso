@@ -11,3 +11,4 @@ export * from './syndication-thread';
 export * from './syndication';
 export * from './bluesky-richtext';
 export * from './dpop';
+export * from './mcp';
