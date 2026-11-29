@@ -277,7 +277,8 @@ function connectionOf(session: StoredSession | undefined, usage: Usage | undefin
 }
 export async function connectionStatus(config: BlueskyOAuthConfig, passwordFallback: boolean): Promise<BlueskyConnection> {
 	const [session, usage] = await Promise.all([readJson<StoredSession>(config.state, SESSION), readJson<Usage>(config.state, USAGE)]);
-	return connectionOf(session?.value, usage?.value, passwordFallback);
+	const other = session && !session.value.broken ? otherAccount(config, session.value) : undefined;
+	return connectionOf(session && other ? { ...session.value, broken: { at: session.value.connectedAt, reason: other } } : session?.value, usage?.value, passwordFallback);
 }
 
 /** Forget the session, revoking its refresh token on the authorization server first. */
@@ -296,6 +297,21 @@ async function noteUsage(config: BlueskyOAuthConfig, change: Usage): Promise<voi
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+/** A session another request stored, unless that request found it needs reconnecting. */
+function usable(found: { value: StoredSession; etag: string }): { value: StoredSession; etag: string } {
+	if (found.value.broken) throw new OAuthUnavailable(found.value.broken.reason);
+	return found;
+}
+
+/**
+ * Why a stored session is not for the account in settings, if it isn't. Changing the handle in
+ * settings must never keep posting to the account connected before.
+ */
+function otherAccount(config: BlueskyOAuthConfig, session: StoredSession): string | undefined {
+	const same = config.account.startsWith('did:') ? session.did === config.account : session.handle === config.account.toLowerCase();
+	return same ? undefined : `Bluesky is connected as ${session.handle}, and settings name ${config.account}. Connect again from your account page.`;
+}
+
 /**
  * New tokens for the stored session. Refresh tokens are single use, so one refresh runs
  * at a time under a lease; a request that finds the lease taken waits for the result.
@@ -309,11 +325,16 @@ async function refresh(config: BlueskyOAuthConfig, stored: { value: StoredSessio
 			await wait(1000);
 			const next = await readJson<StoredSession>(config.state, SESSION);
 			if (!next) throw new OAuthUnavailable('Bluesky was disconnected');
-			if (next.etag !== stored.etag) return next;
+			if (next.etag !== stored.etag) return usable(next);
 		}
 		throw new DeliveryError('Bluesky token refresh is still running', true);
 	}
 	try {
+		// Another request may have refreshed between this one's read and its lease: its tokens are
+		// the current ones, and the refresh token this request holds is already spent.
+		const latest = await readJson<StoredSession>(config.state, SESSION);
+		if (!latest) throw new OAuthUnavailable('Bluesky was disconnected');
+		if (latest.etag !== stored.etag) return usable(latest);
 		const session = stored.value;
 		const result = await serverPost(config, session.server, session.server.token_endpoint, { grant_type: 'refresh_token', refresh_token: session.refreshToken }, session.dpopKey, session.authNonce, fetcher);
 		let tokens: ReturnType<typeof checkTokens>;
@@ -356,6 +377,8 @@ export async function oauthAgent(config: BlueskyOAuthConfig, fetcher: PublicFetc
 	let stored = await readJson<StoredSession>(config.state, SESSION);
 	if (!stored) return;
 	if (stored.value.broken) throw new OAuthUnavailable(stored.value.broken.reason);
+	const other = otherAccount(config, stored.value);
+	if (other) throw new OAuthUnavailable(other);
 	if (stored.value.expiresAt - REFRESH_EARLY <= now()) stored = await refresh(config, stored, fetcher, now);
 	let current = stored;
 	const session = () => current.value;

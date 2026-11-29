@@ -12,7 +12,7 @@ mastodonSyndicator({ instance: 'https://mastodon.example' })
 
 **With an access token.** Pass `token`, made on your instance under Preferences, Development, New application, with `write:statuses` and `write:media`. Set `signIn: false` to offer only this.
 
-With both, the connection is used and the token is the fallback: if the instance refuses the connection's token mid-send, the same post goes out with the access token under the same idempotency key, and the account page says the connection needs making again.
+With both, the connection is used and the token is the fallback: if the instance refuses the connection's token mid-send, the same post goes out with the access token under the same idempotency key, and the account page says the connection needs making again. The fallback is only used for the account you connected: a token for another account stops the send with a message instead of posting there. Add `read:accounts` to the token so this can be checked; a token without it can't be, and is used as before.
 
 A retry reuses the same `Idempotency-Key`, which Mastodon honours for an hour. After 45 minutes without a known outcome the send stops for a person to check, so a slow failure can't post twice.
 

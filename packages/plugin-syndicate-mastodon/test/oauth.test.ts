@@ -11,7 +11,7 @@ const bucket = () => memoryBlobStore();
 const keys = async (store: BlobStore) => (await store.list()).objects.map(object => object.key);
 
 /** One Mastodon instance: app registration, the token endpoint, and the API. */
-function network(options: { scope?: string; oauthStatus?: number; tokenError?: string } = {}) {
+function network(options: { scope?: string; oauthStatus?: number; tokenError?: string; staticAccount?: string | number } = {}) {
 	const calls: { url: string; init?: RequestInit; form?: URLSearchParams; json?: Record<string, unknown> }[] = [];
 	const revoked: string[] = [];
 	let apps = 0, tokens = 0;
@@ -26,6 +26,9 @@ function network(options: { scope?: string; oauthStatus?: number; tokenError?: s
 			return Response.json({ access_token: `oauth-${++tokens}`, token_type: 'Bearer', scope: options.scope ?? MASTODON_SCOPE, created_at: 1 });
 		}
 		if (url === `${INSTANCE}/oauth/revoke`) { revoked.push(form!.get('token')!); return Response.json({}); }
+		// The token from settings can be for another account, or not allowed to read its own.
+		if (url === `${INSTANCE}/api/v1/accounts/verify_credentials` && bearer === 'static' && typeof options.staticAccount === 'number') return Response.json({ error: 'This action is outside the authorized scopes' }, { status: options.staticAccount });
+		if (url === `${INSTANCE}/api/v1/accounts/verify_credentials` && bearer === 'static' && options.staticAccount) return Response.json({ id: options.staticAccount, username: 'someone' });
 		if (url === `${INSTANCE}/api/v1/accounts/verify_credentials`) return Response.json({ id: '42', username: 'owner', url: `${INSTANCE}/@owner` });
 		if (url === `${INSTANCE}/api/v1/statuses`) {
 			if (bearer?.startsWith('oauth-') && options.oauthStatus) return Response.json({ error: 'The access token was revoked' }, { status: options.oauthStatus });
@@ -131,6 +134,19 @@ test('a revoked OAuth token falls back to the static token and asks for a reconn
 	expect(status.fallback?.reason).toContain('401');
 	// From then on the static token is used straight away.
 	expect(await mastodonCredentials(account)).toMatchObject({ token: 'static', auth: 'token' });
+});
+
+test('a static token for another account never takes over from the connection', async () => {
+	const { oauth, net } = await connected({ oauthStatus: 401, staticAccount: '77' });
+	const account = { instance: INSTANCE, token: 'static', oauth };
+	await expect(sendToMastodon(account, post, net.fetcher)).rejects.toThrow('another account than the one connected (owner@social.example.org)');
+	expect(net.calls.filter(call => call.url.endsWith('/api/v1/statuses')).map(call => new Headers(call.init!.headers).get('authorization'))).toEqual(['Bearer oauth-1']);
+	// And not on the next send either, when the connection is already marked for reconnecting.
+	await expect(sendToMastodon(account, post, net.fetcher)).rejects.toThrow('another account');
+
+	// A token that may not read its own account can't be checked, and works as before.
+	const unreadable = await connected({ oauthStatus: 401, staticAccount: 403 });
+	expect(await sendToMastodon({ instance: INSTANCE, token: 'static', oauth: unreadable.oauth }, post, unreadable.net.fetcher)).toBe(`${INSTANCE}/@owner/900`);
 });
 
 test('without a static token, a refused connection stops the send with a reason', async () => {

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MCP_TOOLS, createKit, definePlugin, memoryPlatform } from '@otso/core';
 import { introspectionAuth } from '@otso/plugin-auth-introspection';
-import { micropub } from '@otso/plugin-micropub';
+import { fitList, micropub } from '@otso/plugin-micropub';
 import { markdownPreset } from '@otso/plugin-preset-markdown';
 import { filesStore } from '@otso/plugin-store-files';
 import { manifestContract } from '@otso/testkit';
@@ -89,10 +89,13 @@ test('the Micropub tools write and edit posts as the caller, within the token\'s
 	expect(saved).toContain('Written by a model');
 	// A draft unless the model was asked to publish.
 	expect(saved).toMatch(/draft/);
+	// Content is Markdown, and stored as Markdown, so it is not shown as typed.
+	expect(saved).toContain('_micropubContentFormat: markdown');
 
 	const edited = await tool('micropub_update_post', { url: location, replace: { content: ['Edited by a model'] } });
 	expect(edited.isError).toBeUndefined();
 	expect(await readFile(join(dir, (await markdown(dir))[0]), 'utf8')).toContain('Edited by a model');
+	expect(await readFile(join(dir, (await markdown(dir))[0]), 'utf8')).toContain('_micropubContentFormat: markdown');
 	expect((await tool('micropub_get_post', { url: location })).content[0].text).toContain('Edited by a model');
 	expect((await tool('micropub_config')).content[0].text).toContain('post-types');
 	expect((await tool('micropub_update_post', { url: location })).content[0].text).toBe('Say what to change');
@@ -103,4 +106,17 @@ test('the Micropub tools write and edit posts as the caller, within the token\'s
 	expect(refused.isError).toBe(true);
 	expect(refused.content[0].text).toContain('403');
 	expect(await markdown(reader.dir)).toEqual([]);
+});
+
+test('a long list of posts is cut inside its text, and stays JSON with its cursor', () => {
+	const items = Array.from({ length: 10 }, (_, index) => ({ type: ['h-entry'], properties: { url: [`${ORIGIN}/posts/${index}`], content: ['word '.repeat(2000)], name: ['A title'] } }));
+	const text = fitList({ items, paging: { after: 'cursor-' + 'c'.repeat(300) } }, 30_000);
+	expect(text.length).toBeLessThanOrEqual(30_000);
+	const parsed = JSON.parse(text);
+	expect(parsed.items).toHaveLength(10);
+	expect(parsed.paging.after).toBe('cursor-' + 'c'.repeat(300));
+	expect(parsed.items[9].properties.url).toEqual([`${ORIGIN}/posts/9`]);
+	expect(parsed.items[0].properties.content[0]).toContain('cut short');
+	// A list that fits is left alone.
+	expect(JSON.parse(fitList({ items: items.slice(0, 1) }, 30_000)).items[0].properties.content[0]).toHaveLength(10_000);
 });
