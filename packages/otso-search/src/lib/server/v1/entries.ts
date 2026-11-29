@@ -1,5 +1,6 @@
 import { query } from '$lib/search/pool';
 import { isoDate } from './http';
+import { isPhotoSource } from '$lib/photos';
 
 /** One search result or timeline entry, as the API returns it. */
 export interface Entry {
@@ -10,6 +11,13 @@ export interface Entry {
   snippet: string;
   date: string | null;
   url: string | null;
+  /** The picture, for Apple Photos and Google Photos entries: a path on this server, fetched with the same token. */
+  image: string | null;
+}
+
+/** Where the API serves a photo entry's picture. */
+export function imagePath(source: string, externalId: string | null | undefined): string | null {
+  return isPhotoSource(source) && externalId ? `/api/v1/photos/${source}/${encodeURIComponent(externalId)}` : null;
 }
 
 const escapeText = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -34,6 +42,7 @@ export function toEntry(row: {
   snippet?: string | null;
   ts: number;
   url?: string | null;
+  external_id?: string | null;
 }): Entry {
   return {
     id: row.id,
@@ -42,7 +51,8 @@ export function toEntry(row: {
     title: row.title ?? '',
     snippet: cleanSnippet(row.snippet ?? ''),
     date: isoDate(row.ts),
-    url: row.url || null
+    url: row.url || null,
+    image: imagePath(row.source, row.external_id)
   };
 }
 
@@ -83,7 +93,7 @@ export async function onThisDay(date: string, tzOffsetMinutes: number, perYear: 
         query<Parameters<typeof toEntry>[0][]>(
           `SELECT search_entries.content_rowid AS id, search_entries.source, search_entries.entry_type,
                   search_entries.title, substr(search_entries.content, 1, 200) AS snippet,
-                  search_entries.ts, search_entries.url
+                  search_entries.ts, search_entries.url, search_entries.external_id
            FROM (SELECT rowid AS r, ts FROM search_entry_map WHERE ts >= ? AND ts < ? ORDER BY ts ASC LIMIT ?) page
            CROSS JOIN search_entries ON search_entries.rowid = page.r
            ORDER BY page.ts ASC`,
