@@ -6,6 +6,7 @@
   import TimelineStrip from '$lib/components/TimelineStrip.svelte';
   import ResultList, { toRows, type SearchResult } from '$lib/components/ResultList.svelte';
   import RecordView from '$lib/components/RecordView.svelte';
+  import HomeView from '$lib/components/HomeView.svelte';
   import DocumentModal from '$lib/components/DocumentModal.svelte';
   import { CATEGORIES, getSourceInfo } from '$lib/data/sources';
   import { safeHref } from '$lib/safe-html';
@@ -126,6 +127,34 @@
     return res.json();
   }
 
+  // Searches made lately, kept in this browser and offered on the home view.
+  // A search counts once its results have been on screen for a moment, so
+  // the letters typed on the way to it don't.
+  const RECENT_KEY = 'otso.recentSearches';
+  let recentSearches = $state<string[]>([]);
+  let recentTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function rememberSearch(text: string) {
+    clearTimeout(recentTimer);
+    if ([...text].length < MIN_QUERY_LENGTH) return;
+    recentTimer = setTimeout(() => {
+      const lower = text.toLowerCase();
+      // "sourd" gives way to "sourdough"
+      const rest = recentSearches.filter(r => !lower.startsWith(r.toLowerCase()) && !r.toLowerCase().startsWith(lower));
+      recentSearches = [text, ...rest].slice(0, 8);
+      try {
+        localStorage.setItem(RECENT_KEY, JSON.stringify(recentSearches));
+      } catch {
+        // Private windows may refuse; the list just doesn't last
+      }
+    }, 2000);
+  }
+
+  function runSearch(text: string) {
+    query = text;
+    refresh();
+  }
+
   /** Runs the search the query and filters describe, from the first page. */
   async function refresh() {
     clearTimeout(searchTimer);
@@ -154,6 +183,7 @@
       // A search counts its matches per source; without one the sidebar shows
       // the whole archive's counts
       serverFacets = searchedQuery ? data.facets : [];
+      if (totalCount > 0) rememberSearch(searchedQuery);
     } catch (err) {
       if (seq !== requestSeq) return;
       errorMessage = err instanceof Error ? err.message : 'The search failed.';
@@ -309,6 +339,9 @@
   // identical results in a row are folded into one line
   let rows = $derived(toRows(results, effectiveSort !== 'relevance'));
   let current = $derived(rows[selectedIdx] ?? null);
+  // Before anything is typed or filtered, the page opens on today and this
+  // day in earlier years, with the newest records below
+  let atHome = $derived(!query.trim() && !searchedQuery && !hasActiveFilters && sort === '');
   let modalRow = $derived(rows.find(r => r.result.id === selectedDocumentId) ?? null);
 
   function handleRowClick(index: number) {
@@ -349,6 +382,13 @@
     const setPhone = () => (phone = phoneQuery.matches);
     setPhone();
     phoneQuery.addEventListener('change', setPhone);
+
+    try {
+      const saved = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+      if (Array.isArray(saved)) recentSearches = saved.filter(s => typeof s === 'string').slice(0, 8);
+    } catch {
+      // Nothing saved, or not readable
+    }
 
     readUrl();
     (async () => {
@@ -606,6 +646,10 @@
           Nothing matches{#if searchedQuery}&nbsp;“{searchedQuery}”{/if}{#if hasActiveFilters}&nbsp;with these filters.
             <button onclick={clearAllFilters}>Clear filters</button>{:else}.{/if}
         </p>
+      {/if}
+
+      {#if atHome && stats}
+        <HomeView recent={recentSearches} onSearch={runSearch} onOpen={(id) => (selectedDocumentId = id)} />
       {/if}
 
       <ResultList
