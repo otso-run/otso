@@ -3,9 +3,10 @@
  * apps on an account page, and the server issues and checks access tokens. It takes the auth
  * slot, so Micropub and the other plugins check tokens here without a network call.
  */
-import { AUTH, authorize, definePlugin, safePublicFetch, scopedFetcher, type PublicFetcher } from '@otso/core';
+import { AUTH, CONNECTIONS, authorize, definePlugin, safePublicFetch, scopedFetcher, type PublicFetcher } from '@otso/core';
 import { ACCOUNT_CSP, ACCOUNT_CSS, ACCOUNT_JS, accountPage } from './account';
 import { AUTH_SCOPES, type AuthSettings } from './contracts';
+import { createConnectionsHandler } from './connections';
 import { createIndieAuthHandler } from './protocol';
 import { IndieAuthState } from './state';
 import { blobStateStorage } from './storage';
@@ -16,6 +17,7 @@ export { IndieAuthState, type StateStorage, type WebAuthn } from './state';
 export { blobStateStorage } from './storage';
 export { validateClient } from './clients';
 export { accountPage } from './account';
+export { createConnectionsHandler, type ConnectionsConfig } from './connections';
 
 export interface IndieAuthSettings {
 	name: string;
@@ -58,6 +60,10 @@ export const indieauth = definePlugin<IndieAuthSettings>({
 		kit.route(['GET', 'POST', 'OPTIONS'], '/auth/*', handler);
 		kit.route(['GET', 'OPTIONS'], '/.well-known/oauth-authorization-server', handler);
 		const asset = (body: string, type: string) => () => new Response(body, { headers: { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' } });
+		// Accounts on other services that plugins offer to connect by signing in there.
+		const connections = createConnectionsHandler({ origin: kit.origin, accountPath, store: state, connections: () => kit.all(CONNECTIONS), clientIpHeader });
+		kit.route(['GET', 'POST'], '/auth/connections', connections);
+		kit.route('GET', '/auth/connections/*', connections);
 		kit.route('GET', '/auth/account.js', asset(ACCOUNT_JS, 'text/javascript'));
 		kit.route('GET', '/auth/account.css', asset(ACCOUNT_CSS, 'text/css'));
 		kit.route('GET', accountPath, () => new Response(accountPage(name), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': ACCOUNT_CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' } }));

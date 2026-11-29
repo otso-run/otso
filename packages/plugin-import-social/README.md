@@ -5,7 +5,7 @@ Brings what you post on Mastodon and Bluesky back to your own site, as posts in 
 ```ts
 importSocial({
   mastodonInstance: 'https://mastodon.example',
-  mastodonToken: process.env.MASTODON_TOKEN,   // read:statuses, read:favourites, read:accounts
+  mastodonToken: process.env.MASTODON_TOKEN,   // read:statuses, read:favourites, read:accounts; leave out when the Mastodon plugin is connected by signing in
   blueskyHandle: 'you.example.com',            // public records; no password
 })
 ```

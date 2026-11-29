@@ -64,7 +64,7 @@ export default cloudflareWorker(env => ({
     indieauth({ name: env.OWNER_NAME, setupToken: env.AUTH_SETUP_TOKEN, clientIpHeader: 'cf-connecting-ip' }),
     micropub(),
     delivery(),
-    mastodon({ instance: env.MASTODON_INSTANCE, token: env.MASTODON_TOKEN }),
+    mastodon({ instance: env.MASTODON_INSTANCE }),
     mentions({ mastodonProfile: env.MASTODON_PROFILE }),
   ],
 }), { fallback: (request, env) => env.ASSETS.fetch(request) });
@@ -101,10 +101,11 @@ await kit.scheduled();
 2. Open `/account`, enter the token and add a passkey. Add a second one from another device.
 3. Remove `setupToken`. From then on the passkey is the only way in.
 4. In the Otso app, or any Micropub app, enter your site's address. Your site asks you to allow it.
+5. To post to Mastodon, press Connect beside Mastodon on `/account` and approve on your instance. An access token in settings works too, and is the fallback if you set both.
 
 ## What is not built
 
-- Signing in to Mastodon and Bluesky from the account page. For now Mastodon takes an access token and Bluesky an app password, as settings.
+- Signing in to Bluesky from the account page. For now Bluesky takes an app password, as a setting.
 - Platforms other than Node and Cloudflare Workers.
 - Importing from a Mastodon or Bluesky account export, and newsletters.
 - Publishing from the command line: `otso publish` is still a placeholder.
