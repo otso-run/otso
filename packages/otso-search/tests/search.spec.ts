@@ -231,6 +231,18 @@ test.describe('Search state', () => {
     await expect(page.locator('input[type="search"]')).toHaveValue('sourdough');
   });
 
+  test('a date range in the address bar narrows the search', async ({ page }) => {
+    const done = searched(page, 'startMonth=2020-01');
+    await page.goto('/?q=sourdough&from=2020-01&to=2021-12');
+    const data = await (await done).json();
+    expect(data.results.length).toBeGreaterThan(0);
+    for (const r of data.results) {
+      expect(new Date(r.ts * 1000).getUTCFullYear()).toBeGreaterThanOrEqual(2020);
+      expect(new Date(r.ts * 1000).getUTCFullYear()).toBeLessThanOrEqual(2021);
+    }
+    await expect(page).toHaveURL(/from=2020-01&to=2021-12/);
+  });
+
   test('says so when nothing matches', async ({ page }) => {
     await page.goto('/?q=zzzzqqqq');
     await expect(page.locator('.notice')).toContainText('Nothing matches');

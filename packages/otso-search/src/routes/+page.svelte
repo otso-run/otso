@@ -186,8 +186,9 @@
     if (excludedSources.size > 0) params.set('hide', [...excludedSources].join(','));
     if (selectedCategories.size > 0) params.set('cat', [...selectedCategories].join(','));
     if (dateRange) {
-      params.set('from', dateRange.start);
-      params.set('to', dateRange.end);
+      // The timeline hands over whole months as 2024-03-01 to 2024-05-31
+      params.set('from', dateRange.start.slice(0, 7));
+      params.set('to', dateRange.end.slice(0, 7));
     }
     if (sort) params.set('sort', sort);
     const search = params.toString();
@@ -217,7 +218,7 @@
     selectedCategories = new Set([...list('cat')].filter(cat => cat in CATEGORIES));
     const from = month('from');
     const to = month('to');
-    dateRange = from && to ? { start: from, end: to } : null;
+    dateRange = from && to ? { start: `${from}-01`, end: `${to}-31` } : null;
     const order = params.get('sort');
     sort = order === 'relevance' || order === 'newest' || order === 'oldest' ? order : '';
   }
