@@ -27,8 +27,10 @@ async function listing(dir: string): Promise<Map<string, string[]>> {
   try {
     names = await readdir(dir);
   } catch (err) {
-    // EPERM without Full Disk Access; ENOENT for a letter with no assets
-    if ((err as NodeJS.ErrnoException).code === 'EPERM') throw err;
+    // EPERM (or EACCES) without Full Disk Access; ENOENT for a letter with no assets
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'EPERM' || code === 'EACCES') throw Object.assign(err as Error, { code: 'EPERM' });
+    if (code !== 'ENOENT') console.warn(`[photos] can't list ${dir}: ${code}`);
   }
   for (const n of names) {
     const uuid = n.slice(0, 36).toUpperCase();
@@ -63,6 +65,30 @@ export async function findApplePhoto(library: string, uuid: string): Promise<App
   const originals = join(library, 'originals', letter);
   const orig = (await listing(originals)).get(id)?.find((n) => !n.endsWith('.aae'));
   const original = orig ? join(originals, orig) : null;
-  if (!renders.length && !original) return null;
+  if (!renders.length && !original) {
+    await explainMiss(library, [...dirs, originals]);
+    return null;
+  }
   return { renders, original };
+}
+
+let explainedAt = 0;
+/**
+ * Says once in a while what the library looked like when a photo wasn't
+ * found (which folders exist and how many files they hold), so a library
+ * laid out differently shows up in the server log instead of as missing
+ * pictures. File names stay out of the log.
+ */
+async function explainMiss(library: string, dirs: string[]) {
+  if (Date.now() - explainedAt < LISTING_TTL) return;
+  explainedAt = Date.now();
+  const parts: string[] = [];
+  for (const dir of [library, join(library, 'resources'), join(library, 'resources', 'derivatives'), ...dirs]) {
+    try {
+      parts.push(`${dir.slice(library.length) || '/'}: ${(await readdir(dir)).length}`);
+    } catch (err) {
+      parts.push(`${dir.slice(library.length) || '/'}: ${(err as NodeJS.ErrnoException).code}`);
+    }
+  }
+  console.warn(`[photos] an Apple Photos asset wasn't found; library ${parts.join(', ')}`);
 }
