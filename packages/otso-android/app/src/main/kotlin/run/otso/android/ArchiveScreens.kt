@@ -1,6 +1,20 @@
 package run.otso.android
 
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Sync
+import run.otso.core.Attachment
+import run.otso.core.OtsoSchedule
+import run.otso.core.OtsoSyncRun
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -252,6 +266,7 @@ fun SourcesScreen(store: AppStore, pop: () -> Unit) {
             LazyColumn(Modifier.fillMaxSize()) {
                 if (list == null) item { problem?.let { Empty(it) } ?: Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { CircularProgressIndicator() } }
                 else {
+                    item { SyncPanel(store) { load() } }
                     item { Text("${list.sumOf { it.total }} entries in ${list.size} sources." + if (canArchive) " Archive a source you no longer use: it stays searchable, and syncs skip it." else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp)) }
                     val (archived, active) = list.partition { it.archived }
                     items(active, key = { it.name }) { SourceRow(it, canArchive) { value -> scope.launch { setArchived(store, it, value) { sources = sources?.map { s -> if (s.name == it.name) s.copy(archived = value) else s } } } } }
@@ -263,6 +278,99 @@ fun SourcesScreen(store: AppStore, pop: () -> Unit) {
             }
         }
     }
+}
+
+/** Starts a sync on the Mac and changes how often it syncs on its own. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SyncPanel(store: AppStore, finished: suspend () -> Unit) {
+    val info = store.otso.info ?: return
+    if (!info.has("sync") && !info.hasSchedule) return
+    val scope = rememberCoroutineScope()
+    var run by remember { mutableStateOf<OtsoSyncRun?>(null) }
+    var schedule by remember { mutableStateOf<OtsoSchedule?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    val running = run?.running == true
+    LaunchedEffect(Unit) {
+        val client = store.otso.client ?: return@LaunchedEffect
+        if (info.has("sync")) run = runCatching { client.syncStatus() }.getOrNull()
+        if (info.hasSchedule) try { schedule = client.schedule() } catch (e: OtsoException) { problem = e.message }
+    }
+    // Checks every two seconds while a sync runs, then reloads the sources.
+    LaunchedEffect(running) {
+        val client = store.otso.client ?: return@LaunchedEffect
+        while (running) {
+            delay(2_000)
+            val latest = runCatching { client.syncStatus() }.getOrNull() ?: continue
+            run = latest
+            if (!latest.running) { finished(); break }
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Sync", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        if (info.canSync) {
+            Button(enabled = !running && !busy, modifier = Modifier.testTag("sync.now"), onClick = {
+                val client = store.otso.client ?: return@Button
+                busy = true
+                scope.launch {
+                    try { run = client.startSync(); problem = null }
+                    catch (e: OtsoException) { if (e.status == 409) run = runCatching { client.syncStatus() }.getOrNull() else problem = e.message }
+                    finally { busy = false }
+                }
+            }) {
+                if (running || busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Outlined.Sync, null, Modifier.size(18.dp))
+                Text(if (running) "  Syncing…" else "  Sync Now")
+            }
+        }
+        run?.let { r ->
+            val last = r.output.lastOrNull { it.isNotBlank() }
+            val status = when {
+                r.running -> "Started " + (r.startedAt?.let { relative(it.toEpochMilli()) } ?: "just now")
+                r.ok == true -> "Finished " + (r.finishedAt?.let { relative(it.toEpochMilli()) } ?: "")
+                else -> "Failed " + (r.finishedAt?.let { relative(it.toEpochMilli()) } ?: "")
+            }
+            Column(Modifier.testTag("sync.status")) {
+                Text(status, style = MaterialTheme.typography.bodyMedium, color = if (!r.running && r.ok != true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                if (last != null) Text(last, style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
+            }
+        }
+        schedule?.takeIf { it.supported }?.let { s ->
+            val current = if (s.installed) s.everyMinutes else null
+            val choices = (OtsoSchedule.choices + listOfNotNull(current)).distinct().sorted()
+            ExposedDropdownMenuBox(expanded = menu, onExpandedChange = { if (info.canChangeSchedule && !busy) menu = it }) {
+                OutlinedTextField(
+                    value = current?.let(::scheduleLabel) ?: "Off", onValueChange = {}, readOnly = true, enabled = info.canChangeSchedule,
+                    label = { Text("Sync automatically") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(menu) },
+                    modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable).testTag("sync.schedule"),
+                )
+                ExposedDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    (listOf<Int?>(null) + choices).forEach { minutes ->
+                        DropdownMenuItem(text = { Text(minutes?.let(::scheduleLabel) ?: "Off") }, onClick = {
+                            menu = false
+                            val client = store.otso.client ?: return@DropdownMenuItem
+                            busy = true
+                            scope.launch {
+                                try { schedule = client.setSchedule(minutes); problem = null } catch (e: OtsoException) { problem = e.message } finally { busy = false }
+                            }
+                        })
+                    }
+                }
+            }
+        }
+        val hint = problem ?: if (!info.canSync) "Run otso pair on your Mac and scan the new code to sync from this phone." else "Runs otso sync on your Mac for the sources chosen there."
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = if (problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+}
+
+private fun scheduleLabel(minutes: Int): String = when {
+    minutes == 1440 -> "Every day"
+    minutes == 60 -> "Every hour"
+    minutes % 60 == 0 -> "Every ${minutes / 60} hours"
+    else -> "Every $minutes minutes"
 }
 
 private suspend fun setArchived(store: AppStore, source: OtsoSource, value: Boolean, done: () -> Unit) {
@@ -375,9 +483,22 @@ fun CaptureDialog(store: AppStore, onDismiss: () -> Unit) {
     var sent by remember { mutableStateOf<List<String>?>(null) }
     var saving by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
+    // One photo or one recording, when the server takes them.
+    var media by remember { mutableStateOf<Attachment?>(null) }
+    var recording by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val canAttach = store.otso.info?.canCaptureMedia == true
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch { media = Media.photo(context, uri) ?: run { problem = "That photo couldn’t be read."; null } }
+    }
     val url = WebUrl.parseOrNull(link.trim())
     val linkIsBad = link.isNotBlank() && url == null
-    val canSave = !saving && !linkIsBad && (url != null || text.isNotBlank())
+    val canSave = !saving && !linkIsBad && (url != null || media != null || text.isNotBlank())
+    if (recording) VoiceNoteSheet(attachRecording = true, onDismiss = { recording = false }, keepsRecording = true) { words, audio ->
+        recording = false
+        text = if (text.isBlank()) words else if (words.isBlank()) text else text + "\n\n" + words
+        if (audio != null) media = audio
+    }
 
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
@@ -389,19 +510,39 @@ fun CaptureDialog(store: AppStore, onDismiss: () -> Unit) {
                 OutlinedTextField(link, { link = it }, label = { Text("Link") }, singleLine = true, isError = linkIsBad,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth().testTag("capture.link"))
                 if (url != null) OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (canAttach) {
+                    val m = media
+                    if (m != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("capture.media")) {
+                            Icon(if (m.isAudio) Icons.Outlined.Mic else Icons.Outlined.Image, null, tint = MaterialTheme.colorScheme.primary)
+                            Text(if (m.isAudio) "  Voice note" else "  Photo", modifier = Modifier.weight(1f))
+                            Text("${(m.data.size + 1023) / 1024} KB  ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = { media = null }) { Text("Remove") }
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, modifier = Modifier.testTag("capture.photo")) {
+                                Icon(Icons.Outlined.Image, null, Modifier.size(18.dp)); Text(" Photo")
+                            }
+                            OutlinedButton(onClick = { recording = true }, modifier = Modifier.testTag("capture.voice")) {
+                                Icon(Icons.Outlined.Mic, null, Modifier.size(18.dp)); Text(" Voice note")
+                            }
+                        }
+                    }
+                }
                 Text("Saved to the Capture source on your Mac. It isn’t posted anywhere.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = {
             TextButton(enabled = canSave, modifier = Modifier.testTag("capture.save"), onClick = {
                 val client = store.otso.client ?: run { problem = "Pair with your Mac in Settings → Otso Server first."; return@TextButton }
-                val payload = listOf(text, url ?: "", if (url == null) "" else title)
+                val payload = listOf(text, url ?: "", if (url == null) "" else title, media?.id ?: "")
                 if (sent != null && sent != payload) id = UUID.randomUUID().toString()
                 sent = payload
                 saving = true
                 scope.launch {
                     try {
-                        client.capture(id, text, url, if (url == null) null else title)
+                        client.capture(id, text, url, if (url == null) null else title, media = media)
                         onDismiss()
                     } catch (e: CancellationException) { throw e } catch (e: Exception) {
                         problem = e.message ?: "Couldn’t save this."

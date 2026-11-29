@@ -124,4 +124,59 @@ class OtsoServerTest {
         val client = OtsoServerClient(api, "otso_t", Transport { error("nothing to send") })
         assertFails<OtsoException> { blocking { client.capture(text = "   ") } }
     }
+
+    @Test fun capturePhotoSendsAForm() {
+        val client = OtsoServerClient(api, "otso_t", Transport {
+            assertTrue(it.header("Content-Type")!!.startsWith("multipart/form-data; boundary="))
+            val body = it.body!!.toString(Charsets.ISO_8859_1)
+            assertTrue(body.contains("name=\"id\"\r\n\r\n0b6d1f8a-3c2e-4f7a-9d15-8e4a2c6b7f30\r\n"))
+            assertTrue(body.contains("name=\"file\"; filename=\"photo.jpg\"\r\nContent-Type: image/jpeg"))
+            assertFalse(body.contains("name=\"text\""))
+            ok(it, """{"capture":{"id":"0b6d1f8a-3c2e-4f7a-9d15-8e4a2c6b7f30","source":"capture","type":"photo","title":null,"text":null,"url":null,"date":"2026-11-29T04:15:00.000Z","media":{"kind":"photo","contentType":"image/jpeg","size":3,"url":"/api/v1/capture/0b6d1f8a-3c2e-4f7a-9d15-8e4a2c6b7f30/media"}}}""", 201)
+        })
+        val photo = Attachment(data = byteArrayOf(-1, -40, -1), filename = "photo.jpg", mimeType = "image/jpeg")
+        val saved = blocking { client.capture("0B6D1F8A-3C2E-4F7A-9D15-8E4A2C6B7F30", media = photo) }
+        assertEquals("photo", saved.type)
+        assertEquals(3, saved.media?.size)
+        assertFails<OtsoException> { blocking { client.capture(media = Attachment(data = byteArrayOf(1), filename = "a.pdf", mimeType = "application/pdf")) } }
+    }
+
+    @Test fun syncAndSchedule() {
+        var sent = ""
+        val client = OtsoServerClient(api, "otso_t", Transport {
+            when (it.method to path(it.url)) {
+                "POST" to "/api/v1/sync" -> { sent = it.body!!.toString(Charsets.UTF_8); ok(it, """{"sync":{"running":true,"startedAt":"2026-11-29T10:40:00.000Z","finishedAt":null,"ok":null,"sources":["notes"],"output":[]}}""", 202) }
+                "GET" to "/api/v1/sync" -> ok(it, """{"sync":{"running":false,"startedAt":"2026-11-29T10:40:00.000Z","finishedAt":"2026-11-29T10:41:12.000Z","ok":true,"sources":[],"output":["✓ notes: 3 new"]}}""")
+                "PUT" to "/api/v1/schedule" -> {
+                    sent = it.body!!.toString(Charsets.UTF_8)
+                    val on = !sent.contains("null")
+                    ok(it, """{"schedule":{"supported":true,"installed":$on,"everyMinutes":${if (on) 30 else null},"sources":[],"index":null}}""")
+                }
+                else -> ok(it, """{"error":{"code":"busy","message":"x"}}""", 409)
+            }
+        })
+        val started = blocking { client.startSync(listOf("notes")) }
+        assertTrue(started.running)
+        assertNull(started.ok)
+        assertEquals("""{"sources":["notes"]}""", sent)
+        val done = blocking { client.syncStatus() }
+        assertEquals(true, done?.ok)
+        assertEquals(listOf("✓ notes: 3 new"), done?.output)
+        assertEquals(30, blocking { client.setSchedule(30) }.everyMinutes)
+        assertEquals("""{"everyMinutes":30}""", sent)
+        assertFalse(blocking { client.setSchedule(null) }.installed)
+        assertEquals("""{"everyMinutes":null}""", sent)
+        val e = assertFails<OtsoException> { blocking { client.schedule() } }
+        assertEquals("A sync is already running on your Mac.", e.message)
+    }
+
+    @Test fun syncNeedsTheScope() {
+        val old = OtsoServerInfo(1, listOf("sync", "schedule", "capture", "capture-media"), "Phone", listOf("read", "capture"))
+        assertFalse(old.canSync)
+        assertFalse(old.canChangeSchedule)
+        assertTrue(old.hasSchedule)
+        assertTrue(old.canCaptureMedia)
+        assertFalse(OtsoServerInfo(1, listOf("capture"), "Phone", listOf("capture", "sync")).canCaptureMedia)
+    }
 }
+

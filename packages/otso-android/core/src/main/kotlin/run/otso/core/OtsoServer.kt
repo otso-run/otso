@@ -93,10 +93,30 @@ data class OtsoServerInfo(val version: Int, val features: List<String>, val toke
     fun has(feature: String) = feature in features
     val canArchive: Boolean get() = "archive" in scopes && has("archive")
     val canCapture: Boolean get() = "capture" in scopes && has("capture")
+    /** Photos and voice notes as captures; older servers take only text and links. */
+    val canCaptureMedia: Boolean get() = canCapture && has("capture-media")
+    /** Starting a sync from the phone. Phones paired before the `sync` scope existed need `otso pair` again. */
+    val canSync: Boolean get() = "sync" in scopes && has("sync")
+    val hasSchedule: Boolean get() = has("schedule")
+    val canChangeSchedule: Boolean get() = hasSchedule && "sync" in scopes
 }
 
-/** A note or link saved into the archive's capture source, without publishing it. */
-data class OtsoCapture(val id: String, val source: String, val type: String, val title: String?, val text: String?, val url: String?, val date: Instant?)
+/** A sync started from the API, and what it printed. [ok] is null while it runs. */
+data class OtsoSyncRun(val running: Boolean, val startedAt: Instant?, val finishedAt: Instant?, val ok: Boolean?, val sources: List<String>, val output: List<String>)
+
+/** How often the Mac that runs Otso Search syncs on its own. */
+data class OtsoSchedule(val supported: Boolean, val installed: Boolean, val everyMinutes: Int?, val sources: List<String>, val index: Boolean?) {
+    companion object {
+        /** The intervals the app offers, in minutes. */
+        val choices = listOf(15, 30, 60, 180, 360, 720, 1440)
+    }
+}
+
+/** A photo or recording kept with a capture; [url] is a path on the server. */
+data class OtsoCaptureMedia(val kind: String, val contentType: String, val size: Int, val url: String)
+
+/** A note, link, photo or voice note saved into the archive's capture source, without publishing it. */
+data class OtsoCapture(val id: String, val source: String, val type: String, val title: String?, val text: String?, val url: String?, val date: Instant?, val media: OtsoCaptureMedia? = null)
 
 /** Turns an API snippet (escaped text with matches in <mark>) into text and highlighted parts. */
 object OtsoSnippet {
@@ -195,16 +215,59 @@ class OtsoServerClient(val api: String, private val token: String, private val t
         return send(request)["archived"].bool ?: archived
     }
 
-    /** Saves a note or link into the archive. Reusing [id] for a retry never saves twice. */
-    suspend fun capture(id: String = UUID.randomUUID().toString(), text: String? = null, url: String? = null, title: String? = null, date: Instant = Instant.now()): OtsoCapture {
-        val fields = linkedMapOf<String, JsonElement>("id" to JsonPrimitive(id.lowercase()), "date" to JsonPrimitive(date.toString()))
-        text?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["text"] = JsonPrimitive(it) }
-        title?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["title"] = JsonPrimitive(it) }
-        url?.let { fields["url"] = JsonPrimitive(WebUrl.parse(it)) }
-        if ("text" !in fields && "url" !in fields) throw OtsoException("Write something or add a link to save.")
-        val request = authed(HttpRequest("$api/capture", "POST", mapOf("Content-Type" to "application/json"), JsonObject(fields).toString().toByteArray(), 30_000))
+    /**
+     * Saves a note, link, photo or voice note into the archive. Reusing [id] for a retry never saves twice.
+     * A [media] attachment (an image or audio file) goes as a form, which needs [OtsoServerInfo.canCaptureMedia].
+     */
+    suspend fun capture(id: String = UUID.randomUUID().toString(), text: String? = null, url: String? = null, title: String? = null, date: Instant = Instant.now(), media: Attachment? = null): OtsoCapture {
+        val fields = linkedMapOf("id" to id.lowercase(), "date" to date.toString())
+        text?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["text"] = it }
+        title?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["title"] = it }
+        url?.let { fields["url"] = WebUrl.parse(it) }
+        if ("text" !in fields && "url" !in fields && media == null) throw OtsoException("Write something, add a link, a photo or a recording to save.")
+        val request = if (media != null) {
+            if (!media.mimeType.startsWith("image/") && !media.mimeType.startsWith("audio/")) throw OtsoException("Only photos and recordings can be captured.")
+            val form = Multipart()
+            fields.toSortedMap().forEach { (k, v) -> form.field(k, v) }
+            form.file("file", media)
+            form.finish()
+            // A recording or a full-size photo can take a while over a slow connection.
+            authed(HttpRequest("$api/capture", "POST", mapOf("Content-Type" to form.contentType), form.data, 120_000))
+        } else {
+            val body = JsonObject(fields.mapValues { JsonPrimitive(it.value) }).toString().toByteArray()
+            authed(HttpRequest("$api/capture", "POST", mapOf("Content-Type" to "application/json"), body, 30_000))
+        }
         val c = send(request)["capture"].obj ?: throw OtsoException("Otso Search sent an answer this app couldn't read. Update the app or Otso.")
-        return OtsoCapture(c["id"].str ?: id, c["source"].str ?: "capture", c["type"].str ?: "", c["title"].str, c["text"].str, WebUrl.parseOrNull(c["url"].str), instant(c["date"].str))
+        val m = c["media"].obj?.let { OtsoCaptureMedia(it["kind"].str ?: "", it["contentType"].str ?: "", it["size"].num?.toInt() ?: 0, it["url"].str ?: "") }
+        return OtsoCapture(c["id"].str ?: id, c["source"].str ?: "capture", c["type"].str ?: "", c["title"].str, c["text"].str, WebUrl.parseOrNull(c["url"].str), instant(c["date"].str), m)
+    }
+
+    /** The latest sync started from the API, or null when none has run since the server started. */
+    suspend fun syncStatus(): OtsoSyncRun? = syncRun(get("sync")["sync"].obj)
+
+    /** Starts `otso sync` on the Mac; an empty list syncs the sources chosen for that Mac. */
+    suspend fun startSync(sources: List<String> = emptyList()): OtsoSyncRun {
+        val body = JsonObject(if (sources.isEmpty()) emptyMap() else mapOf("sources" to kotlinx.serialization.json.JsonArray(sources.map(::JsonPrimitive)))).toString().toByteArray()
+        val o = send(authed(HttpRequest("$api/sync", "POST", mapOf("Content-Type" to "application/json"), body, 30_000)))
+        return syncRun(o["sync"].obj) ?: throw OtsoException("Otso Search sent an answer this app couldn't read. Update the app or Otso.")
+    }
+
+    suspend fun schedule(): OtsoSchedule = schedule(get("schedule"))
+
+    /** Syncs every [minutes] (5 to 1440), or turns the schedule off with null. */
+    suspend fun setSchedule(minutes: Int?): OtsoSchedule {
+        val body = JsonObject(mapOf("everyMinutes" to (minutes?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull))).toString().toByteArray()
+        // Installing the launch agent runs the CLI on the Mac.
+        return schedule(send(authed(HttpRequest("$api/schedule", "PUT", mapOf("Content-Type" to "application/json"), body, 90_000))))
+    }
+
+    private fun syncRun(o: JsonObject?): OtsoSyncRun? = o?.let {
+        OtsoSyncRun(it["running"].bool ?: false, instant(it["startedAt"].str), instant(it["finishedAt"].str), it["ok"].bool, it["sources"].arr?.mapNotNull { s -> s.str } ?: emptyList(), it["output"].arr?.mapNotNull { s -> s.str } ?: emptyList())
+    }
+
+    private fun schedule(o: JsonObject): OtsoSchedule {
+        val s = o["schedule"].obj ?: throw OtsoException("Otso Search sent an answer this app couldn't read. Update the app or Otso.")
+        return OtsoSchedule(s["supported"].bool ?: false, s["installed"].bool ?: false, s["everyMinutes"].num?.toInt(), s["sources"].arr?.mapNotNull { it.str } ?: emptyList(), s["index"].bool)
     }
 
     private fun authed(r: HttpRequest) = r.with("Authorization", "Bearer $token").with("Accept", "application/json")
@@ -222,6 +285,7 @@ class OtsoServerClient(val api: String, private val token: String, private val t
             val message = when (response.status) {
                 401 -> "Your Mac no longer accepts this phone. Pair again with otso pair."
                 403 -> "This phone isn't allowed to do that. Pair again with more scopes."
+                409 -> if (error?.get("code").str == "busy") "A sync is already running on your Mac." else error?.get("message").str?.take(300) ?: "Otso Search returned HTTP 409."
                 503 -> "Otso Search couldn't read its index. Check the Mac that runs it."
                 else -> error?.get("message").str?.take(300) ?: "Otso Search returned HTTP ${response.status}."
             }

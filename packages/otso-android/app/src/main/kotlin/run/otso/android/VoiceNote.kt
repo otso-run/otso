@@ -70,7 +70,7 @@ import kotlin.math.sqrt
 /** Records a voice note and writes it out as text while you speak. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VoiceNoteSheet(attachRecording: Boolean, onDismiss: () -> Unit, onFinish: (String, Attachment?) -> Unit) {
+fun VoiceNoteSheet(attachRecording: Boolean, onDismiss: () -> Unit, keepsRecording: Boolean = false, onFinish: (String, Attachment?) -> Unit) {
     val context = LocalContext.current
     val storage = remember { Storage.get(context) }
     var attach by remember { mutableStateOf(storage.bool("attachVoiceRecordings") ?: false) }
@@ -82,7 +82,7 @@ fun VoiceNoteSheet(attachRecording: Boolean, onDismiss: () -> Unit, onFinish: (S
     }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    LaunchedEffect(allowed) { if (allowed) recorder.start(keepAudio = attach && attachRecording) else ask.launch(Manifest.permission.RECORD_AUDIO) }
+    LaunchedEffect(allowed) { if (allowed) recorder.start(keepAudio = keepsRecording || (attach && attachRecording)) else ask.launch(Manifest.permission.RECORD_AUDIO) }
     LaunchedEffect(recorder.recording) { while (recorder.recording) { delay(250); recorder.tick() } }
     DisposableEffect(Unit) { onDispose { recorder.discard() } }
 
@@ -104,7 +104,7 @@ fun VoiceNoteSheet(attachRecording: Boolean, onDismiss: () -> Unit, onFinish: (S
                     else Text(text, style = MaterialTheme.typography.titleMedium)
                 }
             }
-            if (attachRecording) {
+            if (attachRecording && !keepsRecording) {
                 SwitchRow("Attach Recording", attach, subtitle = if (!VoiceRecorder.canRecordWhileTranscribing) "Turns off live transcription before Android 13." else null) {
                     attach = it
                     storage.setBool("attachVoiceRecordings", it)
