@@ -32,8 +32,11 @@ class OtsoServerState(private val storage: Storage) {
         val server = server ?: return null
         val api = api ?: return null
         val token = storage.secrets.token(account(server)) ?: return null
-        return OtsoServerClient(api, token)
+        return OtsoServerClient(api, token, cache = storage.archive)
     }
+
+    /** What was saved from this server, for when the Mac can't be reached. */
+    val archive get() = storage.archive
 
     private fun account(server: String) = "otso-server:$server"
 
@@ -71,6 +74,8 @@ class OtsoServerState(private val storage: Storage) {
     fun disconnect() {
         server?.let { storage.secrets.delete(account(it)) }
         storage.prefs.edit().remove("otsoServer").remove("otsoApi").apply()
+        // The saved copies are of that server's archive; they go with it.
+        storage.archive.clear()
         server = null; api = null; info = null
     }
 

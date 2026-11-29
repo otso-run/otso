@@ -54,6 +54,13 @@ private fun Main(store: AppStore, activity: MainActivity) {
     LaunchedEffect(showSettings) {
         if (showSettings) { if (stack.isEmpty()) stack.add(Screen.SETTINGS); activity.showSettings.value = false }
     }
+    val showArchive by activity.showArchive
+    LaunchedEffect(showArchive) {
+        if (!showArchive) return@LaunchedEffect
+        activity.showArchive.value = false
+        // Without a website the archive is already the first screen.
+        if (store.account != null) { stack.clear(); stack.add(Screen.ARCHIVE) } else stack.clear()
+    }
     Box(Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = stack.lastOrNull(),

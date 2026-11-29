@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import run.otso.core.DraftStore
 import run.otso.core.LibraryStore
+import run.otso.core.OtsoArchiveCache
 import run.otso.core.OtsoJson
 import kotlinx.serialization.KSerializer
 import java.io.File
@@ -22,6 +23,8 @@ class Storage(context: Context) {
     val prefs: SharedPreferences = app.getSharedPreferences("otso", Context.MODE_PRIVATE)
     val drafts = DraftStore(File(app.filesDir, "drafts"))
     val secrets = Secrets(app.getSharedPreferences("otso-secrets", Context.MODE_PRIVATE))
+    /** What the app last saw from the Otso server, for offline use and the On This Day widget. */
+    val archive = OtsoArchiveCache(File(app.filesDir, "archive"))
 
     fun library(me: String): LibraryStore {
         val name = me.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').take(80)

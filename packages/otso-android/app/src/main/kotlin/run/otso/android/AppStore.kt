@@ -410,6 +410,7 @@ class AppStore(context: Context) {
             "pair" -> { otso.receive(url); return Route.NONE }
             "settings" -> return if (account != null) Route.SETTINGS else Route.NONE
             "voice" -> { composeVoiceNote(); return Route.NONE }
+            "archive" -> return if (otso.isConnected) Route.ARCHIVE else Route.NONE
         }
         reloadDrafts()
         val values = Form.decode(uri.rawQuery.orEmpty()).toMap()
@@ -425,7 +426,7 @@ class AppStore(context: Context) {
         return Route.NONE
     }
 
-    enum class Route { NONE, OAUTH, SETTINGS }
+    enum class Route { NONE, OAUTH, SETTINGS, ARCHIVE }
 
     /** Writes the draft the composer is showing after a pause, or right away when it closes. */
     fun keep(draft: Draft, saved: Draft?): Draft? {

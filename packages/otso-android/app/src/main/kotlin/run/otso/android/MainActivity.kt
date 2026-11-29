@@ -13,6 +13,8 @@ class MainActivity : ComponentActivity() {
     /** Messages from the browser after sign-in, for the sign-in screen. */
     val signInFailure = mutableStateOf<String?>(null)
     val showSettings = mutableStateOf(false)
+    /** Set by otso://archive, as from the On This Day widget. */
+    val showArchive = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,6 +44,7 @@ class MainActivity : ComponentActivity() {
         when (store.handle(data)) {
             AppStore.Route.OAUTH -> store.finishSignIn(data) { signInFailure.value = it }
             AppStore.Route.SETTINGS -> showSettings.value = true
+            AppStore.Route.ARCHIVE -> showArchive.value = true
             AppStore.Route.NONE -> {}
         }
     }

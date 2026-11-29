@@ -142,7 +142,8 @@ object OtsoSnippet {
     private fun unescape(s: String) = s.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 }
 
-class OtsoServerClient(val api: String, private val token: String, private val transport: Transport = Network.transport) {
+/** [cache], when given, keeps successful answers for offline use (see [OtsoArchiveCache]). */
+class OtsoServerClient(val api: String, private val token: String, private val transport: Transport = Network.transport, private val cache: OtsoArchiveCache? = null) {
     companion object {
         /** Finds the API from a server address with /.well-known/otso. */
         suspend fun discover(server: String, transport: Transport = Network.transport): String {
@@ -165,6 +166,27 @@ class OtsoServerClient(val api: String, private val token: String, private val t
         /** The phone's day for `now` in `zone`, and that day's UTC offset in minutes. */
         fun dayQuery(now: Instant, zone: ZoneId): Pair<String, Int> =
             now.atZone(zone).toLocalDate().toString() to zone.rules.getOffset(now).totalSeconds / 60
+
+        internal fun parseSearch(o: JsonObject, query: String) = OtsoSearchPage(
+            o["query"].str ?: query,
+            o["results"].arr?.mapNotNull(OtsoEntry::from) ?: emptyList(),
+            o["facets"].arr?.mapNotNull { f -> f.obj?.let { OtsoFacet(it["source"].str ?: return@mapNotNull null, it["count"].num?.toInt() ?: 0) } } ?: emptyList(),
+            o["total"].num?.toInt() ?: 0,
+            o["nextOffset"].num?.toInt(),
+        )
+
+        internal fun parseDocument(o: JsonObject, id: Long): OtsoDocument {
+            val details = o["metadata"].obj?.mapNotNull { (k, v) -> text(v)?.let { k to it } }?.toMap() ?: emptyMap()
+            return OtsoDocument(o["id"].num?.toLong() ?: id, o["source"].str ?: "", o["type"].str ?: "", o["title"].str ?: "", o["content"].str ?: "", instant(o["date"].str), WebUrl.parseOrNull(o["url"].str), details)
+        }
+
+        internal fun parseOnThisDay(o: JsonObject, day: String): OtsoOnThisDay {
+            val years = o["years"].arr?.mapNotNull { y ->
+                val yo = y.obj ?: return@mapNotNull null
+                OtsoDayYear(yo["year"].num?.toInt() ?: return@mapNotNull null, yo["count"].num?.toInt() ?: 0, yo["entries"].arr?.mapNotNull(OtsoEntry::from) ?: emptyList())
+            } ?: emptyList()
+            return OtsoOnThisDay(o["date"].str ?: day, years)
+        }
     }
 
     suspend fun info(): OtsoServerInfo {
@@ -177,30 +199,23 @@ class OtsoServerClient(val api: String, private val token: String, private val t
         val params = mutableListOf("q" to query, "limit" to limit.toString(), "offset" to offset.toString())
         if (sources.isNotEmpty()) params += "sources" to sources.joinToString(",")
         val o = get("search", params)
-        return OtsoSearchPage(
-            o["query"].str ?: query,
-            o["results"].arr?.mapNotNull(OtsoEntry::from) ?: emptyList(),
-            o["facets"].arr?.mapNotNull { f -> f.obj?.let { OtsoFacet(it["source"].str ?: return@mapNotNull null, it["count"].num?.toInt() ?: 0) } } ?: emptyList(),
-            o["total"].num?.toInt() ?: 0,
-            o["nextOffset"].num?.toInt(),
-        )
+        // Only the first page of an unfiltered search is kept for offline use.
+        if (offset == 0 && sources.isEmpty()) cache?.saveSearch(query, o)
+        return parseSearch(o, query)
     }
 
     suspend fun document(id: Long): OtsoDocument {
         val o = get("documents/$id")
-        val details = o["metadata"].obj?.mapNotNull { (k, v) -> text(v)?.let { k to it } }?.toMap() ?: emptyMap()
-        return OtsoDocument(o["id"].num?.toLong() ?: id, o["source"].str ?: "", o["type"].str ?: "", o["title"].str ?: "", o["content"].str ?: "", instant(o["date"].str), WebUrl.parseOrNull(o["url"].str), details)
+        cache?.saveDocument(id, o)
+        return parseDocument(o, id)
     }
 
     /** The same day as `now` in the phone's time zone, in earlier years. */
     suspend fun onThisDay(now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(), limit: Int = 20): OtsoOnThisDay {
         val (day, offset) = dayQuery(now, zone)
         val o = get("on-this-day", listOf("date" to day, "tzOffset" to offset.toString(), "limit" to limit.toString()))
-        val years = o["years"].arr?.mapNotNull { y ->
-            val yo = y.obj ?: return@mapNotNull null
-            OtsoDayYear(yo["year"].num?.toInt() ?: return@mapNotNull null, yo["count"].num?.toInt() ?: 0, yo["entries"].arr?.mapNotNull(OtsoEntry::from) ?: emptyList())
-        } ?: emptyList()
-        return OtsoOnThisDay(o["date"].str ?: day, years)
+        cache?.saveOnThisDay(day, o)
+        return parseOnThisDay(o, day)
     }
 
     suspend fun sources(): List<OtsoSource> = get("sources")["sources"].arr?.mapNotNull { s ->
@@ -295,9 +310,9 @@ class OtsoServerClient(val api: String, private val token: String, private val t
     }
 }
 
-private fun instant(s: String?): Instant? = s?.let { runCatching { Instant.parse(it) }.getOrNull() }
+internal fun instant(s: String?): Instant? = s?.let { runCatching { Instant.parse(it) }.getOrNull() }
 
-private fun text(v: JsonElement): String? {
+internal fun text(v: JsonElement): String? {
     v.str?.let { return it.ifEmpty { null } }
     v.arr?.let { a -> return a.mapNotNull(::text).takeIf { it.isNotEmpty() }?.joinToString(", ") }
     v.bool?.let { return if (it) "Yes" else "No" }
