@@ -8,6 +8,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Added
 
+- An importer plugin brings what you post, like and repost on Mastodon and Bluesky back to your own site as posts. Nothing comes in twice, a post your site sent out is never imported as a new one, the same words on both networks become one post, and only public activity is kept. Imported photos are copied to your media store. [#91](https://github.com/otso-run/otso/pull/91)
 - Otso's publishing plugins can run on Cloudflare Workers: a platform package keeps what plugins store in an R2 bucket, shrinks oversized photos with Cloudflare Images, and runs scheduled work from a cron trigger. A preview deployment never posts or sends anything unless you set it to production. [#89](https://github.com/otso-run/otso/pull/89)
 - The Android app gets the same archive screens as iOS: pair with `otso pair`, then search, see the same day in earlier years, open entries and manage sources. [#86](https://github.com/otso-run/otso/pull/86)
 - The iPhone and iPad app can connect to Otso Search on your Mac: scan the code `otso pair` shows, or paste its link in Settings → Otso Server. Archive then searches everything Otso has saved, shows the same day in earlier years, opens entries in full, and lists sources with their last sync, ones that have gone quiet, and archiving. Paired without a website, the app opens straight to the archive. [#85](https://github.com/otso-run/otso/pull/85)
