@@ -22,6 +22,7 @@ struct SourcesView: View {
             else if let problem, sources.isEmpty { ContentUnavailableView("Can’t Reach Otso", systemImage: "wifi.exclamationmark", description: Text(problem)) }
         }
         .navigationTitle("Sources")
+        .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .refreshable { await load() }
     }
