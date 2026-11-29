@@ -112,8 +112,9 @@ struct SyncSection: View {
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled, let latest = try? await client.syncStatus() else { continue }
+            // Reload first: changing `running` ends this task, and the reload with it.
+            if !latest.running { await finished(); run = latest; return }
             run = latest
-            if !latest.running { await finished(); return }
         }
     }
 

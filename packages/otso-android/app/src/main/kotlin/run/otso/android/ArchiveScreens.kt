@@ -304,8 +304,9 @@ private fun SyncPanel(store: AppStore, finished: suspend () -> Unit) {
         while (running) {
             delay(2_000)
             val latest = runCatching { client.syncStatus() }.getOrNull() ?: continue
+            // Reload first: changing `running` cancels this effect, and the reload with it.
+            if (!latest.running) { finished(); run = latest; break }
             run = latest
-            if (!latest.running) { finished(); break }
         }
     }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -486,14 +487,19 @@ fun CaptureDialog(store: AppStore, onDismiss: () -> Unit) {
     // One photo or one recording, when the server takes them.
     var media by remember { mutableStateOf<Attachment?>(null) }
     var recording by remember { mutableStateOf(false) }
+    // A picked photo is still loading, so Save waits for it.
+    var importing by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val canAttach = store.otso.info?.canCaptureMedia == true
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch { media = Media.photo(context, uri) ?: run { problem = "That photo couldn’t be read."; null } }
+        if (uri != null) scope.launch {
+            importing = true
+            try { media = Media.photo(context, uri) ?: run { problem = "That photo couldn’t be read."; null } } finally { importing = false }
+        }
     }
     val url = WebUrl.parseOrNull(link.trim())
     val linkIsBad = link.isNotBlank() && url == null
-    val canSave = !saving && !linkIsBad && (url != null || media != null || text.isNotBlank())
+    val canSave = !saving && !importing && !linkIsBad && (url != null || media != null || text.isNotBlank())
     if (recording) VoiceNoteSheet(attachRecording = true, onDismiss = { recording = false }, keepsRecording = true) { words, audio ->
         recording = false
         text = if (text.isBlank()) words else if (words.isBlank()) text else text + "\n\n" + words

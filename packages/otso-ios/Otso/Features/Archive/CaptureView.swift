@@ -20,6 +20,8 @@ struct CaptureView: View {
     @State private var media: Attachment?
     @State private var picked: PhotosPickerItem?
     @State private var recording = false
+    /// A picked photo is still loading (it can come down from iCloud), so Save waits for it.
+    @State private var importing = false
     @FocusState private var focused: Bool
 
     private var canAttach: Bool { store.otso.info?.canCaptureMedia == true }
@@ -27,7 +29,7 @@ struct CaptureView: View {
     private var url: URL? { try? WebURL.parse(link.trimmingCharacters(in: .whitespacesAndNewlines)) }
     private var linkIsBad: Bool { !link.trimmingCharacters(in: .whitespaces).isEmpty && url == nil }
     private var canSave: Bool {
-        !saving && !saved && !linkIsBad && (url != nil || media != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        !saving && !saved && !importing && !linkIsBad && (url != nil || media != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     var body: some View {
@@ -106,6 +108,8 @@ struct CaptureView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("capture.media")
+            } else if importing {
+                HStack { ProgressView(); Text("Loading photo…").foregroundStyle(.secondary) }
             } else {
                 PhotosPicker(selection: $picked, matching: .images) { Label("Add Photo", systemImage: "photo") }
                     .accessibilityIdentifier("capture.photo")
@@ -117,6 +121,7 @@ struct CaptureView: View {
 
     private func importPhoto(_ item: PhotosPickerItem?) async {
         guard let item else { return }
+        importing = true; defer { importing = false }
         guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data), let jpeg = image.jpegData(compressionQuality: 0.85) else {
             problem = "That photo couldn’t be read."
             return
