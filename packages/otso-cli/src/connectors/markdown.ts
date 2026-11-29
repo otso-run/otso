@@ -42,6 +42,17 @@ function* walk(dir: string): Generator<string> {
 }
 
 /** Split YAML front matter off and pull out the few keys we use. */
+const EARLIEST_FILE_TIME = Date.UTC(1980, 0, 2);
+
+/**
+ * A file's creation time, when it can be believed. Copying or syncing a file
+ * can leave it with none (zero, or a date in the 1970s) or one later than its
+ * last change; the caller then uses the modified time.
+ */
+export function fileCreated(birthMs: number, modifiedMs: number): number | null {
+  return birthMs >= EARLIEST_FILE_TIME && birthMs <= modifiedMs ? birthMs : null;
+}
+
 export function parseNote(raw: string): { body: string; title?: string; created?: string; tags: string[] } {
   const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
   if (!m) return { body: raw, tags: inlineTags(raw) };
@@ -119,7 +130,7 @@ export function markdownFolders(
               additionalType: 'Note',
               name: note.title || basename(file, extname(file)),
               text: note.body,
-              dateCreated: iso(note.created ?? '') ?? iso(st.birthtimeMs) ?? modified,
+              dateCreated: iso(note.created ?? '') ?? iso(fileCreated(st.birthtimeMs, st.mtimeMs) ?? '') ?? modified,
               endTime: modified,
               object: { folder: root.name, path: rel, keywords: note.tags },
             };

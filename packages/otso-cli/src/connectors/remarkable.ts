@@ -70,7 +70,14 @@ const json = (s: string | null) => {
   }
 };
 
-const ms = (v: unknown) => (v == null || v === '' ? null : iso(Number(v) || String(v)));
+// Times are milliseconds as strings. "0" means the tablet never set one, and
+// must not reach Date as the string "0", which it reads as the year 2000.
+const ms = (v: unknown) => {
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  if (Number.isFinite(n)) return n > 0 ? iso(n) : null;
+  return iso(String(v));
+};
 
 export function remarkableRows(files: Files) {
   const meta = new Map<string, any>();
