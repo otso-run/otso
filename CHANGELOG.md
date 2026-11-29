@@ -8,6 +8,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Added
 
+- The iPhone, iPad and Android apps can sign in to GitHub for Drafts on GitHub without a token: they now ship Otso's own GitHub OAuth app, so Settings offers Sign In with GitHub, which shows a code to enter on github.com. A personal access token still works. [#112](https://github.com/otso-run/otso/pull/112)
 - `otso ingest 23andme` also reads the Ancestry Composition download (segments per chromosome, into an `ancestry_segments` table) and the family tree JSON (into a `family_tree` table, with each relative who has a name in search). Each works with or without the raw genotype file. [#113](https://github.com/otso-run/otso/pull/113)
 - The iPhone, iPad and Android apps work offline and have an On This Day widget: the archive keeps what you last saw (today's earlier years, recent searches and the entries you opened) and shows it with an Offline note when your Mac can't be reached, and the widget shows something from this day in an earlier year on the Home Screen, or on the iPhone Lock Screen. Unpairing deletes the saved copies. [#110](https://github.com/otso-run/otso/pull/110)
 - The iPhone, iPad and Android apps can sync your Mac and change its schedule: Sources gets Sync Now, which shows how the sync went, and a Sync Automatically setting from every 15 minutes to once a day. Capture can add a photo or record a voice note, which is kept with its transcript. Pair again with `otso pair` to allow syncing from the phone. [#109](https://github.com/otso-run/otso/pull/109)

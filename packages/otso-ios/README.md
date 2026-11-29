@@ -49,13 +49,13 @@ The page must contain `<link rel="redirect_uri" href="otso://oauth">`.
 
 ## GitHub sign-in
 
-Drafts on GitHub signs in with GitHub’s [device flow](https://docs.github.com/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow), which needs only a public client ID and no secret. Create an OAuth app (GitHub **Settings → Developer settings → OAuth Apps**), tick **Enable Device Flow**, and set its client ID in `Config/Signing.local.xcconfig`:
+Drafts on GitHub signs in with GitHub’s [device flow](https://docs.github.com/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow), which needs only a public client ID and no secret. The project ships the client ID of Otso's own OAuth app in `Config/Signing.xcconfig`. A fork can create its own (GitHub **Settings → Developer settings → OAuth Apps**), tick **Enable Device Flow**, and set its client ID in `Config/Signing.local.xcconfig`:
 
 ```
 OTSO_GITHUB_CLIENT_ID = Ov23li...
 ```
 
-The project doesn't ship a client ID yet. Without one, the app offers only a personal access token. A fine-grained token with read and write access to **Contents** on one repository is the narrowest choice.
+Set it to empty there to offer only a personal access token. A fine-grained token with read and write access to **Contents** on one repository is the narrowest choice.
 
 ## Test
 
