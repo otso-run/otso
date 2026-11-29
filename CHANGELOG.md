@@ -8,6 +8,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Added
 
+- The Android app gets the same archive screens as iOS: pair with `otso pair`, then search, see the same day in earlier years, open entries and manage sources. [#86](https://github.com/otso-run/otso/pull/86)
 - The iPhone and iPad app can connect to Otso Search on your Mac: scan the code `otso pair` shows, or paste its link in Settings → Otso Server. Archive then searches everything Otso has saved, shows the same day in earlier years, opens entries in full, and lists sources with their last sync, ones that have gone quiet, and archiving. Paired without a website, the app opens straight to the archive. [#85](https://github.com/otso-run/otso/pull/85)
 - OtsoKit (iOS) and the Android core library can talk to the Otso API: read an `otso://pair` link, check the server with `/.well-known/otso`, and search, open entries, read the same day in earlier years, list sources and archive one. The token only ever goes to the paired server. The app screens that use them come next. [#83](https://github.com/otso-run/otso/pull/83)
 - A mentions plugin for a site that runs Otso's publishing plugins: it keeps a copy of your Webmentions from webmention.io, reads replies, likes and reposts from your own Mastodon and Bluesky copies of each post, and serves them to your pages along with a count per post. You can hide one mention or everything from one person, and visitors never receive what you hid. [#88](https://github.com/otso-run/otso/pull/88)

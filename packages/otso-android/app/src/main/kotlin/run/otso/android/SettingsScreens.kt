@@ -136,6 +136,16 @@ fun SettingsScreen(store: AppStore, push: (Screen) -> Unit, pop: () -> Unit) {
                         }) { push(Screen.GITHUB) }
                     }
                 }
+                Group(footer = "Search everything Otso has saved on your Mac, from this phone.") {
+                    Column(Modifier.testTag("settings.otsoServer")) {
+                        ActionRow("Otso Server", trailing = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(store.otso.host ?: "Off", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Chevron()
+                            }
+                        }) { push(Screen.OTSO_SERVER) }
+                    }
+                }
                 Group(footer = "Version ${BuildConfig.VERSION_NAME}") {
                     ActionRow("Source Code", color = MaterialTheme.colorScheme.primary) { open("https://github.com/otso-run/otso") }
                     RowDivider()
