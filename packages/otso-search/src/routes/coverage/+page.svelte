@@ -5,6 +5,7 @@
     type Lane,
     type Gap,
     decodeLane,
+    trimStrays,
     mergeLanes,
     binLane,
     countBetween,
@@ -35,7 +36,9 @@
     { days: 365, label: '1 year' }
   ];
 
-  let lanes = $state<Lane[]>([]);
+  // Raw: the lanes are replaced whole, never changed in place, and tracking
+  // every gap of every source made each redraw take seconds
+  let lanes = $state.raw<Lane[]>([]);
   let loadError = $state<string | null>(null);
   let loaded = $state(false);
   let today = $state(Math.floor(Date.now() / 86_400_000));
@@ -59,7 +62,9 @@
   let trackWidth = $state(0);
   let trackEl: HTMLDivElement | null = $state(null);
   let lanesEl: HTMLDivElement | null = $state(null);
-  let canvases = $state<Record<string, HTMLCanvasElement | undefined>>({});
+  // Plain, not $state: the drawing effect below would otherwise run again for
+  // every canvas that mounts, redrawing every lane each time
+  const canvases: Record<string, HTMLCanvasElement | undefined> = {};
   let isPhone = $state(false);
 
   // Cell counts for each lane as last drawn, for hover lookups
@@ -114,9 +119,11 @@
       archivedList = arch.archived ?? [];
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      lanes = data.sources.map(decodeLane);
+      lanes = data.sources.map(decodeLane).map(trimStrays);
       today = data.today;
-      fullStart = data.minDay;
+      // Where the lanes start once stray early dates are left off
+      const dated = lanes.filter((l) => l.total > 0);
+      fullStart = dated.length ? Math.min(...dated.map((l) => l.firstDay)) : data.minDay;
       typicalStart = findTypicalStart(lanes, data.minDay);
       setPreset('all');
       loaded = true;
@@ -228,7 +235,7 @@
     }
   }
 
-  // A category with two or more sources gets one combined lane
+  // Every category gets a combined lane that its sources sit under
   let activeLanes = $derived(lanes.filter((l) => !isArchived(l.source)));
   let archivedLanes = $derived(lanes.filter((l) => isArchived(l.source)));
 
@@ -238,9 +245,7 @@
       const cat = getSourceInfo(lane.source).cat;
       byCat.set(cat, [...(byCat.get(cat) ?? []), lane]);
     }
-    return [...byCat.entries()].map(([cat, members]) =>
-      members.length > 1 ? mergeLanes(GROUP_PREFIX + cat, members) : members[0]
-    );
+    return [...byCat.entries()].map(([cat, members]) => mergeLanes(GROUP_PREFIX + cat, members));
   });
 
   interface Row {
@@ -300,6 +305,7 @@
   let totals = $derived({
     records: lanes.reduce((n, l) => n + l.total, 0),
     undated: lanes.reduce((n, l) => n + l.undated, 0),
+    strays: lanes.reduce((n, l) => n + (l.strays?.count ?? 0), 0),
     withGaps: activeLanes.filter((l) => bigGaps(l).length > 0).length,
     stale: activeLanes.filter((l) => l.total && staleDays(l) >= gapThreshold).length,
     archived: archivedLanes.length
@@ -319,7 +325,7 @@
     return () => ro.disconnect();
   });
 
-  const LANE_H = 16;
+  const LANE_H = 18;
 
   // Redraw every lane when the data, view, width or gap size changes
   $effect(() => {
@@ -356,7 +362,7 @@
       const s0 = Math.max(start, lane.firstDay);
       const s1 = Math.min(end, lane.lastDay);
       if (s1 >= s0) {
-        ctx.fillStyle = '#232323';
+        ctx.fillStyle = '#222222';
         ctx.fillRect(x(s0), 0, x(s1 + 1) - x(s0), LANE_H);
       }
 
@@ -518,9 +524,15 @@
 <svelte:window onscroll={() => (hover = null)} onpointerdown={() => (hover = null)} />
 
 <div class="page">
-  <header>
+  <header class="top">
+    <a class="brand" href="/">otso</a>
+    <a class="back" href="/">Search</a>
+    <span class="grow"></span>
+    <span class="here" aria-current="page">Coverage</span>
+  </header>
+
+  <div class="head">
     <div class="title-row">
-      <a class="back" href="/" aria-label="Back to search">❯</a>
       <h1>Coverage</h1>
       {#if loaded}
         <span class="summary">
@@ -535,7 +547,9 @@
     <div class="controls">
       <div class="segmented" role="group" aria-label="Time range">
         {#each PRESETS as p}
-          <button class:active={preset === p.key} onclick={() => setPreset(p.key)}>{p.label}</button>
+          <button class:active={preset === p.key} aria-pressed={preset === p.key} onclick={() => setPreset(p.key)}>
+            {p.label}
+          </button>
         {/each}
         {#if isZoomed}
           <button class="active zoom-label" onclick={() => setPreset('all')} aria-label="Reset zoom">
@@ -544,7 +558,7 @@
         {/if}
       </div>
       <label class="select">
-        <span>gaps ≥</span>
+        <span>Gaps of at least</span>
         <select bind:value={gapThreshold}>
           {#each GAP_OPTIONS as o}
             <option value={o.days}>{o.label}</option>
@@ -552,21 +566,21 @@
         </select>
       </label>
       <label class="select">
-        <span>sort</span>
+        <span>Sort by</span>
         <select bind:value={sortMode}>
-          <option value="records">records</option>
-          <option value="recent">latest</option>
-          <option value="stale">quietest</option>
-          <option value="first">oldest</option>
-          <option value="name">name</option>
+          <option value="records">Most records</option>
+          <option value="recent">Latest</option>
+          <option value="stale">Quietest</option>
+          <option value="first">Oldest</option>
+          <option value="name">Name</option>
         </select>
       </label>
       <div class="segmented" role="group" aria-label="Grouping">
         <button class:active={grouped} aria-pressed={grouped} onclick={() => (grouped = !grouped)}>
-          by category
+          By category
         </button>
         {#if grouped && groupLanes.length}
-          <button onclick={toggleAllGroups}>{allOpen ? 'collapse all' : 'expand all'}</button>
+          <button onclick={toggleAllGroups}>{allOpen ? 'Collapse all' : 'Expand all'}</button>
         {/if}
       </div>
     </div>
@@ -582,7 +596,7 @@
       </div>
       <div class="lane-stats axis-spacer"></div>
     </div>
-  </header>
+  </div>
 
   {#if loadError}
     <p class="message">Couldn't load coverage: {loadError}</p>
@@ -608,7 +622,8 @@
             title={isGroup ? lane.members!.map((s) => getSourceInfo(s).label).join(', ') : lane.source}
           >
             {#if isGroup}
-              <span class="icon chevron" style:color>{open ? '▾' : '▸'}</span>
+              <span class="icon chevron">{open ? '▾' : '▸'}</span>
+              <span class="dot" style:background={color}></span>
               <span class="name">{label}</span>
               <span class="members">{lane.members!.length}</span>
             {:else}
@@ -659,6 +674,14 @@
                 {/if}
                 {#if lane.undated}
                   <span>{lane.undated.toLocaleString()} undated, not shown</span>
+                {/if}
+                {#if lane.strays}
+                  {@const y0 = dayToDate(lane.strays.firstDay).getUTCFullYear()}
+                  {@const y1 = dayToDate(lane.strays.lastDay).getUTCFullYear()}
+                  <span>
+                    {lane.strays.count.toLocaleString()} earlier {lane.strays.count === 1 ? 'record' : 'records'}
+                    dated {y0 === y1 ? y0 : `${y0} to ${y1}`}, long before the rest, not shown
+                  </span>
                 {/if}
                 <a href="/?source={encodeURIComponent(lane.source)}">Browse in search ❯</a>
                 {#if archived}
@@ -712,6 +735,12 @@
       {#if totals.undated}
         <span>{totals.undated.toLocaleString()} undated records aren't shown</span>
       {/if}
+      {#if totals.strays}
+        <span>
+          {totals.strays.toLocaleString()} {totals.strays === 1 ? 'record' : 'records'} dated long before the rest
+          {totals.strays === 1 ? "isn't" : "aren't"} shown
+        </span>
+      {/if}
       <span class="hint">Drag the {isPhone ? 'date axis' : 'lanes or the axis'} to zoom</span>
     </footer>
   {/if}
@@ -743,103 +772,149 @@
   </div>
 {/if}
 
+
 <style>
   /* On the page itself, not body: these styles stay loaded after going back to search */
   .page {
-    max-width: 1400px;
-    margin: 0 auto;
     min-height: 100vh;
-    font-family: var(--mono);
-    font-size: 14px;
-    color: #e5e5e5;
+    min-height: 100dvh;
+    font-family: var(--sans);
+    font-size: 13px;
+    color: var(--text);
     padding-bottom: env(safe-area-inset-bottom);
   }
 
-  header {
+  /* Same bar as the day view */
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    height: 56px;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .brand {
+    width: 94px;
+    font-family: var(--mono);
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  .back,
+  .here {
+    font-size: 13px;
+    color: var(--text-2);
+    text-decoration: none;
+  }
+
+  .back:hover,
+  .here {
+    color: var(--text);
+  }
+
+  .grow {
+    flex: 1;
+  }
+
+  /* Title, controls and the date axis stay in view while the lanes scroll */
+  .head {
     position: sticky;
     top: 0;
     z-index: 10;
-    background: #171717;
-    border-bottom: 1px solid #262626;
-    padding: 12px 12px 0;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+    padding: 20px 20px 0;
   }
 
   .title-row {
     display: flex;
     align-items: baseline;
-    gap: 8px;
+    gap: 14px;
     flex-wrap: wrap;
   }
 
-  .back {
-    color: #525252;
-    text-decoration: none;
-    transform: scaleX(-1);
-    display: inline-block;
-  }
-
-  .back:hover {
-    color: #e5e5e5;
-  }
-
   h1 {
-    font-size: 14px;
-    font-weight: normal;
     margin: 0;
+    font-size: 24px;
+    font-weight: 600;
   }
 
   .summary {
-    font-size: 11px;
-    color: #737373;
+    font-size: 13px;
+    color: var(--text-2);
   }
 
   .controls {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px 16px;
-    margin: 10px 0 6px 20px;
+    gap: 10px 20px;
+    margin: 16px 0 10px;
   }
 
   .segmented {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: 6px;
   }
 
-  .segmented button,
-  .select select {
+  .segmented button {
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 15px;
+    border: 1px solid var(--line-2);
+    background: transparent;
+    color: var(--text);
     font-family: inherit;
-    font-size: 11px;
-    color: #a3a3a3;
-    background: #1f1f1f;
-    border: 1px solid #2e2e2e;
-    border-radius: 4px;
-    padding: 3px 8px;
+    font-size: 13px;
+    white-space: nowrap;
     cursor: pointer;
   }
 
+  .segmented button:hover {
+    background: var(--field);
+  }
+
   .segmented button.active {
-    color: #fff;
-    border-color: #3b82f6;
-    background: #1e3a5f;
+    border-color: #5a5a5a;
+    background: #333;
+  }
+
+  .segmented button.zoom-label {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
   }
 
   .select {
     display: flex;
     align-items: center;
-    gap: 6px;
-    font-size: 11px;
-    color: #737373;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+
+  .select select {
+    height: 30px;
+    padding: 0 8px;
+    border-radius: 8px;
+    border: 1px solid var(--line-2);
+    background: var(--field);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+    cursor: pointer;
   }
 
   /* Lane grid: label | track | stats, shared by the axis and every lane */
   .lane {
     display: grid;
-    grid-template-columns: 160px minmax(0, 1fr) 190px;
+    grid-template-columns: 220px minmax(0, 1fr) 200px;
     grid-template-areas: 'label track stats' 'details details details';
     align-items: center;
-    column-gap: 12px;
+    column-gap: 14px;
   }
 
   .lane-label {
@@ -855,11 +930,11 @@
     grid-area: stats;
   }
 
-  /* Undo the header's side padding so the axis lines up with the lanes */
+  /* Undo the head's side padding so the axis lines up with the lanes */
   .axis-row {
-    height: 22px;
-    margin: 0 -12px;
-    padding: 0 12px 0 0;
+    height: 24px;
+    margin: 0 -20px;
+    padding: 0 20px 0 0;
   }
 
   .axis-track {
@@ -873,32 +948,42 @@
 
   .tick {
     position: absolute;
-    bottom: 3px;
-    font-size: 10px;
-    color: #525252;
-    padding-left: 3px;
-    border-left: 1px solid #333;
-    line-height: 12px;
+    bottom: 4px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: #737373;
+    padding-left: 4px;
+    border-left: 1px solid var(--line-2);
+    line-height: 13px;
     white-space: nowrap;
     pointer-events: none;
   }
 
   .tick.major {
-    color: #a3a3a3;
+    color: var(--text-2);
     border-left-color: #525252;
   }
 
   .lanes {
     position: relative;
-    padding: 6px 12px 6px 0;
+    padding: 4px 20px 12px 0;
   }
 
   .lanes > .lane {
-    padding: 1px 0;
+    padding: 3px 0;
   }
 
   .lanes > .lane:hover {
-    background: #1a1a1a;
+    background: var(--hover);
+  }
+
+  /* A category starts a new block */
+  .lanes > .lane.group {
+    margin-top: 10px;
+  }
+
+  .lanes > .lane.group:first-child {
+    margin-top: 0;
   }
 
   .lane-label {
@@ -906,20 +991,20 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-    height: 22px;
-    padding: 0 0 0 12px;
+    height: 26px;
+    padding: 0 0 0 20px;
     border: none;
     background: none;
-    color: #888;
+    color: var(--text-1);
     font-family: inherit;
-    font-size: 11px;
+    font-size: 13px;
     text-align: left;
     cursor: pointer;
   }
 
   .lane-label:hover,
   .lane.open .lane-label {
-    color: #fff;
+    color: var(--text);
   }
 
   .lane-label .icon {
@@ -929,13 +1014,31 @@
     font-size: 12px;
   }
 
+  .lane-label .chevron {
+    width: 10px;
+    color: var(--text-2);
+  }
+
+  .lane-label .dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+
   .lane-label .members {
-    color: #525252;
-    font-size: 10px;
+    font-size: 12px;
+    color: var(--text-2);
   }
 
   .lanes > .lane.group .lane-label {
-    color: #d4d4d4;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .lanes > .lane.group .members {
+    font-weight: 400;
   }
 
   .lanes > .lane.archived canvas {
@@ -943,17 +1046,16 @@
   }
 
   .lanes > .lane.archived .lane-label {
-    color: #737373;
+    color: var(--text-2);
   }
 
   .archive-toggle {
     align-self: flex-start;
     margin-top: 4px;
-    font-size: 11px;
   }
 
   .lanes > .lane.member .lane-label {
-    padding-left: 28px;
+    padding-left: 38px;
   }
 
   .lane-label .name {
@@ -963,7 +1065,7 @@
   }
 
   .lane-track {
-    height: 16px;
+    height: 18px;
     cursor: crosshair;
     touch-action: pan-y;
     user-select: none;
@@ -972,20 +1074,22 @@
 
   canvas {
     display: block;
+    border-radius: 3px;
   }
 
   .lane-stats {
     display: flex;
-    gap: 10px;
-    font-size: 10px;
-    color: #737373;
+    gap: 12px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-2);
     white-space: nowrap;
   }
 
   .lane-stats .count {
-    min-width: 34px;
+    min-width: 38px;
     text-align: right;
-    color: #a3a3a3;
+    color: var(--text-1);
   }
 
   .gap-text {
@@ -997,29 +1101,35 @@
   }
 
   .muted {
-    color: #737373;
+    color: var(--text-2);
   }
 
   .details {
     grid-area: details;
     display: flex;
     flex-wrap: wrap;
-    gap: 8px 24px;
-    padding: 6px 12px 10px 36px;
-    font-size: 11px;
-    color: #a3a3a3;
+    gap: 10px 40px;
+    padding: 8px 20px 14px 62px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text-1);
   }
 
   .facts {
     display: flex;
     flex-direction: column;
     gap: 3px;
+    max-width: 420px;
   }
 
   .facts a {
-    color: #4ecdc4;
+    color: var(--accent);
     text-decoration: none;
     margin-top: 4px;
+  }
+
+  .facts a:hover {
+    text-decoration: underline;
   }
 
   .gap-list {
@@ -1029,20 +1139,20 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    min-width: 260px;
+    min-width: 300px;
   }
 
   .gap-list button {
     display: flex;
     justify-content: space-between;
-    gap: 16px;
+    gap: 20px;
     width: 100%;
     border: none;
     background: none;
-    padding: 1px 0;
+    padding: 2px 0;
     font-family: inherit;
-    font-size: 11px;
-    color: #d4d4d4;
+    font-size: 13px;
+    color: var(--text-1);
     cursor: zoom-in;
     text-align: left;
   }
@@ -1057,7 +1167,7 @@
 
   .gap-list .more,
   .no-gaps {
-    color: #737373;
+    color: var(--text-2);
     margin: 0;
   }
 
@@ -1065,9 +1175,9 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    background: rgba(59, 130, 246, 0.15);
-    border-left: 1px solid #3b82f6;
-    border-right: 1px solid #3b82f6;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    border-left: 1px solid var(--accent);
+    border-right: 1px solid var(--accent);
     pointer-events: none;
   }
 
@@ -1076,34 +1186,34 @@
     top: 4px;
     display: inline-block;
     margin: 4px;
-    padding: 2px 6px;
-    font-size: 10px;
-    background: #1e3a5f;
-    color: #fff;
-    border-radius: 3px;
+    padding: 2px 7px;
+    font-size: 12px;
+    background: #17302e;
+    color: var(--text);
+    border-radius: 4px;
     white-space: nowrap;
   }
 
   .legend {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 18px;
-    padding: 10px 12px 16px 36px;
-    border-top: 1px solid #262626;
-    font-size: 10px;
-    color: #737373;
+    gap: 8px 22px;
+    padding: 14px 20px 22px;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--text-2);
   }
 
   .legend span {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
   }
 
   .swatch {
     display: inline-block;
-    width: 14px;
-    height: 8px;
+    width: 16px;
+    height: 9px;
   }
 
   .swatch.fill {
@@ -1125,14 +1235,20 @@
     background: none;
     padding: 0;
     font-family: inherit;
-    font-size: 10px;
-    color: #4ecdc4;
+    font-size: inherit;
+    color: var(--accent);
     cursor: pointer;
+    text-align: left;
+  }
+
+  .link:hover {
+    text-decoration: underline;
   }
 
   .message {
-    padding: 24px 36px;
-    color: #737373;
+    padding: 28px 20px;
+    font-size: 14px;
+    color: var(--text-2);
   }
 
   .loading {
@@ -1156,12 +1272,12 @@
     flex-direction: column;
     gap: 2px;
     max-width: 220px;
-    padding: 6px 8px;
+    padding: 8px 10px;
     background: #262626;
-    border: 1px solid #3a3a3a;
-    border-radius: 4px;
-    font-size: 11px;
-    color: #e5e5e5;
+    border: 1px solid var(--line-2);
+    border-radius: 8px;
+    font-size: 12px;
+    color: var(--text);
     pointer-events: none;
   }
 
@@ -1169,34 +1285,40 @@
   @media (max-width: 720px), (max-width: 950px) and (pointer: coarse) {
     :global(html) {
       -webkit-text-size-adjust: 100%;
-      background: #171717;
+      background: var(--bg);
     }
 
-    /* Only the date axis stays pinned; the controls scroll away */
-    header {
+    .top {
+      height: auto;
+      min-height: 48px;
+      gap: 14px;
+      padding: env(safe-area-inset-top) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+    }
+
+    .brand {
+      width: auto;
+    }
+
+    /* Only the date axis stays pinned; the title and controls scroll away */
+    .head {
       position: static;
       border-bottom: none;
-      padding: calc(10px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0
-        max(12px, env(safe-area-inset-left));
+      padding: 16px max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
     }
 
     .axis-row {
       position: sticky;
       top: 0;
       z-index: 10;
-      margin: 0 calc(-1 * max(12px, env(safe-area-inset-right))) 0 calc(-1 * max(12px, env(safe-area-inset-left)));
-      padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
-      background: #171717;
-      border-bottom: 1px solid #262626;
-    }
-
-    .back {
-      font-size: 18px;
-      padding: 4px 8px 4px 0;
+      height: 26px;
+      margin: 0 calc(-1 * max(14px, env(safe-area-inset-right))) 0 calc(-1 * max(14px, env(safe-area-inset-left)));
+      padding: 0 max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+      background: var(--bg);
+      border-bottom: 1px solid var(--line);
     }
 
     h1 {
-      font-size: 16px;
+      font-size: 22px;
     }
 
     .summary {
@@ -1204,26 +1326,18 @@
     }
 
     .controls {
-      margin: 10px 0 8px;
-      gap: 8px 12px;
+      margin: 14px 0 10px;
+      gap: 10px 14px;
     }
 
-    .segmented button,
-    .select select {
-      font-size: 12px;
-      min-height: 32px;
-      padding: 4px 9px;
-    }
-
-    .select {
-      font-size: 11px;
-      gap: 4px;
+    .segmented button {
+      height: 36px;
     }
 
     /* Under 16px iOS zooms the page when a select gets focus */
     .select select {
+      height: 36px;
       font-size: 16px;
-      padding: 2px 6px;
     }
 
     /* Label and stats share a line above a full-width track */
@@ -1233,20 +1347,16 @@
       column-gap: 8px;
     }
 
-    .axis-row {
-      height: 24px;
-    }
-
     .axis-spacer {
       display: none;
     }
 
     .lanes {
-      padding: 4px max(12px, env(safe-area-inset-right)) 4px max(12px, env(safe-area-inset-left));
+      padding: 6px max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left));
     }
 
     .lanes > .lane {
-      padding: 2px 0 6px;
+      padding: 2px 0 8px;
     }
 
     .lanes > .lane:hover {
@@ -1254,10 +1364,12 @@
     }
 
     .lane-label {
-      height: 22px;
+      height: 30px;
       padding: 0;
-      font-size: 12px;
-      color: #d4d4d4;
+    }
+
+    .lanes > .lane.member .lane-label {
+      padding-left: 18px;
     }
 
     .lane-label .icon {
@@ -1265,7 +1377,7 @@
     }
 
     .lane-stats {
-      font-size: 10px;
+      font-size: 11px;
       gap: 8px;
     }
 
@@ -1274,8 +1386,7 @@
     }
 
     .details {
-      padding: 8px 0 4px;
-      font-size: 12px;
+      padding: 8px 0 6px;
     }
 
     .gap-list {
@@ -1284,7 +1395,6 @@
     }
 
     .gap-list button {
-      font-size: 12px;
       min-height: 36px;
       align-items: center;
     }
@@ -1295,8 +1405,7 @@
     }
 
     .legend {
-      padding: 12px max(12px, env(safe-area-inset-left)) 20px;
-      font-size: 11px;
+      padding: 14px max(14px, env(safe-area-inset-left)) 22px;
     }
 
     .message {
