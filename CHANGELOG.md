@@ -8,6 +8,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Added
 
+- The site shows capturing notes and links from the apps as working, on the iPhone and Android pages, the homepage, Key capabilities and the API reference. [#98](https://github.com/otso-run/otso/pull/98)
 - The iPhone and iPad app can capture into your archive: Capture in Archive keeps a note or a link on your Mac without posting it, and the share sheet gets a Keep in Archive button once the app is paired. A retry after a dropped connection never saves twice. [#95](https://github.com/otso-run/otso/pull/95)
 - Otso Search can take captures from the apps: `POST /api/v1/capture` saves a note or a link into a new `capture` source, kept in your archive without being published. Retrying with the same id never saves twice, and the Mac that holds the index picks captures up within about a minute. Phones paired with `otso pair` already have the `capture` scope. [#93](https://github.com/otso-run/otso/pull/93)
 - An IndieAuth server plugin, so you can sign in to apps (the Otso apps included) with your own site: you sign in with a passkey, approve each app and what it may do, and can remove an app or a passkey at any time. It works with the Micropub plugin with nothing else to run, and keeps tokens only as hashes. [#92](https://github.com/otso-run/otso/pull/92)
@@ -79,6 +80,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Fixed
 
+- Otso Search finds the sources folder the same way the CLI does, so captures and archived sources go to the folder `otso index` reads even when only `OTSO_DATA_DIR` is set or when it runs from a checkout. [#98](https://github.com/otso-run/otso/pull/98)
 - Fixes in the sources added in #74 to #77, before their first real use: Contacts synced on two Macs no longer deletes the people only the other Mac has, a repository cloned (or first seen on a Mac) after a Git sync now brings in its whole history, Loomio refreshes a discussion when it gets new comments and also reads closed polls, Fastmail drops deleted messages when it has to read everything again, Messenger no longer merges identical messages from different chats, the daily Location History bounds compare coordinates as numbers, and connecting Audible from the guided import takes the pasted address in a browser page instead of the terminal. [#78](https://github.com/otso-run/otso/pull/78)
 - A bare `otso` no longer freezes when the sources folder is on a network share. The app used to sit on "Reading your sources" for minutes without answering any key, ctrl+c included; it now takes keys right away, opens with the numbers from last time while it reads fresh ones in the background, and `otso status`, `otso config sources` and a bare `otso sync` get through their status check about ten times faster. [#71](https://github.com/otso-run/otso/pull/71)
 - In Otso Search, a text search narrowed to a source or a date range showed the count for every match rather than the filtered ones, and kept asking for more results after the last one. [#67](https://github.com/otso-run/otso/pull/67)

@@ -1,32 +1,52 @@
 import { mkdir, readFile, rename, writeFile } from 'fs/promises';
 import { homedir } from 'os';
-import { isAbsolute, join, resolve } from 'path';
+import { existsSync } from 'fs';
+import { dirname, isAbsolute, join, resolve } from 'path';
 
 /**
  * Archived sources live in <sources-dir>/archived.json, shared by every Mac
  * that syncs into that sources-dir. `otso archive` writes the same file; see
  * packages/otso-cli/src/core/archived.ts.
  *
- * sources-dir is found the way the CLI finds it: $OTSO_SOURCES_DIR, then
- * sourcesDir or dataDir in ~/.otso/config/settings.json, then $OTSO_DATA_DIR,
- * then ~/.otso/data/sources.
+ * sources-dir is found the way the CLI finds it (packages/otso-cli/src/core/paths.ts):
+ * $OTSO_SOURCES_DIR, then sourcesDir in ~/.otso/config/settings.json, then
+ * <data-dir>/sources, where data-dir is $OTSO_DATA_DIR, then dataDir in
+ * settings.json, then data/ in the checkout this server runs from, then
+ * ~/.otso/data.
  */
 
 const home = () => process.env.HOME || homedir();
 const expand = (p: string) => (p === '~' ? home() : p.startsWith('~/') ? join(home(), p.slice(2)) : p);
 const abs = (p: string) => (isAbsolute(expand(p)) ? expand(p) : resolve(expand(p)));
 
-export async function sourcesDir(): Promise<string> {
-  if (process.env.OTSO_SOURCES_DIR) return abs(process.env.OTSO_SOURCES_DIR);
-  if (process.env.OTSO_DATA_DIR) return join(abs(process.env.OTSO_DATA_DIR), 'sources');
+async function readSettings(): Promise<{ sourcesDir?: unknown; dataDir?: unknown }> {
   const configDir = process.env.OTSO_CONFIG_DIR || join(home(), '.otso', 'config');
   try {
-    const settings = JSON.parse(await readFile(join(configDir, 'settings.json'), 'utf8'));
-    if (typeof settings.sourcesDir === 'string') return abs(settings.sourcesDir);
-    if (typeof settings.dataDir === 'string') return join(abs(settings.dataDir), 'sources');
+    return JSON.parse(await readFile(join(configDir, 'settings.json'), 'utf8')) ?? {};
   } catch {
-    // No settings: fall through to the default
+    return {};
   }
+}
+
+/** The checkout holding data/config/sources.toml, from the working directory up. */
+function findRepoRoot(start = process.cwd()): string | null {
+  let dir = resolve(start);
+  for (;;) {
+    if (existsSync(join(dir, 'data', 'config', 'sources.toml'))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+export async function sourcesDir(): Promise<string> {
+  if (process.env.OTSO_SOURCES_DIR) return abs(process.env.OTSO_SOURCES_DIR);
+  const settings = await readSettings();
+  if (typeof settings.sourcesDir === 'string') return abs(settings.sourcesDir);
+  if (process.env.OTSO_DATA_DIR) return join(abs(process.env.OTSO_DATA_DIR), 'sources');
+  if (typeof settings.dataDir === 'string') return join(abs(settings.dataDir), 'sources');
+  const repo = findRepoRoot();
+  if (repo) return join(repo, 'data', 'sources');
   return join(home(), '.otso', 'data', 'sources');
 }
 
