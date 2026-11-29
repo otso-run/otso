@@ -375,7 +375,8 @@ public struct OtsoServerClient {
         var request = self.request(path: "sync")
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: sources.isEmpty ? [String: Any]() : ["sources": sources])
+        let body: [String: Any] = sources.isEmpty ? [:] : ["sources": sources]
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
         return try await (send(request) as Result).sync
     }
 
@@ -391,7 +392,9 @@ public struct OtsoServerClient {
         var request = self.request(path: "schedule")
         request.httpMethod = "PUT"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["everyMinutes": minutes.map { $0 as Any } ?? NSNull()])
+        let every: Any = minutes ?? NSNull()
+        let body: [String: Any] = ["everyMinutes": every]
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
         // Installing the launch agent runs the CLI on the Mac.
         request.timeoutInterval = 90
         return try await (send(request) as Result).schedule
