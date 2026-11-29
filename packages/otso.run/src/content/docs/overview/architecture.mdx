@@ -61,16 +61,16 @@ Otso Search is a SvelteKit app that reads the full-text index with SQLite FTS5. 
 
 ## Planned
 
-<Planned title="Publishing">
-	A publish path alongside the archive: compose a post, send it to your own site over Micropub, cross-post to social networks with a link back, and receive webmentions. See the [roadmap](/overview/roadmap-philosophy/).
+<Planned title="Publishing" status="in progress">
+	A publish path alongside the archive: compose a post, send it to your own site over Micropub, cross-post to social networks with a link back, and show replies from other sites. The server side is built as plugins you host; publishing from the command line isn't built. See [Run your own publishing server](/guides/publishing-server/).
 </Planned>
 
 <Planned title="Apps" status="in progress">
-	The Otso apps for iPhone, iPad and Android post to your own site over Micropub today, when built from source. Next they connect to Otso Search over a versioned API, for search, timeline and sync status. See [iPhone and iPad](/reference/apps/ios/).
+	The Otso apps for iPhone, iPad and Android post to your own site over Micropub today, when built from source. Paired with `otso pair`, they use the [Otso API](/reference/apis-endpoints/) on Otso Search to search the archive, show the same day in earlier years, list and archive sources, and capture notes and links. See [iPhone and iPad](/reference/apps/ios/).
 </Planned>
 
-<Planned title="Plugins and other storage">
-	One manifest and a fixed set of plugin kinds (sources, stores, syndicators, importers and more), so they can be added from outside the repo, and a Postgres option alongside SQLite. See [Plugin Architecture](/reference/plugin-architecture/).
+<Planned title="Plugins and other storage" status="in progress">
+	One manifest and a fixed set of plugin kinds (sources, stores, syndicators, importers and more), so they can be added from outside the repo, and a Postgres option alongside SQLite. The plugin host and the publishing plugins exist; sources and Postgres don't yet. See [Plugin Architecture](/reference/plugin-architecture/).
 </Planned>
 
 <Planned title="Visibility">

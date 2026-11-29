@@ -4,21 +4,34 @@ description: Standard adapters like Micropub, Webmention, ActivityPub, and more.
 sidebar:
   order: 3
   badge:
-    text: Planned
+    text: In progress
     variant: default
 banner:
   content: |
-    <strong>Planned.</strong> This page describes a design that isn't built yet, and its commands don't exist. <a href="/overview/key-capabilities/">See what works today</a>.
+    <strong>In progress.</strong> The protocols marked in progress are built as plugins and tested, and run from a checkout of the repository. They aren't on npm yet and haven't been run on a live site from this repository. <a href="/overview/key-capabilities/">See what works today</a>.
 ---
 
-Otso treats network protocols as pluggable modules. A protocol plugin defines how the core speaks a standard like Micropub or Webmention, and multiple publishers can build on top of it.
+import Planned from '../../../../components/Planned.astro';
+import Status from '../../../../components/Status.astro';
 
-Current and planned protocol plugins include:
+Otso speaks open standards rather than its own formats. Each protocol is a plugin, so a site uses only the ones it wants. How to put them together is in [Run your own publishing server](/guides/publishing-server/).
 
-- Micropub client and optional server.
-- Webmention send/receive.
-- WebSub for push feeds.
-- ActivityPub bridge for the Fediverse.
-- Experimental ideas such as AT Protocol, Nostr, or IPFS.
+| Protocol | Status | Plugin |
+| --- | --- | --- |
+| Micropub, with a media endpoint | <Status is="in progress" /> | `@otso/plugin-micropub` serves `/micropub` and `/micropub/media`. The Otso apps are Micropub clients. |
+| IndieAuth | <Status is="in progress" /> | `@otso/plugin-indieauth` is a server you sign in to with a passkey; `@otso/plugin-auth-introspection` checks tokens with one you run elsewhere. |
+| Webmention | <Status is="in progress" /> | `@otso/plugin-delivery` sends them; `@otso/plugin-mentions` keeps a copy of what webmention.io received and serves it to your pages. |
+| WebSub | <Status is="in progress" /> | `@otso/plugin-websub` tells a hub when your feeds change. |
+| Microformats 2 | <Status is="in progress" /> | Posts are Microformats 2 end to end; `@otso/plugin-preset-markdown` maps them to Markdown files. |
+| Mastodon and Bluesky APIs | <Status is="in progress" /> | Syndicators send copies with a link back; `@otso/plugin-import-social` brings your posts home. |
+| MCP | <Status is="in progress" /> | `@otso/plugin-mcp` serves the tools other plugins offer, such as writing posts, to an AI client you approve. |
+| Otso API | <Status is="shipped" /> | Served by Otso Search, not a plugin. See [APIs & Endpoints](/reference/apis-endpoints/). |
 
-Protocol plugins power publishers: an ActivityPub plugin can serve both Mastodon importers and posting adapters.
+<div class="otso-planned-grid">
+	<Planned title="A Webmention receiver">
+		Receiving Webmentions on your own site without webmention.io.
+	</Planned>
+	<Planned title="ActivityPub and beyond">
+		An ActivityPub bridge so your site is itself on the Fediverse, and experiments with Nostr or IPFS.
+	</Planned>
+</div>

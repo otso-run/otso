@@ -64,6 +64,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Changed
 
+- otso.run is up to date with what has merged: ChatGPT is in the sources list (54 sources), the homepage, roadmap and architecture pages mention the Otso API, Mastodon and Bluesky sign-in, the newsletter, MCP and chat plugins, and the Publish to Mastodon, Publish to Bluesky, POSSE, Protocols, AI and developer API pages describe the plugins that exist instead of commands that were never built. [#PR](https://github.com/otso-run/otso/pull/PR)
 - otso.run has a guide to running your own publishing server with the new plugins, and its feature lists now show the publishing plugins as in progress instead of planned. [#94](https://github.com/otso-run/otso/pull/94)
 - The otso.run homepage now shows the Otso app posting to your own website, and which IndieWeb standards Otso uses today (PESOS imports) and in the app (IndieAuth, Micropub, Microformats). POSSE, Webmention and WebSub, a self-hosted publishing server and app search are listed as planned. On phones, the homepage's side-by-side sections now stack. [#81](https://github.com/otso-run/otso/pull/81)
 - The Otso apps for iPhone, iPad and Android use the Otso spiral as their app icon, replacing Quill Native's feather. [#80](https://github.com/otso-run/otso/pull/80)

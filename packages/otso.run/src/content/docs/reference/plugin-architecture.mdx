@@ -16,7 +16,7 @@ Otso's parts talk to each other over documented protocols, and a plugin is anyth
 ## Three contracts
 
 1. **Micropub and IndieAuth, plus extensions**, between the apps and a website. Extensions are written up in [`specs/protocols`](https://github.com/otso-run/otso/tree/main/specs/protocols), starting with syndication threads.
-2. **The Otso API**, between the apps and an Otso server: search, timeline, documents, coverage and archived sources today, then sync status and settings. It will be versioned as `/api/v1`.
+2. **The Otso API**, between the apps and an Otso server, versioned as [`/api/v1`](/reference/apis-endpoints/): search, timeline, documents, the same day in earlier years, sources and archiving, and capture. Sync status and settings come later.
 3. **The plugin manifest**, one JSON shape for every plugin in any language.
 
 ## Manifest
@@ -52,7 +52,7 @@ A TypeScript plugin exports `definePlugin({ manifest, ... })` and is loaded by n
 | Importer | Brings posts from a network back to your site (PESOS). | `@otso/plugin-import-social` brings in Mastodon and Bluesky posts, likes and reposts; importing from account exports is planned |
 | Notifier | Acts on events: send Webmentions, ping WebSub. | `@otso/plugin-delivery` (Webmentions and the delivery queue), `@otso/plugin-websub` |
 | Auth | Issues or checks tokens. | `@otso/plugin-indieauth` is an IndieAuth server you sign in to with a passkey; `@otso/plugin-auth-introspection` checks tokens with a server you run elsewhere |
-| App feature | A module built into the apps. | Publishing, in the apps |
+| App feature | A module built into the apps. | Publishing, and the archive and capture screens for a paired Otso server, in the apps |
 
 ## Putting plugins together
 
