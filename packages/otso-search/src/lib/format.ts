@@ -127,3 +127,15 @@ export function longDay(date: string): string {
 export function clockTime(iso: string | null): string {
   return iso ? time(new Date(iso)) : '';
 }
+
+/** Where a local day starts and ends, in epoch seconds: 23 or 25 hours apart when the clocks change. */
+export function dayEdges(date: string): { start: number; end: number } {
+  return { start: parseDay(date).getTime() / 1000, end: parseDay(shiftDay(date, 1)).getTime() / 1000 };
+}
+
+/** The local midnights that bound each day of a month (2026-11): one more than it has days. */
+export function monthEdges(month: string): number[] {
+  const first = parseDay(`${month}-01`);
+  const days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  return Array.from({ length: days + 1 }, (_, i) => new Date(first.getFullYear(), first.getMonth(), 1 + i).getTime() / 1000);
+}

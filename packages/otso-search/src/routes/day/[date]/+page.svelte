@@ -2,7 +2,7 @@
   import { goto } from '$app/navigation';
   import DocumentModal from '$lib/components/DocumentModal.svelte';
   import { CATEGORIES, getSourceInfo } from '$lib/data/sources';
-  import { clockTime, isoDay, longDay, parseDay, shiftDay, tzOffsetOn } from '$lib/format';
+  import { clockTime, dayEdges, isoDay, longDay, monthEdges, parseDay, shiftDay, tzOffsetOn } from '$lib/format';
 
   interface Entry {
     id: number;
@@ -45,7 +45,8 @@
     failed = false;
     chosen = new Set();
     opened = new Set();
-    fetch(`/api/day?date=${d}&tzOffset=${tzOffsetOn(d)}&limit=${LIMIT}&years=3`)
+    const { start, end } = dayEdges(d);
+    fetch(`/api/day?date=${d}&start=${start}&end=${end}&tzOffset=${tzOffsetOn(d)}&limit=${LIMIT}&years=3`)
       .then((res) => {
         if (!res.ok) throw new Error();
         return res.json();
@@ -66,7 +67,7 @@
   $effect(() => {
     const m = month;
     let cancelled = false;
-    fetch(`/api/day/month?month=${m}&tzOffset=${tzOffsetOn(`${m}-01`)}`)
+    fetch(`/api/day/month?month=${m}&edges=${monthEdges(m).join(',')}`)
       .then((res) => (res.ok ? res.json() : { days: [] }))
       .then((body) => {
         if (!cancelled) monthCounts = body.days ?? [];

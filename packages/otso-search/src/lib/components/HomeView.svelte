@@ -1,6 +1,6 @@
 <script lang="ts">
   import { CATEGORIES, getSourceInfo } from '$lib/data/sources';
-  import { isoDay, tzOffsetOn } from '$lib/format';
+  import { dayEdges, isoDay, tzOffsetOn } from '$lib/format';
 
   // What the search page shows before anything is typed: today so far, this
   // day in earlier years, and the searches made lately.
@@ -32,7 +32,8 @@
   let day = $state<Day | null>(null);
 
   $effect(() => {
-    fetch(`/api/day?date=${today}&tzOffset=${tzOffsetOn(today)}&limit=300&years=3`)
+    const { start, end } = dayEdges(today);
+    fetch(`/api/day?date=${today}&start=${start}&end=${end}&tzOffset=${tzOffsetOn(today)}&limit=300&years=3`)
       .then((res) => (res.ok ? res.json() : null))
       .then((body) => (day = body))
       .catch(() => {});

@@ -15,15 +15,31 @@ export interface Day {
   years?: OnThisDayYear[];
 }
 
+/** A day as the reader's clock has it: 23 or 25 hours long when the clocks change. */
+export interface DayRange {
+  start: number;
+  end: number;
+}
+
+/** The day's edges at a fixed offset from UTC, for a caller that sent no edges of its own. */
+export function fixedRange(date: string, tzOffsetMinutes: number): DayRange | null {
+  const [year, month, day] = date.split('-').map(Number);
+  const start = dayStart(year, month, day, tzOffsetMinutes);
+  return start === null ? null : { start, end: start + 86400 };
+}
+
 /**
  * Everything from one local day. Both reads are ranges of the (ts) index on
  * the map table, so a day costs the same whatever the size of the archive.
  */
-export async function readDay(date: string, tzOffsetMinutes: number, limit: number, perYear = 0): Promise<Day | null> {
-  const [year, month, day] = date.split('-').map(Number);
-  const start = dayStart(year, month, day, tzOffsetMinutes);
-  if (start === null) return null;
-  const end = start + 86400;
+export async function readDay(
+  date: string,
+  range: DayRange,
+  tzOffsetMinutes: number,
+  limit: number,
+  perYear = 0
+): Promise<Day> {
+  const { start, end } = range;
 
   const [sources, rows, years] = await Promise.all([
     query<{ source: string; count: number }[]>(
@@ -51,17 +67,24 @@ export async function readDay(date: string, tzOffsetMinutes: number, limit: numb
   };
 }
 
-/** How much was recorded on each day of a month: one number per day, the first day first. */
-export async function readMonth(month: string, tzOffsetMinutes: number): Promise<number[]> {
+/**
+ * How much was recorded on each day of a month, the first day first.
+ * `edges` are the local midnights that bound the days, one more than there
+ * are days; each count is one ranged read of the (ts) index.
+ */
+export async function readMonth(edges: number[]): Promise<number[]> {
+  const counts = await Promise.all(
+    edges.slice(0, -1).map((start, i) =>
+      query<{ n: number }>('SELECT COUNT(*) AS n FROM search_entry_map WHERE ts >= ? AND ts < ?', [start, edges[i + 1]], 'get')
+    )
+  );
+  return counts.map((row) => row?.n ?? 0);
+}
+
+/** The midnights of a month at a fixed offset from UTC. */
+export function fixedEdges(month: string, tzOffsetMinutes: number): number[] {
   const [year, m] = month.split('-').map(Number);
   const start = dayStart(year, m, 1, tzOffsetMinutes)!;
   const days = new Date(Date.UTC(year, m, 0)).getUTCDate();
-  const rows = await query<{ day: number; count: number }[]>(
-    `SELECT CAST((ts - ?) / 86400 AS INTEGER) AS day, COUNT(*) AS count FROM search_entry_map
-     WHERE ts >= ? AND ts < ? GROUP BY day`,
-    [start, start, start + days * 86400]
-  );
-  const counts = new Array<number>(days).fill(0);
-  for (const row of rows) if (row.day >= 0 && row.day < days) counts[row.day] = row.count;
-  return counts;
+  return Array.from({ length: days + 1 }, (_, i) => start + i * 86400);
 }
