@@ -1,0 +1,16 @@
+{
+  "name": "@otso/plugin-mentions",
+  "version": "0.1.0",
+  "description": "Otso mentions: keep a copy of your Webmentions, and of replies, likes and reposts on your Mastodon and Bluesky copies",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "test": "bun test", "typecheck": "tsc --noEmit" },
+  "dependencies": {
+    "@otso/core": "workspace:*",
+    "hast-util-from-html": "^2.0.3",
+    "hast-util-sanitize": "^5.0.2",
+    "hast-util-to-html": "^9.0.5"
+  },
+  "devDependencies": { "@otso/testkit": "workspace:*", "@types/bun": "^1.4.5", "@types/hast": "^3.0.4", "typescript": "^5.7.3" }
+}
