@@ -8,6 +8,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Added
 
+- Mastodon can be connected by signing in: with the IndieAuth server plugin, your account page lists Mastodon under Connected accounts, and Connect sends you to your instance to approve. No access token has to be pasted into settings, the importer plugin can use the same connection, and Disconnect revokes it on the instance. An access token still works, and is the fallback when you set both. [#97](https://github.com/otso-run/otso/pull/97)
 - An IndieAuth server plugin, so you can sign in to apps (the Otso apps included) with your own site: you sign in with a passkey, approve each app and what it may do, and can remove an app or a passkey at any time. It works with the Micropub plugin with nothing else to run, and keeps tokens only as hashes. [#92](https://github.com/otso-run/otso/pull/92)
 - An importer plugin brings what you post, like and repost on Mastodon and Bluesky back to your own site as posts. Nothing comes in twice, a post your site sent out is never imported as a new one, the same words on both networks become one post, and only public activity is kept. Imported photos are copied to your media store. [#91](https://github.com/otso-run/otso/pull/91)
 - The site documents pairing the apps with Otso Search and shows the archive features as working, on the iPhone and Android pages, the homepage and Key capabilities. [#90](https://github.com/otso-run/otso/pull/90)
