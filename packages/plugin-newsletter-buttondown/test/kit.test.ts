@@ -42,6 +42,21 @@ test('a plain form goes back to the page it came from, and only to this site', a
 	const elsewhere = await post(form(), { 'content-type': 'application/x-www-form-urlencoded', referer: 'https://elsewhere.example.net/page' });
 	expect(elsewhere.headers.get('location')).toBe('/?subscribe=subscribed');
 	expect(sent).toHaveLength(2);
+	// A path that begins with two slashes would send the reader to another site.
+	for (const referer of [`${ORIGIN}//elsewhere.example.net/page`, `${ORIGIN}/\\elsewhere.example.net/page`]) {
+		const tricked = await post(form(), { 'content-type': 'application/x-www-form-urlencoded', referer });
+		expect(tricked.headers.get('location')).toBe('/?subscribe=subscribed');
+	}
+});
+
+test('JSON that is not an object is an invalid address, not a crash', async () => {
+	const { sent, post } = await site();
+	for (const body of ['null', '[]', '7', '"reader@example.org"', '{']) {
+		const response = await post(body, { 'content-type': 'application/json' });
+		expect(response.status).toBe(400);
+		expect(await response.json()).toMatchObject({ ok: false, status: 'invalid' });
+	}
+	expect(sent).toEqual([]);
 });
 
 test('a filled hidden field is told it worked and nothing is sent; no key answers plainly', async () => {

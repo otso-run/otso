@@ -43,7 +43,9 @@ export const buttondownNewsletter = definePlugin<NewsletterSettings>({
 		kit.route('POST', path, async (request, { url }) => {
 			if (Number(request.headers.get('content-length')) > 4096) return Response.json({ ok: false, status: 'invalid', message: 'That doesn’t look like an email address.' }, { status: 400, headers: PRIVATE });
 			const json = request.headers.get('content-type')?.includes('application/json') ?? false;
-			const fields = json ? (await request.json().catch(() => ({}))) as Record<string, unknown> : Object.fromEntries(await request.formData().catch(() => new FormData()));
+			const parsed: unknown = json ? await request.json().catch(() => null) : Object.fromEntries(await request.formData().catch(() => new FormData()));
+			// JSON can be `null`, a list or a number: only an object has fields.
+			const fields = (parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}) as Record<string, unknown>;
 			// A field people never see; bots that fill it are told they succeeded.
 			const trap = typeof fields.website === 'string' && fields.website !== '';
 			const email = typeof fields.email === 'string' ? fields.email.trim() : '';
@@ -52,7 +54,11 @@ export const buttondownNewsletter = definePlugin<NewsletterSettings>({
 				: await subscribe(apiKey, email, { ip: clientIpHeader ? request.headers.get(clientIpHeader) : null }, fetcher);
 			if (json) return Response.json(result, { status: result.ok ? 200 : STATUS[result.status], headers: PRIVATE });
 			let back = new URL(returnPath, kit.origin);
-			try { const referrer = new URL(request.headers.get('referer') ?? ''); if (referrer.origin === url.origin) back = referrer; } catch { /* no usable referrer */ }
+			try {
+				const referrer = new URL(request.headers.get('referer') ?? '');
+				// A path that starts with two slashes would be read as another site's address.
+				if (referrer.origin === url.origin && !referrer.pathname.startsWith('//')) back = referrer;
+			} catch { /* no usable referrer */ }
 			back.searchParams.set('subscribe', result.status);
 			return new Response(null, { status: 303, headers: { location: `${back.pathname}${back.search}`, ...PRIVATE } });
 		});

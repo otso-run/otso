@@ -70,7 +70,7 @@ export async function sendToMastodon(configured: MastodonAccount, post: Syndicat
 	if (!post.idempotencyKey || !Number.isFinite(Date.parse(post.published))) throw new DeliveryError('Invalid publication metadata', false);
 	const texts = syndicationThread(post, { characters: MASTODON_CHARACTERS, count: mastodonLength });
 	const parts: SentPart[] = [...(progress?.parts ?? [])].slice(0, texts.length);
-	let account = await mastodonCredentials(configured);
+	let account = await mastodonCredentials(configured, Date.now, fetcher);
 	for (let index = parts.length; index < texts.length; index++) {
 		const base = instanceOrigin(account.instance);
 		// With the connection's token, a refusal is caught below and the token from settings takes over.
@@ -94,7 +94,7 @@ export async function sendToMastodon(configured: MastodonAccount, post: Syndicat
 			// Refused mid-send: idempotency keys belong to the account, so the other token cannot post it twice.
 			if (!(error instanceof MastodonOAuthRefused) || account.auth !== 'oauth') throw error;
 			await noteRefused(configured, error);
-			account = await mastodonFallback(configured, error.message);
+			account = await mastodonFallback(configured, error.message, Date.now, fetcher);
 			index--; continue;
 		}
 		if (texts.length > 1) await progress?.save(parts);
@@ -133,7 +133,7 @@ export const mastodonSyndicator = definePlugin<MastodonSettings>({
 		};
 		kit.provide(SYNDICATORS, syndicator);
 		kit.provide(SYNDICATION_TARGETS, { id: 'mastodon', name: 'Mastodon', limits: { characters: MASTODON_CHARACTERS, 'link-length': 23 } });
-		kit.provide(MASTODON_ACCESS, { instance, token: () => mastodonCredentials(account).then(found => found.token, () => undefined) });
+		kit.provide(MASTODON_ACCESS, { instance, token: () => mastodonCredentials(account, Date.now, fetcher).then(found => found.token, () => undefined) });
 		if (oauth) {
 			const connection: Connection = {
 				id: 'mastodon', name: 'Mastodon',

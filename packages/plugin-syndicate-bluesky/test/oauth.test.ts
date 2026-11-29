@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { CONNECTIONS, createKit, memoryBlobStore, memoryPlatform, sha256, type BlobStore } from '@otso/core';
+import { oauthAgent } from '../src/oauth';
 import { BLUESKY_SCOPE, blueskyOAuthConfig, blueskySyndicator, clientMetadata, connectionStatus, disconnect, finishConnect, sendToBluesky, startConnect } from '../src/index';
 
 const DID = 'did:plc:abcdefghijklmnopqrstuvwx';
@@ -26,6 +27,8 @@ async function verify(jwt: string, jwk?: JsonWebKey) {
 function network(options: { refresh?: 'ok' | 'invalid_grant'; putStatus?: number; expiresIn?: number } = {}) {
 	const calls: { url: string; init?: RequestInit; form?: URLSearchParams; json?: Record<string, unknown> }[] = [];
 	let refreshCount = 0;
+	/** Access tokens the PDS no longer takes. */
+	const expired = new Set<string>();
 	const fetcher = async (url: string, init: RequestInit = {}) => {
 		const form = init.body instanceof URLSearchParams ? init.body : undefined;
 		const json = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
@@ -54,6 +57,7 @@ function network(options: { refresh?: 'ok' | 'invalid_grant'; putStatus?: number
 			if (headers.get('authorization')?.startsWith('Bearer ')) return Response.json({ uri: 'at://x', cid: 'cid-password' });
 			const proof = decode(headers.get('dpop')!.split('.')[1]);
 			if (proof.nonce !== 'pds-nonce') return Response.json({ error: 'use_dpop_nonce' }, { status: 401, headers: { 'dpop-nonce': 'pds-nonce', 'www-authenticate': 'DPoP error="use_dpop_nonce"' } });
+			if (expired.has(headers.get('authorization')!.replace('DPoP ', ''))) return Response.json({ error: 'invalid_token' }, { status: 401, headers: { 'dpop-nonce': 'pds-nonce' } });
 			if (options.putStatus) return Response.json({ error: 'Forbidden' }, { status: options.putStatus, headers: { 'dpop-nonce': 'pds-nonce' } });
 			return Response.json({ uri: 'at://x', cid: 'cid-1' }, { headers: { 'dpop-nonce': 'pds-nonce' } });
 		}
@@ -61,7 +65,7 @@ function network(options: { refresh?: 'ok' | 'invalid_grant'; putStatus?: number
 		if (url === 'https://bsky.social/xrpc/com.atproto.server.createSession') return Response.json({ did: DID, handle: HANDLE, accessJwt: 'password-jwt' });
 		throw new Error('Unexpected fetch ' + url);
 	};
-	return { fetcher, calls, refreshes: () => refreshCount };
+	return { fetcher, calls, expired, refreshes: () => refreshCount };
 }
 
 const config = (store: ReturnType<typeof bucket>) => blueskyOAuthConfig(`${SITE}/`, store, HANDLE)!;
@@ -174,6 +178,36 @@ test('a post OAuth is refused for is sent again with the app password, to the sa
 	expect(new Headers(puts.at(-1)!.init!.headers).get('authorization')).toBe('Bearer password-jwt');
 	expect(puts.at(-1)!.json!.rkey).toBe(puts[0].json!.rkey);
 	expect((await connectionStatus(oauth, true)).fallback?.reason).toContain('403');
+});
+
+test('two sends holding the same expired token refresh once, and the second uses the new one', async () => {
+	const { store, oauth, net } = await connected();
+	const first = (await oauthAgent(oauth, net.fetcher))!, second = (await oauthAgent(oauth, net.fetcher))!;
+	net.expired.add('access-1');
+	const put = (agent: typeof first) => agent.fetch(`${PDS}/xrpc/com.atproto.repo.putRecord`, { method: 'POST', body: '{}' });
+	expect((await put(first)).status).toBe(200);
+	// The second still holds refresh-1, which is spent: it must take what the first stored.
+	expect((await put(second)).status).toBe(200);
+	expect(net.refreshes()).toBe(1);
+	expect(net.calls.filter(call => call.form?.get('grant_type') === 'refresh_token').map(call => call.form!.get('refresh_token'))).toEqual(['refresh-1']);
+	expect(new Headers(net.calls.at(-1)!.init!.headers).get('authorization')).toBe('DPoP access-2');
+	expect(await (await store.get('bluesky-oauth/session.json'))!.json()).toMatchObject({ accessToken: 'access-2', refreshToken: 'refresh-2' });
+});
+
+test('a session for one account is never used after settings name another', async () => {
+	const { store, net } = await connected();
+	const other = blueskyOAuthConfig(`${SITE}/`, store, 'other.example.com')!;
+	const before = net.calls.length;
+	await sendToBluesky({ service: 'https://bsky.social', identifier: 'other.example.com', password: 'app-password', oauth: other }, post, net.fetcher);
+	const sent = net.calls.slice(before);
+	expect(sent.some(call => call.url.startsWith(PDS))).toBe(false);
+	expect(sent.some(call => call.url.endsWith('createSession') && call.json!.identifier === 'other.example.com')).toBe(true);
+	const status = await connectionStatus(other, true);
+	expect(status.connected).toBe(false);
+	expect(status.broken?.reason).toContain('connected as owner.example.com');
+	await expect(sendToBluesky({ service: 'https://bsky.social', oauth: other }, post, net.fetcher)).rejects.toThrow('Connect again');
+	// The same account named by its DID is the same account.
+	expect((await connectionStatus(blueskyOAuthConfig(`${SITE}/`, store, DID)!, true)).connected).toBe(true);
 });
 
 test('disconnecting revokes the refresh token and forgets the session', async () => {

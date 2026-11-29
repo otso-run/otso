@@ -237,19 +237,42 @@ export interface MastodonAccount { instance: string; token?: string; oauth?: Mas
 export interface MastodonCredentials { instance: string; token: string; auth: 'oauth' | 'token' }
 
 /** The credentials a send uses: the connection when there is one, otherwise the token from settings. */
-export async function mastodonCredentials(account: MastodonAccount, now: () => number = Date.now): Promise<MastodonCredentials> {
+export async function mastodonCredentials(account: MastodonAccount, now: () => number = Date.now, fetcher?: PublicFetcher): Promise<MastodonCredentials> {
 	let reason: string | undefined;
 	if (account.oauth) {
 		const stored = await session(account.oauth);
 		if (stored && !stored.value.broken) return { instance: account.oauth.instance, token: stored.value.accessToken, auth: 'oauth' };
 		reason = stored?.value.broken?.reason;
 	}
-	return mastodonFallback(account, reason, now);
+	return mastodonFallback(account, reason, now, fetcher);
+}
+
+/** Tokens from settings already checked against the connected account, so the check runs once. */
+const checked = new WeakMap<MastodonAccount, string>();
+
+/**
+ * The token from settings must be for the account that was connected: taking over from the
+ * connection must never move a post, or the rest of a thread, to another account. A token
+ * that may not read its own account (it needs `read:accounts` or `profile`) can't be checked,
+ * and is used as it always was.
+ */
+async function sameAccount(account: MastodonAccount, token: string, fetcher: PublicFetcher): Promise<void> {
+	const stored = account.oauth ? await session(account.oauth) : undefined;
+	if (!stored) return;
+	const expected = `${stored.value.account.id} ${token}`;
+	if (checked.get(account) === expected) return;
+	const who = await fetcher(`${account.instance}/api/v1/accounts/verify_credentials`, { redirect: 'manual', headers: { accept: 'application/json', authorization: `Bearer ${token}` } });
+	if (who.status === 401 || who.status === 403) { await who.body?.cancel().catch(() => undefined); return; }
+	const found = await body(who);
+	if (!who.ok || typeof found.id !== 'string') throw new DeliveryError('Mastodon did not say which account the access token is for', true);
+	if (found.id !== stored.value.account.id) throw new DeliveryError(`The Mastodon access token in settings is for another account than the one connected (${stored.value.account.acct}). Connect again, or remove the token.`, false);
+	checked.set(account, expected);
 }
 
 /** The token from settings after the connection could not be used, noting why. */
-export async function mastodonFallback(account: MastodonAccount, reason: string | undefined, now: () => number = Date.now): Promise<MastodonCredentials> {
+export async function mastodonFallback(account: MastodonAccount, reason: string | undefined, now: () => number = Date.now, fetcher?: PublicFetcher): Promise<MastodonCredentials> {
 	if (!account.token?.trim()) throw new DeliveryError(reason ? `Mastodon needs reconnecting: ${reason}` : 'Mastodon is not connected', false);
+	if (fetcher) await sameAccount(account, account.token, fetcher);
 	if (reason && account.oauth) await noteUsage(account.oauth, { fallback: { at: now(), reason } });
 	return { instance: account.instance, token: account.token, auth: 'token' };
 }

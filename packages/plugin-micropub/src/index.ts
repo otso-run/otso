@@ -10,7 +10,7 @@ import { micropubMcpTools } from './mcp-tools';
 export { createMicropubHandler, timestamp, type MicropubOptions } from './micropub';
 export { createMediaHandler, serveMedia, storeMedia, mediaKind, MAX_MEDIA_BYTES } from './media';
 export * from './micropub-list';
-export { MICROPUB_TOOLS, callMicropubTool, micropubMcpTools, type MicropubCall } from './mcp-tools';
+export { MICROPUB_TOOLS, callMicropubTool, fitList, micropubMcpTools, type MicropubCall } from './mcp-tools';
 
 export interface MicropubSettings {
 	path: string;

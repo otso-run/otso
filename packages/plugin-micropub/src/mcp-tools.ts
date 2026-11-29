@@ -84,13 +84,33 @@ const str = (value: unknown, name: string, max = 20_000): string | undefined => 
 	return value;
 };
 
-async function micropubResult(response: Response): Promise<{ ok: boolean; text: string }> {
+const LIMIT = 30_000;
+
+/** Every string longer than `cap` cut short, except URLs and paging cursors. */
+function shorten(value: unknown, cap: number, key = ''): unknown {
+	if (typeof value === 'string') return value.length > cap && key !== 'url' && key !== 'paging' ? `${value.slice(0, cap)}… (cut short: read the post for the rest)` : value;
+	if (Array.isArray(value)) return value.map(item => shorten(item, cap, key));
+	if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, shorten(item, cap, key === 'paging' || key === 'url' ? key : name)]));
+	return value;
+}
+
+/**
+ * A list of posts that fits a tool result: long text is cut shorter until the whole answer
+ * fits, so it stays valid JSON and keeps the cursor for the next page.
+ */
+export function fitList(json: unknown, limit = LIMIT): string {
+	let text = JSON.stringify(json, null, 1);
+	for (let cap = 4000; text.length > limit && cap >= 200; cap = Math.floor(cap / 2)) text = JSON.stringify(shorten(json, cap), null, 1);
+	return text;
+}
+
+async function micropubResult(response: Response, list = false): Promise<{ ok: boolean; text: string }> {
 	const location = response.headers.get('location');
 	const body = await response.text();
 	let detail = body;
 	try {
 		const json = JSON.parse(body) as Record<string, unknown>;
-		detail = typeof json.error === 'string' ? `${json.error}: ${json.error_description ?? ''}`.trim() : JSON.stringify(json, null, 1);
+		detail = typeof json.error === 'string' ? `${json.error}: ${json.error_description ?? ''}`.trim() : list ? fitList(json) : JSON.stringify(json, null, 1);
 	} catch { /* plain text */ }
 	if (!response.ok) return { ok: false, text: `Micropub answered ${response.status}. ${detail}`.trim() };
 	return { ok: true, text: [location ? `Location: ${location}` : '', detail].filter(Boolean).join('\n') || `Done (${response.status}).` };
@@ -98,7 +118,7 @@ async function micropubResult(response: Response): Promise<{ ok: boolean; text: 
 
 /** Run one tool. Returns MCP `CallToolResult` content. */
 export async function callMicropubTool(call: MicropubCall, name: string, input: Record<string, unknown> = {}): Promise<{ content: { type: 'text'; text: string }[]; isError?: boolean }> {
-	const done = ({ ok, text }: { ok: boolean; text: string }) => ({ content: [{ type: 'text' as const, text: text.slice(0, 30_000) }], ...(ok ? {} : { isError: true }) });
+	const done = ({ ok, text }: { ok: boolean; text: string }) => ({ content: [{ type: 'text' as const, text: text.slice(0, LIMIT) }], ...(ok ? {} : { isError: true }) });
 	const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 	try {
 		switch (name) {
@@ -108,7 +128,7 @@ export async function callMicropubTool(call: MicropubCall, name: string, input: 
 				const type = str(input.post_type, 'post_type', 40), after = str(input.after, 'after', 400);
 				if (type) query.set('post-type', type);
 				if (after) query.set('after', after);
-				return done(await micropubResult(await call(`?${query}`)));
+				return done(await micropubResult(await call(`?${query}`), true));
 			}
 			case 'micropub_get_post': {
 				const url = str(input.url, 'url', 2000);
@@ -118,12 +138,13 @@ export async function callMicropubTool(call: MicropubCall, name: string, input: 
 			case 'micropub_create_post': {
 				const properties: Record<string, unknown[]> = {};
 				const content = str(input.content, 'content');
-				if (content) properties.content = [content];
+				// Without this the post is stored as plain text, and its Markdown shown as typed.
+				if (content) Object.assign(properties, { content: [content], 'p3k-content-type': ['text/markdown'] });
 				for (const key of ['name', 'summary'] as const) { const value = str(input[key], key, 2000); if (value) properties[key] = [value]; }
 				for (const key of URL_PROPERTIES) { const value = str(input[key.replaceAll('-', '_')], key, 2000); if (value) properties[key] = [value]; }
 				if (Array.isArray(input.category)) properties.category = input.category.filter((tag): tag is string => typeof tag === 'string' && !!tag.trim()).slice(0, 20);
 				properties['post-status'] = [input.post_status === 'published' ? 'published' : 'draft'];
-				if (!Object.keys(properties).some((key) => key !== 'post-status' && key !== 'category')) throw new ToolInputError('A post needs content, a name or a URL it responds to');
+				if (!Object.keys(properties).some((key) => key !== 'post-status' && key !== 'category' && key !== 'p3k-content-type')) throw new ToolInputError('A post needs content, a name or a URL it responds to');
 				const slug = str(input.slug, 'slug', 120);
 				return done(await micropubResult(await call('', json({ type: ['h-entry'], properties, ...(slug ? { 'mp-slug': [slug] } : {}) }))));
 			}
@@ -137,6 +158,9 @@ export async function callMicropubTool(call: MicropubCall, name: string, input: 
 					body[key] = value;
 				};
 				lists(input.replace, 'replace');
+				// Replaced content is Markdown too, unless the caller says what it is.
+				const replaced = body.replace as Record<string, unknown[]> | undefined;
+				if (replaced?.content?.length && replaced.content.every(value => typeof value === 'string') && !replaced['p3k-content-type']) body.replace = { ...replaced, 'p3k-content-type': ['text/markdown'] };
 				lists(input.add, 'add');
 				if (input.delete !== undefined) {
 					if (!Array.isArray(input.delete) || input.delete.some((item) => typeof item !== 'string')) throw new ToolInputError('delete must list property names');
