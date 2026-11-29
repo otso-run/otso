@@ -2,7 +2,7 @@
   import { CATEGORIES, getSourceInfo } from '$lib/data/sources';
   import { getActionVerb } from '$lib/data/actions';
   import { safeHref } from '$lib/safe-html';
-  import { dayOnly, fullWhen } from '$lib/format';
+  import { dayOnly, fullWhen, isoDay } from '$lib/format';
 
   interface Props {
     /** The record to show, or null for none. */
@@ -79,6 +79,7 @@
       color: CATEGORIES[info.cat]?.color ?? '#737373',
       verb: getActionVerb(text(record.entry_type), source),
       when: fullWhen(ts),
+      day: ts > 0 ? isoDay(new Date(ts * 1000)) : '',
       title,
       content: content === title ? '' : content,
       url: safeHref(text(record.url)),
@@ -179,6 +180,9 @@
       {/if}
       {#if view.content || view.title}
         <button onclick={() => copy('text')}>{copied === 'text' ? 'Copied' : 'Copy text'}</button>
+      {/if}
+      {#if view.day}
+        <a class="day-link" href="/day/{view.day}">See that day</a>
       {/if}
     </div>
 

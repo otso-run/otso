@@ -94,3 +94,48 @@ export function monthRangeLabel(start: string, end: string): string {
   if (a.slice(0, 4) === b.slice(0, 4)) return `${MONTHS[parseInt(a.slice(5)) - 1]} to ${monthLabel(b)}`;
   return `${monthLabel(a)} to ${monthLabel(b)}`;
 }
+
+/** A local date as 2026-11-29. */
+export function isoDay(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** The local Date at the start of 2026-11-29. */
+export function parseDay(date: string): Date {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+/** 2026-11-29 moved by a number of days. */
+export function shiftDay(date: string, days: number): string {
+  const d = parseDay(date);
+  d.setDate(d.getDate() + days);
+  return isoDay(d);
+}
+
+/** Minutes east of UTC on that day here, which is what the server needs to find the day's edges. */
+export function tzOffsetOn(date: string): number {
+  return -parseDay(date).getTimezoneOffset();
+}
+
+/** "Tuesday, November 24, 2026" */
+export function longDay(date: string): string {
+  return parseDay(date).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+}
+
+/** "9:14 PM" from an ISO timestamp. */
+export function clockTime(iso: string | null): string {
+  return iso ? time(new Date(iso)) : '';
+}
+
+/** Where a local day starts and ends, in epoch seconds: 23 or 25 hours apart when the clocks change. */
+export function dayEdges(date: string): { start: number; end: number } {
+  return { start: parseDay(date).getTime() / 1000, end: parseDay(shiftDay(date, 1)).getTime() / 1000 };
+}
+
+/** The local midnights that bound each day of a month (2026-11): one more than it has days. */
+export function monthEdges(month: string): number[] {
+  const first = parseDay(`${month}-01`);
+  const days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  return Array.from({ length: days + 1 }, (_, i) => new Date(first.getFullYear(), first.getMonth(), 1 + i).getTime() / 1000);
+}
