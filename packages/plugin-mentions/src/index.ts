@@ -13,7 +13,6 @@ export * from './model';
 export * from './archive';
 export * from './backfeed';
 export * from './config';
-export { blueskyHtml } from './bluesky-richtext';
 
 export interface MentionsSettings {
 	path: string;

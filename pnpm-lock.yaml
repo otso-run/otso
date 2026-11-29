@@ -395,6 +395,40 @@ importers:
         specifier: ^5.7.3
         version: 5.9.3
 
+  packages/plugin-import-social:
+    dependencies:
+      '@otso/core':
+        specifier: workspace:*
+        version: link:../otso-core
+      '@otso/plugin-preset-markdown':
+        specifier: workspace:*
+        version: link:../plugin-preset-markdown
+      hast-util-from-html:
+        specifier: ^2.0.3
+        version: 2.0.3
+      hast-util-to-html:
+        specifier: ^9.0.5
+        version: 9.0.5
+      marked:
+        specifier: ^16.4.1
+        version: 16.4.2
+    devDependencies:
+      '@otso/plugin-store-files':
+        specifier: workspace:*
+        version: link:../plugin-store-files
+      '@otso/testkit':
+        specifier: workspace:*
+        version: link:../otso-testkit
+      '@types/bun':
+        specifier: ^1.4.5
+        version: 1.4.5
+      '@types/hast':
+        specifier: ^3.0.4
+        version: 3.0.4
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+
   packages/plugin-mentions:
     dependencies:
       '@otso/core':
