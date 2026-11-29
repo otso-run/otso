@@ -78,9 +78,13 @@ export const SOURCES: Source[] = [
         s('Timing', 'timing', 'local', 'App and document usage'),
         s('Zotero', 'zotero', 'local', 'Items, notes, annotations'),
         // Exports
+        s('23andMe', '23andme', 'export', 'Raw genotype data, to query'),
+        s('Apple privacy export', 'apple-privacy', 'export', 'Game Center, purchases, sign-ins'),
         s('Claude', 'claude', 'export', 'Chats, projects, artifacts'),
+        s('Facebook', 'facebook', 'export', 'Posts, comments, reactions'),
+        s('Facebook Messenger', 'facebook-messenger', 'export', 'Chats, including encrypted ones'),
         s('Gmail', 'gmail', 'export', 'Mail from a Takeout mbox'),
-        s('Google Takeout', 'google-takeout', 'export', '15 Google products'),
+        s('Google Takeout', 'google-takeout', 'export', '16 Google products, incl. Location History'),
         s('LinkedIn', 'linkedin', 'export', 'Messages'),
         s('Twitter / X', 'twitter', 'export', 'Tweets and likes'),
         // Not built yet

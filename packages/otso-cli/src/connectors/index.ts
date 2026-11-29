@@ -26,6 +26,9 @@ import { twitter } from './twitter.js';
 import { googleTakeout } from './google-takeout.js';
 import { appleCalendar } from './calendar.js';
 import { gmail } from './gmail.js';
+import { facebook, facebookMessenger } from './facebook.js';
+import { applePrivacy } from './apple-privacy.js';
+import { twentyThreeAndMe } from './twentythreeandme.js';
 import { safari, helium, imessage, appleNotes, applePhotos, applePodcasts, things, timing } from './local.js';
 
 import { devonthink } from './devonthink.js';
@@ -70,6 +73,10 @@ export const CONNECTORS: Connector[] = [
   twitter,
   googleTakeout,
   gmail,
+  facebook,
+  facebookMessenger,
+  applePrivacy,
+  twentyThreeAndMe,
   // Local macOS databases
   safari,
   helium,
