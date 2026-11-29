@@ -7,7 +7,7 @@ import OtsoKit
 /// The post being made from shared content, and the two ways out of the sheet: save it as a draft or publish it.
 @MainActor @Observable
 final class ShareModel {
-    enum Outcome { case saved, published }
+    enum Outcome { case saved, published, captured }
 
     static let kinds: [PostKind] = [.bookmark, .note, .photo, .reply, .like, .repost]
 
@@ -24,6 +24,8 @@ final class ShareModel {
     var failures = 0
 
     let account = SharedStorage.read(Account.self, key: "account")
+    /// The Mac paired with `otso pair`, if any: shared content can be kept in the archive without posting it.
+    let otso = OtsoServerLink.saved()
     private let preferences = SharedStorage.read(Preferences.self, key: "preferences") ?? Preferences()
     private let finish: () -> Void
     private let dismiss: () -> Void
@@ -42,6 +44,15 @@ final class ShareModel {
     }
 
     var canPublish: Bool { account != nil && busy == nil && outcome == nil }
+
+    private var captureURL: URL? {
+        guard draft.kind.hasLink else { return nil }
+        return try? WebURL.parse(draft.target)
+    }
+    var canCapture: Bool {
+        otso != nil && busy == nil && outcome == nil
+            && (captureURL != nil || !draft.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
 
     var tags: [String] {
         draft.tags.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -229,6 +240,21 @@ final class ShareModel {
         } catch {
             self.draft = draft
             fail(error.localizedDescription + " It’s saved in Otso’s drafts.")
+        }
+    }
+
+    /// Keeps the note or link in the archive on the paired Mac. Photos stay behind, since capture takes text and links.
+    func capture() async {
+        guard busy == nil else { return }
+        guard let client = otso?.client else { return fail("Pair with your Mac in Otso → Settings → Otso Server first.") }
+        failure = nil
+        busy = .captured; defer { busy = nil }
+        do {
+            let url = captureURL
+            _ = try await client.capture(id: draft.id, text: draft.content, url: url, title: url == nil ? nil : draft.title)
+            await done(.captured)
+        } catch {
+            fail(error.localizedDescription)
         }
     }
 
