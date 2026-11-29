@@ -69,3 +69,28 @@ export function dayOnly(ts: number, now = new Date()): string {
     year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric'
   });
 }
+
+/** A count short enough for a chip: 940, 1.2k, 38k, 1.4M. */
+export function compactCount(n: number): string {
+  if (n < 1000) return String(n);
+  if (n < 10_000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  if (n < 1_000_000) return `${Math.round(n / 1000)}k`;
+  return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "Mar 2024" from "2024-03" (or a longer date that starts that way). */
+export function monthLabel(month: string): string {
+  const [year, m] = month.split('-');
+  return `${MONTHS[parseInt(m) - 1] ?? ''} ${year}`.trim();
+}
+
+/** "Mar 2024", "Mar to Nov 2024" or "Mar 2024 to Nov 2026" for a range of months. */
+export function monthRangeLabel(start: string, end: string): string {
+  const a = start.slice(0, 7);
+  const b = end.slice(0, 7);
+  if (a === b) return monthLabel(a);
+  if (a.slice(0, 4) === b.slice(0, 4)) return `${MONTHS[parseInt(a.slice(5)) - 1]} to ${monthLabel(b)}`;
+  return `${monthLabel(a)} to ${monthLabel(b)}`;
+}
