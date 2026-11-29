@@ -74,3 +74,29 @@ export function pairingLink(server: string, token: string, name?: string): strin
   if (name) q.set('name', name);
   return `otso://pair?${q}`;
 }
+
+/**
+ * A read-only token this Mac's own CLI uses for `otso mcp` and `otso search`, so a local
+ * AI client needs no secret in its config. Unlike the phones' tokens it is kept in full,
+ * owner-only, in ~/.otso/config/local-token, next to the other credentials. It is listed by
+ * `otso tokens` as "This Mac (CLI)"; revoking it makes the next command make a new one.
+ */
+export const localTokenPath = () => join(getConfigDir(), 'local-token');
+export const LOCAL_TOKEN_NAME = 'This Mac (CLI)';
+
+export async function localToken(): Promise<string> {
+  const file = localTokenPath();
+  if (existsSync(file)) {
+    const saved = readFileSync(file, 'utf8').trim();
+    const hash = hashToken(saved);
+    if (saved.startsWith('otso_') && readTokens().some((t) => t.hash === hash)) return saved;
+  }
+  // One local token at a time: an older one whose file is gone can't be used anyway
+  await revokeTokens([LOCAL_TOKEN_NAME]);
+  const { token } = await createToken(LOCAL_TOKEN_NAME, ['read']);
+  const tmp = `${file}.${process.pid}.tmp`;
+  await writeFile(tmp, token + '\n', { mode: 0o600 });
+  await rename(tmp, file);
+  await chmod(file, 0o600);
+  return token;
+}

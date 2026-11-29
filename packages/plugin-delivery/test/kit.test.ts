@@ -51,13 +51,15 @@ test('a post made over Micropub is delivered by the scheduled run', async () => 
 	const address = created.headers.get('Location')!;
 
 	// Before the site has deployed the post, nothing is sent and the job stays queued.
-	const early = await kit.scheduled(new Date('2026-11-29T12:00:00Z'));
+	// Scheduled runs just after the post was made: fixed dates stop working once the clock passes them.
+	const start = Date.now() + 1000;
+	const early = await kit.scheduled(new Date(start));
 	expect(early).toEqual([{ plugin: 'delivery', task: 'deliver', status: 'ran', result: { processed: 1, failed: 0 } }]);
 	expect(sent).toEqual({});
 
 	live = true;
 	// The first attempt backs off for thirty seconds; the next run after that delivers.
-	expect((await kit.scheduled(new Date('2026-11-29T12:05:00Z')))[0].result).toEqual({ processed: 1, failed: 0 });
+	expect((await kit.scheduled(new Date(start + 5 * 60_000)))[0].result).toEqual({ processed: 1, failed: 0 });
 	expect(new URLSearchParams(sent.webmention).get('source')).toBe(address);
 	expect(new URLSearchParams(sent.webmention).get('target')).toBe('https://friend.example.net/post');
 	expect(sent.status).toBe(`Reading https://friend.example.net/post today\n\n${address}`);
