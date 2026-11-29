@@ -58,10 +58,11 @@ export async function streamCompletion(options: CompletionRequest): Promise<Comp
 	const decoder = new TextDecoder();
 	const calls = new Map<number, ModelToolCall>();
 	const usage: ModelUsage = { input: 0, output: 0 };
-	let text = '', buffered = '', finishReason: string | undefined;
+	let text = '', buffered = '', finishReason: string | undefined, ended = false;
 	const handle = (line: string) => {
 		if (!line.startsWith('data:')) return;
 		const data = line.slice(5).trim();
+		if (data === '[DONE]') ended = true;
 		if (!data || data === '[DONE]') return;
 		let chunk: Chunk;
 		try { chunk = JSON.parse(data); } catch { return; }
@@ -87,6 +88,8 @@ export async function streamCompletion(options: CompletionRequest): Promise<Comp
 		for (const line of lines) handle(line.trim());
 	}
 	if (buffered.trim()) handle(buffered.trim());
+	// A connection closed early looks like a short answer: without an ending, it is not one to act on.
+	if (!ended && !finishReason) throw new ModelError('The model’s answer was cut off', 'The stream ended without a finish reason or [DONE]');
 	const toolCalls = [...calls.entries()].sort(([a], [b]) => a - b).map(([index, call]) => ({ ...call, id: call.id || `call_${index}` })).filter(call => call.function.name);
 	return { text, toolCalls, finishReason, usage };
 }
