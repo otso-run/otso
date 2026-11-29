@@ -98,6 +98,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Fixed
 
+- Sorting an Otso Search by newest or oldest is quick for common words too. On a large archive it could take several seconds. [#120](https://github.com/otso-run/otso/pull/120)
 - Searching Otso Search for something with punctuation in it, such as `example.com`, `don't` or an email address, returns results instead of an error. Text in double quotes now matches the exact phrase. [#115](https://github.com/otso-run/otso/pull/115)
 - `otso sync apple-calendar` on one Mac no longer deletes events that only another Mac's Calendar shows, such as an account set up on just one of them. Each Mac now only removes events its own Calendar had and has since deleted. [#114](https://github.com/otso-run/otso/pull/114)
 - Pairing a phone with a Mac that serves Otso Search over HTTPS through a proxy such as `tailscale serve` works again. The server used to tell the app its API was on plain HTTP, and the app refused it with "The server pointed the app to a different address." [#111](https://github.com/otso-run/otso/pull/111)
