@@ -2,7 +2,8 @@
   import { CATEGORIES, getSourceInfo } from '$lib/data/sources';
   import { getActionVerb } from '$lib/data/actions';
   import { safeHref } from '$lib/safe-html';
-  import { dayOnly, fullWhen } from '$lib/format';
+  import { dayOnly, fullWhen, isoDay } from '$lib/format';
+  import { photoSrc } from '$lib/photos';
 
   interface Props {
     /** The record to show, or null for none. */
@@ -20,6 +21,8 @@
   let error = $state<string | null>(null);
   let showAll = $state(false);
   let copied = $state('');
+  /** Which picture is showing: the preferred one, the fallback, or none. */
+  let photoStage = $state<'first' | 'second' | 'none'>('first');
 
   // Long records (a whole article, a long chat) open at this much text
   const PREVIEW_CHARS = 6000;
@@ -30,6 +33,7 @@
     const id = documentId;
     showAll = false;
     copied = '';
+    photoStage = 'first';
     if (id === null) {
       record = null;
       error = null;
@@ -67,6 +71,18 @@
 
   const text = (v: unknown) => (typeof v === 'string' ? v : '');
 
+  /** The same photo in the other photo library, from the document API. */
+  function twinOf(v: unknown): { source: string; external_id: string; url: string | null } | null {
+    if (!v || typeof v !== 'object') return null;
+    const t = v as Record<string, unknown>;
+    return typeof t.source === 'string' && typeof t.external_id === 'string'
+      ? { source: t.source, external_id: t.external_id, url: typeof t.url === 'string' ? t.url : null }
+      : null;
+  }
+
+  /** Where "Open original" goes, for sources where it's worth naming. */
+  const OPEN_LABELS: Record<string, string> = { googlephotos: 'Open in Google Photos' };
+
   let view = $derived.by(() => {
     if (!record) return null;
     const source = text(record.source);
@@ -74,14 +90,28 @@
     const ts = typeof record.ts === 'number' ? record.ts : 0;
     const title = text(record.title).trim();
     const content = text(record.content).trim();
+    const twin = twinOf(record.photo_twin);
+    const twinUrl = safeHref(twin?.url ?? '');
+    // Apple Photos often keeps only a small render on this Mac (originals
+    // stay in iCloud), so its Google copy, from the full original, is the
+    // better picture to show large. The other one is the fallback.
+    const order = twin ? (source === 'apple-photos' ? [twin, record] : [record, twin]) : [record];
+    const shown = photoStage === 'none' ? null : (order[photoStage === 'second' ? 1 : 0] ?? null);
     return {
       label: info.label,
       color: CATEGORIES[info.cat]?.color ?? '#737373',
       verb: getActionVerb(text(record.entry_type), source),
       when: fullWhen(ts),
+      day: ts > 0 ? isoDay(new Date(ts * 1000)) : '',
       title,
       content: content === title ? '' : content,
-      url: safeHref(text(record.url)),
+      url: safeHref(text(record.url)) ?? twinUrl,
+      openLabel: OPEN_LABELS[safeHref(text(record.url)) ? source : (twin?.source ?? source)] ?? 'Open original',
+      // A photo the server can't read (Apple Photos without Full Disk Access,
+      // a Google photo missing from the zips) falls back to its other copy
+      photo: shown ? photoSrc(shown, 'large') : null,
+      // The list already loaded this one, so it shows while the big one loads
+      thumb: photoSrc(record, 'thumb'),
       details: detailsOf(record.metadata)
     };
   });
@@ -148,6 +178,19 @@
       {#if view.when}<span class="when">{view.when}</span>{/if}
     </div>
 
+    {#if view.photo && photoStage !== 'none'}
+      <a class="photo" href={view.photo} target="_blank" rel="noopener" title="Open the full picture">
+        <!-- The thumbnail is usually cached from the list already, so it shows at once under the bigger one -->
+        <img
+          src={view.photo}
+          alt={view.title}
+          decoding="async"
+          style:background-image={view.thumb ? `url("${view.thumb}")` : undefined}
+          onerror={() => (photoStage = photoStage === 'first' && twinOf(record?.photo_twin) ? 'second' : 'none')}
+        />
+      </a>
+    {/if}
+
     {#if view.title}<h2>{view.title}</h2>{/if}
 
     {#if repeats && repeats.count > 1}
@@ -174,11 +217,14 @@
 
     <div class="actions">
       {#if view.url}
-        <a class="open-link" href={view.url} target="_blank" rel="noopener noreferrer">Open original ↗</a>
+        <a class="open-link" href={view.url} target="_blank" rel="noopener noreferrer">{view.openLabel} ↗</a>
         <button onclick={() => copy('link')}>{copied === 'link' ? 'Copied' : 'Copy link'}</button>
       {/if}
       {#if view.content || view.title}
         <button onclick={() => copy('text')}>{copied === 'text' ? 'Copied' : 'Copy text'}</button>
+      {/if}
+      {#if view.day}
+        <a class="day-link" href="/day/{view.day}">See that day</a>
       {/if}
     </div>
 
@@ -228,6 +274,23 @@
 
   .when {
     margin-left: auto;
+  }
+
+  .photo {
+    display: block;
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--hover);
+  }
+
+  .photo img {
+    display: block;
+    width: 100%;
+    max-height: 70vh;
+    object-fit: contain;
+    background-size: contain;
+    background-position: center;
+    background-repeat: no-repeat;
   }
 
   h2 {

@@ -102,7 +102,7 @@ struct HomeView: View {
             Button("Not Now", role: .cancel) { if store.syncEnabled == nil { store.setSync(false) } }
             Button("Sync") { store.setSync(true) }
         } message: {
-            Text("Keep a copy on this iPhone to browse, search and edit your posts.")
+            Text("Keep a copy on this \(Device.name) to browse, search and edit your posts.")
         }
         .toolbar { toolbar }
         .confirmationDialog("Delete Post", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { post in

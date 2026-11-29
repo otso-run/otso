@@ -3,11 +3,14 @@
   import { replaceState } from '$app/navigation';
   import CategoryFilters from '$lib/components/CategoryFilters.svelte';
   import TimelineHistogram from '$lib/components/TimelineHistogram.svelte';
+  import TimelineStrip from '$lib/components/TimelineStrip.svelte';
   import ResultList, { toRows, type SearchResult } from '$lib/components/ResultList.svelte';
   import RecordView from '$lib/components/RecordView.svelte';
+  import HomeView from '$lib/components/HomeView.svelte';
   import DocumentModal from '$lib/components/DocumentModal.svelte';
   import { CATEGORIES, getSourceInfo } from '$lib/data/sources';
   import { safeHref } from '$lib/safe-html';
+  import { monthRangeLabel } from '$lib/format';
 
   interface Facet {
     source: string;
@@ -45,6 +48,9 @@
   // Wide windows read the highlighted result in a panel beside the list;
   // narrower ones open it over the page.
   let wide = $state(false);
+  // Phones keep the timeline in a drawer at the bottom; everything else shows
+  // it as a strip under the search box.
+  let phone = $state(false);
   // Rows fetched per request. The table only draws what's on screen and asks
   // for the next page as you scroll, and a page costs the server one snippet
   // per row, which is the slow part of a broad search.
@@ -121,6 +127,34 @@
     return res.json();
   }
 
+  // Searches made lately, kept in this browser and offered on the home view.
+  // A search counts once its results have been on screen for a moment, so
+  // the letters typed on the way to it don't.
+  const RECENT_KEY = 'otso.recentSearches';
+  let recentSearches = $state<string[]>([]);
+  let recentTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function rememberSearch(text: string) {
+    clearTimeout(recentTimer);
+    if ([...text].length < MIN_QUERY_LENGTH) return;
+    recentTimer = setTimeout(() => {
+      const lower = text.toLowerCase();
+      // "sourd" gives way to "sourdough"
+      const rest = recentSearches.filter(r => !lower.startsWith(r.toLowerCase()) && !r.toLowerCase().startsWith(lower));
+      recentSearches = [text, ...rest].slice(0, 8);
+      try {
+        localStorage.setItem(RECENT_KEY, JSON.stringify(recentSearches));
+      } catch {
+        // Private windows may refuse; the list just doesn't last
+      }
+    }, 2000);
+  }
+
+  function runSearch(text: string) {
+    query = text;
+    refresh();
+  }
+
   /** Runs the search the query and filters describe, from the first page. */
   async function refresh() {
     clearTimeout(searchTimer);
@@ -149,6 +183,7 @@
       // A search counts its matches per source; without one the sidebar shows
       // the whole archive's counts
       serverFacets = searchedQuery ? data.facets : [];
+      if (totalCount > 0) rememberSearch(searchedQuery);
     } catch (err) {
       if (seq !== requestSeq) return;
       errorMessage = err instanceof Error ? err.message : 'The search failed.';
@@ -245,6 +280,23 @@
       .sort((a, b) => b.count - a.count);
   });
 
+  // The sources panel: sources under their kind, biggest kind first
+  let facetGroups = $derived.by(() => {
+    const groups = new Map<string, { cat: string; count: number; facets: Facet[] }>();
+    for (const facet of displayFacets) {
+      const cat = getSourceInfo(facet.source).cat;
+      const group = groups.get(cat) ?? { cat, count: 0, facets: [] };
+      group.count += facet.count;
+      group.facets.push(facet);
+      groups.set(cat, group);
+    }
+    return [...groups.values()]
+      .map(g => ({ ...g, facets: g.facets.sort((a, b) => b.count - a.count) }))
+      .sort((a, b) => b.count - a.count);
+  });
+
+  let largestFacet = $derived(Math.max(1, ...displayFacets.map(f => f.count)));
+
   // Check if any filters are active
   let hasActiveFilters = $derived(
     selectedSources.size > 0 ||
@@ -287,6 +339,9 @@
   // identical results in a row are folded into one line
   let rows = $derived(toRows(results, effectiveSort !== 'relevance'));
   let current = $derived(rows[selectedIdx] ?? null);
+  // Before anything is typed or filtered, the page opens on today and this
+  // day in earlier years, with the newest records below
+  let atHome = $derived(!query.trim() && !searchedQuery && !hasActiveFilters && sort === '');
   let modalRow = $derived(rows.find(r => r.result.id === selectedDocumentId) ?? null);
 
   function handleRowClick(index: number) {
@@ -323,6 +378,17 @@
     };
     setWide();
     wideQuery.addEventListener('change', setWide);
+    const phoneQuery = window.matchMedia('(max-width: 720px), (max-width: 950px) and (pointer: coarse)');
+    const setPhone = () => (phone = phoneQuery.matches);
+    setPhone();
+    phoneQuery.addEventListener('change', setPhone);
+
+    try {
+      const saved = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+      if (Array.isArray(saved)) recentSearches = saved.filter(s => typeof s === 'string').slice(0, 8);
+    } catch {
+      // Nothing saved, or not readable
+    }
 
     readUrl();
     (async () => {
@@ -378,6 +444,7 @@
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       wideQuery.removeEventListener('change', setWide);
+      phoneQuery.removeEventListener('change', setPhone);
     };
   });
 
@@ -516,6 +583,28 @@
       </div>
     {/if}
 
+    <!-- Results over time: drag across it to narrow the dates -->
+    {#if !phone && stats}
+      <div class="time-row">
+        <TimelineStrip
+          query={searchedQuery}
+          sources={filterSources ?? undefined}
+          {dateRange}
+          onDateRangeChange={handleDateRangeChange}
+        />
+        <div class="time-side">
+          {#if dateRange}
+            <button class="date-chip" onclick={() => handleDateRangeChange(null)} aria-label="Remove the date range">
+              {monthRangeLabel(dateRange.start, dateRange.end)} <span aria-hidden="true">×</span>
+            </button>
+          {/if}
+          {#if hasActiveFilters}
+            <button class="clear-all" onclick={clearAllFilters}>Clear filters</button>
+          {/if}
+        </div>
+      </div>
+    {/if}
+
     <!-- Result count, sorting and filter reset (phones) -->
     <div class="status-row mobile-only">
       <span>
@@ -559,6 +648,10 @@
         </p>
       {/if}
 
+      {#if atHome && stats}
+        <HomeView recent={recentSearches} onSearch={runSearch} onOpen={(id) => (selectedDocumentId = id)} />
+      {/if}
+
       <ResultList
         {rows}
         {selectedIdx}
@@ -567,7 +660,8 @@
         onRowClick={handleRowClick}
       />
 
-      <!-- Timeline histogram (sticky bottom) -->
+      <!-- Timeline drawer (phones) -->
+      {#if phone}
       <div class="timeline-container">
         <TimelineHistogram
           query={searchedQuery}
@@ -578,6 +672,7 @@
           onDateRangeChange={handleDateRangeChange}
         />
       </div>
+      {/if}
     </main>
 
     <!-- The highlighted result, readable, beside the list (wide windows) -->
@@ -610,7 +705,13 @@
         <button class="sheet-action primary" onclick={() => showSources = false}>Done</button>
       </div>
       <div class="facets">
-        {#each displayFacets as facet}
+        {#each facetGroups as group (group.cat)}
+          {@const groupInfo = CATEGORIES[group.cat]}
+          <div class="facet-group" style:--cat-color={groupInfo?.color ?? '#737373'}>
+            <span>{groupInfo?.name ?? group.cat}</span>
+            <span class="facet-count">{group.count.toLocaleString()}</span>
+          </div>
+        {#each group.facets as facet (facet.source)}
           {@const sourceInfo = getSourceInfo(facet.source)}
           {@const catInfo = CATEGORIES[sourceInfo.cat]}
           {@const isSelected = selectedSources.has(facet.source)}
@@ -629,8 +730,8 @@
                 toggleSource(facet.source, e.altKey);
               }}
             />
-            <span class="facet-dot" style:background={catInfo?.color}></span>
             <span class="facet-name">{sourceInfo.label}</span>
+            <span class="facet-bar" aria-hidden="true"><span style:width="{Math.max(4, (facet.count / largestFacet) * 100)}%" style:background={catInfo?.color}></span></span>
             <span class="facet-count">{facet.count.toLocaleString()}</span>
             <button
               class="facet-exclude"
@@ -643,6 +744,7 @@
               }}
             >{isExcluded ? 'hidden' : 'hide'}</button>
           </label>
+        {/each}
         {/each}
       </div>
     </aside>
@@ -870,6 +972,55 @@
     color: var(--text);
   }
 
+  .time-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    margin: 10px 0 0 126px;
+    min-width: 0;
+  }
+
+  .time-side {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    height: 34px;
+  }
+
+  .time-side:empty {
+    display: none;
+  }
+
+  .date-chip {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 14px;
+    border: 1px solid var(--accent);
+    background: #17302e;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .clear-all {
+    height: 28px;
+    padding: 0 6px;
+    border: none;
+    background: none;
+    color: var(--text-2);
+    font-family: inherit;
+    font-size: 13px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .clear-all:hover {
+    color: var(--text);
+  }
+
   .visually-hidden {
     position: absolute;
     width: 1px;
@@ -1063,11 +1214,33 @@
     display: none;
   }
 
-  .facet-dot {
+  .facet-group {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 12px 68px 4px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--cat-color);
+  }
+
+  .facet-group:first-child {
+    padding-top: 6px;
+  }
+
+  .facet-bar {
     flex-shrink: 0;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
+    width: 48px;
+    height: 4px;
+    border-radius: 2px;
+    background: #2a2a2a;
+    overflow: hidden;
+  }
+
+  .facet-bar span {
+    display: block;
+    height: 100%;
+    border-radius: 2px;
   }
 
   .facet-name {
@@ -1081,8 +1254,11 @@
   }
 
   .facet-count {
+    min-width: 44px;
+    text-align: right;
     font-family: var(--mono);
     font-size: 11px;
+    font-weight: 400;
     color: var(--text-2);
   }
 
@@ -1310,6 +1486,11 @@
 
     .facet-count {
       font-size: 12px;
+    }
+
+    .facet-group {
+      padding: 16px 80px 6px max(16px, env(safe-area-inset-left));
+      font-size: 13px;
     }
 
     .facet-exclude {

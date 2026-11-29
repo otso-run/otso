@@ -23,7 +23,7 @@ Otso has one plugin model across the CLI, servers and apps. The stable part is a
 | Store | Reads and writes posts or files (GitHub, file system, R2, S3) | server | `plugin-store-github`, `plugin-store-files` |
 | Platform | Gives other plugins blobs, state, leases and cron on one host (Cloudflare, Vercel, Netlify, Node) | server | Memory and Node in `otso-core`, Cloudflare Workers in `plugin-platform-cloudflare`; others planned |
 | Preset | Maps mf2 JSON to files on disk | server | `plugin-preset-markdown` |
-| Endpoint | Serves a protocol over HTTP (Micropub, media, mentions, newsletter signup, MCP, chat) | server | `plugin-micropub`, `plugin-mentions`, `plugin-newsletter-buttondown`, `plugin-mcp`, `plugin-chat` |
+| Endpoint | Serves a protocol over HTTP (Micropub, media, mentions, newsletter signup, MCP, chat) | server | `plugin-micropub`, `plugin-mentions`, `plugin-newsletter-buttondown`, `plugin-mcp`, `plugin-chat`; `plugin-archive` offers MCP tools over the Otso API, served at `/mcp` by `otso-search` and on stdio by `otso mcp` |
 | Syndicator | Plans, then sends posts to a network, and reads replies back | server | `plugin-syndicate-mastodon`, `plugin-syndicate-bluesky` send; `plugin-mentions` reads replies, likes and reposts back |
 | Importer (PESOS) | Brings silo posts back as site posts | server | `plugin-import-social` (Mastodon and Bluesky posts, likes and reposts); importing from account exports is planned |
 | Notifier | Acts on events (Webmention send, WebSub ping) | server | `plugin-delivery`, `plugin-websub` |

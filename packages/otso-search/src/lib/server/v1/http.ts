@@ -7,7 +7,7 @@ import { findToken, type Scope, type StoredToken } from '../tokens';
  */
 
 export const API_VERSION = 1;
-export const FEATURES = ['search', 'documents', 'timeline', 'on-this-day', 'sources', 'archive', 'capture', 'capture-media', 'sync', 'schedule'] as const;
+export const FEATURES = ['search', 'documents', 'timeline', 'on-this-day', 'day', 'sources', 'archive', 'capture', 'capture-media', 'sync', 'schedule', 'mcp', 'photos'] as const;
 
 export class ApiError extends Error {
   constructor(

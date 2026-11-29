@@ -175,6 +175,24 @@ After that, a sync on any Mac that stores rows writes a small marker for its own
 
 For non-interactive auth, set the credential fields as environment variables, for example `OTSO_ARENA_ACCESS_TOKEN`, `OTSO_LASTFM_USERNAME` and `OTSO_LASTFM_API_KEY`.
 
+## Searching from the terminal and from AI clients
+
+With Otso Search running on this Mac, `otso search` and `otso day` read your archive from the terminal:
+
+```sh
+otso search sourdough --sources notes,safari --from 2020-01
+otso search '"bread machine"' --sort oldest
+otso day 2019-07-04
+```
+
+`otso mcp` is an [MCP](https://modelcontextprotocol.io/) server on stdin and stdout with the same tools, for AI clients that start a command. It passes each message to Otso Search's `/mcp`, so the tools, scopes and answers are the ones there (see `packages/plugin-archive`). On the Mac that runs Otso Search it uses a read-only token of its own, kept in `~/.otso/config/local-token` and listed by `otso tokens` as "This Mac (CLI)", so the client's config holds no secret:
+
+```json
+{ "mcpServers": { "otso": { "command": "/opt/homebrew/bin/bun", "args": ["/path/to/otso/packages/otso-cli/bin/otso.ts", "mcp"] } } }
+```
+
+For a client on another device, `otso mcp token` makes a token (read-only unless you pass `--scopes read,capture`) and prints the setup for Claude Code over HTTP and for Claude Desktop through `otso mcp --url <server>` with `OTSO_TOKEN` set. Revoke it with `otso tokens revoke <id>`.
+
 ## Adding a source
 
 Add a connector in `src/connectors/` (see `types.ts`), register it in `src/connectors/index.ts`, and make sure `sources.toml` has queries for its tables. Tests in `test/` run each connector's output through the real `sources.toml` queries:

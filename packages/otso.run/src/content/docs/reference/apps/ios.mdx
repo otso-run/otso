@@ -25,7 +25,11 @@ The Otso app has two halves, each a tab: **Vault** searches the archive Otso kee
 - A Markdown option that sends `p3k-content-type: text/markdown`, as Quill does.
 - A share extension that saves text, links and images as drafts, and Shortcuts actions for a new note, a new bookmark and opening a draft.
 - An optional backup of drafts to a GitHub repository you choose.
-- iOS 17 or later.
+- iOS 17 or later, and macOS 14 or later on the Mac.
+
+### On the Mac
+
+The same app runs on the Mac, built with Mac Catalyst: posting, drafts, the archive, the share extension and the widget all work there. To build it, choose **My Mac** in Xcode, or run `scripts/run_on_mac.sh`. To pair it with Otso Search, run `otso pair --open` in Terminal, which opens the app to connect. If Otso Search runs on another Mac, run `otso pair` there and paste the link in **Settings → Otso Server**.
 
 To build it, open `packages/otso-ios/Otso.xcodeproj` in Xcode and run the `Otso` scheme. The [README](https://github.com/otso-run/otso/tree/main/packages/otso-ios#readme) covers signing, tests and the IndieAuth client page.
 

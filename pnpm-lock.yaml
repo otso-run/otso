@@ -339,6 +339,25 @@ importers:
         specifier: ^0.6.0
         version: 0.6.0(@astrojs/starlight@0.35.3(astro@5.13.7(@types/node@22.19.5)(jiti@2.5.1)(rollup@4.50.1)(tsx@4.21.0)(typescript@5.9.3)(yaml@2.9.1)))(astro@5.13.7(@types/node@22.19.5)(jiti@2.5.1)(rollup@4.50.1)(tsx@4.21.0)(typescript@5.9.3)(yaml@2.9.1))
 
+  packages/plugin-archive:
+    dependencies:
+      '@otso/core':
+        specifier: workspace:*
+        version: link:../otso-core
+    devDependencies:
+      '@otso/plugin-mcp':
+        specifier: workspace:*
+        version: link:../plugin-mcp
+      '@otso/testkit':
+        specifier: workspace:*
+        version: link:../otso-testkit
+      '@types/bun':
+        specifier: ^1.4.5
+        version: 1.4.5
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+
   packages/plugin-auth-introspection:
     dependencies:
       '@otso/core':

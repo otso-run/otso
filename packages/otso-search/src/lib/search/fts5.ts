@@ -197,18 +197,43 @@ export class FTS5Backend implements SearchBackend {
       const [rows, facets, filteredTotal] = await Promise.all([
         // The start of each document comes back in place of a snippet, which
         // is then cut from it below (see snippet.ts for why)
-        query<(SearchResponse['results'][number] & { content_length: number })[]>(`
+        query<(SearchResponse['results'][number] & { content_length: number })[]>(
+          byDate
+            ? // Sorting by date has to visit every match, so the sort handles
+              // only rowids and timestamps; text is read for the page alone.
+              // Carrying each match's text through the sort made a common
+              // word take seconds on a large archive.
+              `
+          SELECT
+            ${RESULT_COLUMNS},
+            substr(search_entries.content, 1, ${SNIPPET_SOURCE_CHARS}) as snippet,
+            length(search_entries.content) as content_length,
+            0 as rank
+          FROM (
+            SELECT search_entries.rowid as map_rowid, m.ts as map_ts
+            FROM ${FTS_JOIN_MAP}
+            WHERE search_entries MATCH ?
+            ${filterClause}
+            ORDER BY ${orderBy}
+            LIMIT ? OFFSET ?
+          ) page
+          CROSS JOIN search_entries ON search_entries.rowid = page.map_rowid
+          ORDER BY page.map_ts = 0, page.map_ts ${sort === 'oldest' ? 'ASC' : 'DESC'}, page.map_rowid
+        `
+            : `
           SELECT
             ${RESULT_COLUMNS},
             substr(search_entries.content, 1, ${SNIPPET_SOURCE_CHARS}) as snippet,
             length(search_entries.content) as content_length,
             bm25(search_entries) as rank
-          FROM ${filtered || byDate ? FTS_JOIN_MAP : 'search_entries'}
+          FROM ${filtered ? FTS_JOIN_MAP : 'search_entries'}
           WHERE search_entries MATCH ?
           ${filterClause}
-          ORDER BY ${orderBy}
+          ORDER BY rank
           LIMIT ? OFFSET ?
-        `, [ftsQuery, ...params, limit, offset]),
+        `,
+          [ftsQuery, ...params, limit, offset]
+        ),
 
         // Facet counts cover every match, whatever is filtered, so the other
         // sources stay on screen to switch to

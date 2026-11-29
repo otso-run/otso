@@ -1,5 +1,6 @@
 <script lang="ts">
   import { CATEGORIES } from '$lib/data/sources';
+  import { compactCount } from '$lib/format';
 
   interface CategoryCount {
     key: string;
@@ -15,24 +16,23 @@
 
   let { categories, selected, onToggle, onClear }: Props = $props();
 
-  let hasSelection = $derived(selected.size > 0);
+  let total = $derived(categories.reduce((sum, c) => sum + c.count, 0));
 </script>
 
-<div class="filters">
-  {#if hasSelection}
-    <button class="clear" onclick={onClear}>clear</button>
-  {/if}
-  {#each categories as { key, count }}
+<div class="filters" role="group" aria-label="Kinds of record">
+  <button class="cat all" aria-pressed={selected.size === 0} onclick={onClear}>
+    All <span class="n">{compactCount(total)}</span>
+  </button>
+  {#each categories as { key, count } (key)}
     {@const cat = CATEGORIES[key]}
-    {@const isSelected = selected.has(key)}
     <button
       class="cat"
-      class:selected={isSelected}
-      class:dimmed={hasSelection && !isSelected}
-      style:--cat-color={cat?.color || '#525252'}
+      aria-pressed={selected.has(key)}
+      style:--cat-color={cat?.color || '#737373'}
+      title={`${count.toLocaleString()} ${count === 1 ? 'record' : 'records'}`}
       onclick={() => onToggle(key)}
     >
-      {key}
+      <span class="dot"></span>{cat?.name ?? key} <span class="n">{compactCount(count)}</span>
     </button>
   {/each}
 </div>
@@ -41,55 +41,58 @@
   .filters {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
-  }
-
-  .clear {
-    font-size: 10px;
-    padding: 2px 6px;
-    border-radius: 4px;
-    border: none;
-    cursor: pointer;
-    color: #999;
-    background-color: #333;
-    font-family: inherit;
-    margin-right: 4px;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
   }
 
   .cat {
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    padding: 2px 6px;
-    border-radius: 4px;
-    border: none;
-    cursor: pointer;
-    color: var(--cat-color);
-    background-color: transparent;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 14px;
+    border: 1px solid var(--line-2);
+    background: transparent;
+    color: var(--text);
     font-family: inherit;
-    transition: opacity 0.1s, background-color 0.1s, color 0.1s;
+    font-size: 13px;
+    white-space: nowrap;
+    cursor: pointer;
   }
 
-  .cat.selected {
-    color: #171717;
-    background-color: var(--cat-color);
+  .cat:hover {
+    background: var(--field);
   }
 
-  .cat.dimmed {
-    opacity: 0.3;
+  .cat[aria-pressed="true"] {
+    border-color: var(--cat-color, #5a5a5a);
+    background: color-mix(in srgb, var(--cat-color, #888) 18%, transparent);
   }
 
-  .cat:hover:not(.selected) {
-    background-color: color-mix(in srgb, var(--cat-color) 20%, transparent);
+  .cat.all[aria-pressed="true"] {
+    border-color: #5a5a5a;
+    background: #333;
+  }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--cat-color);
+  }
+
+  .n {
+    font-size: 12px;
+    color: var(--text-2);
   }
 
   /* Phones: one swipeable row of chips instead of a wrapped block */
   @media (max-width: 720px), (max-width: 950px) and (pointer: coarse) {
     .filters {
-      flex: 1;
-      min-width: 0;
       flex-wrap: nowrap;
-      gap: 6px;
       overflow-x: auto;
       overscroll-behavior-x: contain;
       -webkit-overflow-scrolling: touch;
@@ -101,22 +104,10 @@
       display: none;
     }
 
-    .cat,
-    .clear {
-      flex-shrink: 0;
+    .cat {
       height: 36px;
       padding: 0 12px;
       border-radius: 18px;
-      font-size: 11px;
-      margin-right: 0;
-    }
-
-    .cat {
-      border: 1px solid color-mix(in srgb, var(--cat-color) 35%, transparent);
-    }
-
-    .cat:hover:not(.selected) {
-      background-color: transparent;
     }
   }
 </style>

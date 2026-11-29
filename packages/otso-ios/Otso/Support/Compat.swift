@@ -1,5 +1,17 @@
 import SwiftUI
 
+/// What to call the device the app runs on, in text such as "posts on this iPhone".
+enum Device {
+    static var isMac: Bool {
+        #if targetEnvironment(macCatalyst)
+        true
+        #else
+        false
+        #endif
+    }
+    static var name: String { isMac ? "Mac" : (UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone") }
+}
+
 /// Newer system behaviours, applied where the OS has them and skipped where it does not.
 extension View {
     /// Marks the view a presented composer zooms out of.

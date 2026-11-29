@@ -57,13 +57,15 @@ An **entry** is one item in the archive:
   "title": "Notes on sourdough hydration",
   "snippet": "tags: <mark>sourdough</mark> hydration",
   "date": "2012-01-30T10:38:08.000Z",
-  "url": "https://example.org/notes"
+  "url": "https://example.org/notes",
+  "image": null
 }
 ```
 
 - `id` is stable until the index is rebuilt with `otso index --fresh`.
 - `snippet` is HTML-escaped text (`&amp;`, `&lt;`, `&gt;`) in which matched words are wrapped in `<mark>…</mark>`. Those are the only tags.
 - `date` is ISO 8601 in UTC, or `null` for an undated entry. `url` is `null` when the entry has no link.
+- `image` is the path of the entry's picture on this server, for Apple Photos and Google Photos entries (`/api/v1/photos/googlephotos/gphoto-…`), and `null` for everything else. Fetch it with the same token; see `GET /api/v1/photos/{source}/{id}`.
 
 ## Routes
 
@@ -75,7 +77,7 @@ What the server offers and what the token may do.
 {
   "version": 1,
   "server": "otso-search",
-  "features": ["search", "documents", "timeline", "on-this-day", "sources", "archive", "capture", "capture-media", "sync", "schedule"],
+  "features": ["search", "documents", "timeline", "on-this-day", "day", "sources", "archive", "capture", "capture-media", "sync", "schedule", "mcp", "photos"],
   "token": { "id": "cb786f29", "name": "Phone", "scopes": ["read", "archive", "capture", "sync"] }
 }
 ```
@@ -103,6 +105,8 @@ Apps show a feature only when it is listed here. New features are added to the l
 
 One entry in full: the entry fields without `snippet`, plus `content` (plain text) and `metadata` (source-specific details such as author or tags; `{}` when there are none).
 
+A photo entry also has `alsoIn`: the same photo in the other photo source (the same file name taken at the same second), as `{ "source": "googlephotos", "url": "https://photos.google.com/photo/…", "image": "/api/v1/photos/…" }`, or `null`. An Apple Photos entry has no `url` of its own, so `alsoIn.url` is the way to open it in Google Photos.
+
 ### `GET /api/v1/timeline`
 
 Counts per month and source, for `q` and `sources` as in search.
@@ -126,6 +130,20 @@ Counts per month and source, for `q` and `sources` as in search.
 ```
 
 Years before `date`'s year that have entries on that day, oldest first. On 29 February, years without one are left out.
+
+### `GET /api/v1/day`
+
+| Parameter | Default | |
+| --- | --- | --- |
+| `date` | required | `YYYY-MM-DD` |
+| `tzOffset` | 0 | The caller's offset from UTC in minutes on that day, east positive |
+| `limit` | 200 | Entries to list, 1 to 2000 |
+
+```json
+{ "date": "2019-07-04", "tzOffset": -240, "total": 44, "sources": [{ "source": "lastfm", "count": 7 }], "entries": [/* entries, earliest first */] }
+```
+
+Everything from one local day, in the order it happened. `total` and `sources` count the whole day, which can be more than `entries` holds.
 
 ### `GET /api/v1/sources`
 
@@ -182,6 +200,10 @@ Needs the `read` scope. Answers the photo or recording saved with that capture, 
 
 The server writes the capture to `<sources-dir>/capture/chronicle/chronicle.db` and leaves a change marker, so the Mac that holds the index adds it within about a minute (with `otso schedule install-watch`), or at the next `otso index`. It is not in search results until then.
 
+### `GET /api/v1/photos/{source}/{id}`
+
+Needs the `read` scope. Answers a photo entry's picture as a JPEG; use the entry's `image` path rather than building it. `?size=thumb` (the default) is at most 360 pixels on the long edge, `?size=large` at most 1600. A video answers a still. `404` when the server has no picture for it, for example when the Photos library can't be read or the Takeout zips aren't reachable. Responses can be cached for 30 days.
+
 ### `GET /api/v1/sync` and `POST /api/v1/sync`
 
 `POST` needs the `sync` scope and starts `otso sync` on the Mac that runs the server, from the same checkout, exactly as if it were typed there. Body `{}` syncs the sources chosen for that Mac in `otso config sources`; `{ "sources": ["lastfm", "notes"] }` syncs those. It answers `202`, or `409` with code `busy` while a sync started this way is still running. Whether it indexes afterwards follows the Mac's index-after-sync setting.
@@ -203,6 +225,10 @@ How often the Mac that runs the server syncs on its own, through the launchd age
 ```
 
 `sources` empty means the sources chosen for that Mac; `index` is `true` or `false` when pinned with `--index` or `--no-index`, else `null`. `PUT` needs the `sync` scope. Body `{ "everyMinutes": 30 }` (5 to 1440) runs `otso schedule install --every 30`, keeping the sources and indexing as they were; `{ "everyMinutes": null }` runs `otso schedule uninstall`. It answers with the new schedule, or `500` with code `failed` and the CLI's last line.
+
+## MCP
+
+`/mcp` (outside `/api/v1`) is an [MCP](https://modelcontextprotocol.io/) server over Streamable HTTP, listed in `features` as `mcp`. It takes the same tokens: a client sends `Authorization: Bearer <token>`, and each of its tools is one request to the routes above, made with that token. `otso mcp token` makes a token for an AI client and prints its setup, and `otso mcp` serves the same tools on stdin and stdout for clients that start a command. The `read` scope gives search, documents, a day, on this day, the timeline and sources; `capture` adds a tool that saves a note or a link. The tools are in `packages/plugin-archive`.
 
 ## Versioning
 
