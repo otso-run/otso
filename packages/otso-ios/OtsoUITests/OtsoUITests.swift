@@ -460,4 +460,45 @@ extension OtsoUITests {
         XCTAssertTrue(capture.waitForExistence(timeout: 8), "The sheet closes after saving")
         XCTAssertFalse(app.buttons["capture.save"].exists)
     }
+
+    func testSyncNowAndScheduleFromSources() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--fixture", "--otso-fixture"]
+        app.launch()
+        let archive = app.buttons["archive"]
+        XCTAssertTrue(archive.waitForExistence(timeout: 5))
+        archive.tap()
+        let sources = app.buttons["archive.sources"]
+        XCTAssertTrue(sources.waitForExistence(timeout: 5))
+        sources.tap()
+        let now = app.buttons["sync.now"]
+        guard now.waitForExistence(timeout: 8) else { throw XCTSkip("Start scripts/fixture_server.py for the sync test.") }
+        now.tap()
+        let finished = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "41 new")).firstMatch
+        XCTAssertTrue(finished.waitForExistence(timeout: 15), "The sync finishes and shows its last line")
+        let schedule = app.buttons["sync.schedule"]
+        XCTAssertTrue(schedule.exists)
+        XCTAssertTrue(schedule.label.contains("Every Hour"))
+        schedule.tap()
+        app.buttons["Every 30 Minutes"].tap()
+        XCTAssertTrue(app.buttons["sync.schedule"].waitForExistence(timeout: 5))
+        let changed = NSPredicate(format: "label CONTAINS %@", "Every 30 Minutes")
+        expectation(for: changed, evaluatedWith: app.buttons["sync.schedule"])
+        waitForExpectations(timeout: 8)
+    }
+
+    func testCaptureOffersPhotoAndVoice() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--fixture", "--otso-fixture"]
+        app.launch()
+        let archive = app.buttons["archive"]
+        XCTAssertTrue(archive.waitForExistence(timeout: 5))
+        archive.tap()
+        let capture = app.buttons["archive.capture"]
+        guard capture.waitForExistence(timeout: 8) else { throw XCTSkip("Start scripts/fixture_server.py for the capture test.") }
+        capture.tap()
+        XCTAssertTrue(app.buttons["capture.photo"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["capture.voice"].exists)
+    }
 }
+

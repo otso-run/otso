@@ -121,4 +121,81 @@ final class OtsoServerTests: XCTestCase {
         let client = OtsoServerClient(api: api, token: "otso_t", transport: { _ in XCTFail("nothing to send"); throw URLError(.badURL) })
         do { _ = try await client.capture(text: "   "); XCTFail() } catch {}
     }
+
+    func testCapturePhotoSendsAForm() async throws {
+        let id = UUID(uuidString: "0B6D1F8A-3C2E-4F7A-9D15-8E4A2C6B7F30")!
+        let photo = Attachment(data: Data([0xFF, 0xD8, 0xFF]), filename: "photo.jpg", mimeType: "image/jpeg")
+        let client = OtsoServerClient(api: api, token: "otso_t", transport: { [self] req in
+            let type = req.value(forHTTPHeaderField: "Content-Type") ?? ""
+            XCTAssertTrue(type.hasPrefix("multipart/form-data; boundary="))
+            let body = String(decoding: req.httpBody!, as: UTF8.self)
+            XCTAssertTrue(body.contains("name=\"id\"\r\n\r\n0b6d1f8a-3c2e-4f7a-9d15-8e4a2c6b7f30\r\n"))
+            XCTAssertTrue(body.contains("name=\"file\"; filename=\"photo.jpg\"\r\nContent-Type: image/jpeg"))
+            XCTAssertFalse(body.contains("name=\"text\""))
+            return reply(req, #"{"capture":{"id":"0b6d1f8a-3c2e-4f7a-9d15-8e4a2c6b7f30","source":"capture","type":"photo","title":null,"text":null,"url":null,"date":"2026-11-29T04:15:00.000Z","media":{"kind":"photo","contentType":"image/jpeg","size":3,"url":"/api/v1/capture/0b6d1f8a-3c2e-4f7a-9d15-8e4a2c6b7f30/media"}}}"#, 201)
+        })
+        let saved = try await client.capture(id: id, media: photo)
+        XCTAssertEqual(saved.type, "photo")
+        XCTAssertEqual(saved.media?.size, 3)
+        let pdf = Attachment(data: Data([0x25]), filename: "a.pdf", mimeType: "application/pdf")
+        do { _ = try await client.capture(media: pdf); XCTFail() } catch {}
+    }
+
+    func testCaptureMediaStaysOnTheServer() async throws {
+        let client = OtsoServerClient(api: api, token: "otso_t", transport: { [self] req in
+            XCTAssertEqual(req.url?.absoluteString, "https://mac.example.ts.net:5180/api/v1/capture/abc12345/media")
+            XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Bearer otso_t")
+            return reply(req, "audio")
+        })
+        let media = try JSONDecoder().decode(OtsoCapture.Media.self, from: Data(#"{"kind":"audio","contentType":"audio/mp4","size":5,"url":"/api/v1/capture/abc12345/media"}"#.utf8))
+        XCTAssertEqual(try await client.captureMedia(media), Data("audio".utf8))
+        let elsewhere = try JSONDecoder().decode(OtsoCapture.Media.self, from: Data(#"{"kind":"audio","contentType":"audio/mp4","size":5,"url":"https://example.org/x"}"#.utf8))
+        do { _ = try await client.captureMedia(elsewhere); XCTFail() } catch {}
+    }
+
+    func testSyncAndSchedule() async throws {
+        var sent: [String: Any]?
+        let client = OtsoServerClient(api: api, token: "otso_t", transport: { [self] req in
+            switch (req.httpMethod ?? "GET", req.url?.path ?? "") {
+            case ("POST", "/api/v1/sync"):
+                sent = try JSONSerialization.jsonObject(with: req.httpBody!) as? [String: Any]
+                return reply(req, #"{"sync":{"running":true,"startedAt":"2026-11-29T10:40:00.000Z","finishedAt":null,"ok":null,"sources":["notes"],"output":[]}}"#, 202)
+            case ("GET", "/api/v1/sync"):
+                return reply(req, #"{"sync":{"running":false,"startedAt":"2026-11-29T10:40:00.000Z","finishedAt":"2026-11-29T10:41:12.000Z","ok":true,"sources":[],"output":["✓ notes: 3 new"]}}"#)
+            case ("PUT", "/api/v1/schedule"):
+                sent = try JSONSerialization.jsonObject(with: req.httpBody!) as? [String: Any]
+                let every = sent?["everyMinutes"] as? Int
+                return reply(req, #"{"schedule":{"supported":true,"installed":\#(every != nil),"everyMinutes":\#(every.map(String.init) ?? "null"),"sources":[],"index":null}}"#)
+            default:
+                return reply(req, #"{"error":{"code":"busy","message":"x"}}"#, 409)
+            }
+        })
+        let started = try await client.startSync(["notes"])
+        XCTAssertTrue(started.running)
+        XCTAssertNil(started.ok)
+        XCTAssertEqual(sent?["sources"] as? [String], ["notes"])
+        let done = try await client.syncStatus()
+        XCTAssertEqual(done?.ok, true)
+        XCTAssertEqual(done?.output, ["✓ notes: 3 new"])
+        let on = try await client.setSchedule(everyMinutes: 30)
+        XCTAssertEqual(on.everyMinutes, 30)
+        XCTAssertTrue(on.installed)
+        let off = try await client.setSchedule(everyMinutes: nil)
+        XCTAssertTrue(sent?["everyMinutes"] is NSNull)
+        XCTAssertFalse(off.installed)
+        do { _ = try await client.schedule(); XCTFail() } catch let error as OtsoError {
+            XCTAssertEqual(error.localizedDescription, "A sync is already running on your Mac.")
+        }
+    }
+
+    func testSyncNeedsTheScope() throws {
+        let old = try JSONDecoder().decode(OtsoServerInfo.self, from: Data(#"{"version":1,"features":["sync","schedule","capture","capture-media"],"token":{"id":"a","name":"Phone","scopes":["read","capture"]}}"#.utf8))
+        XCTAssertFalse(old.canSync)
+        XCTAssertFalse(old.canChangeSchedule)
+        XCTAssertTrue(old.hasSchedule)
+        XCTAssertTrue(old.canCaptureMedia)
+        let older = try JSONDecoder().decode(OtsoServerInfo.self, from: Data(#"{"version":1,"features":["capture"],"token":{"id":"a","name":"Phone","scopes":["read","capture","sync"]}}"#.utf8))
+        XCTAssertFalse(older.canCaptureMedia)
+        XCTAssertFalse(older.canSync)
+    }
 }

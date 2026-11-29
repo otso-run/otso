@@ -151,10 +151,66 @@ public struct OtsoServerInfo: Decodable, Equatable, Sendable {
     public func has(_ feature: String) -> Bool { features.contains(feature) }
     public var canArchive: Bool { token.scopes.contains("archive") && has("archive") }
     public var canCapture: Bool { token.scopes.contains("capture") && has("capture") }
+    /// Photos and voice notes as captures; older servers take only text and links.
+    public var canCaptureMedia: Bool { canCapture && has("capture-media") }
+    /// Starting a sync from the phone. Phones paired before the `sync` scope existed need `otso pair` again.
+    public var canSync: Bool { token.scopes.contains("sync") && has("sync") }
+    /// The Mac's sync schedule can be read with `read`, and changed with `sync`.
+    public var hasSchedule: Bool { has("schedule") }
+    public var canChangeSchedule: Bool { hasSchedule && token.scopes.contains("sync") }
 }
 
-/// A note or link saved into the archive's capture source, without publishing it.
+/// A sync started from the API, and what it printed.
+public struct OtsoSyncRun: Decodable, Equatable, Sendable {
+    public var running: Bool
+    public var startedAt: Date?
+    public var finishedAt: Date?
+    /// nil while it runs.
+    public var ok: Bool?
+    public var sources: [String]
+    public var output: [String]
+    enum CodingKeys: String, CodingKey { case running, startedAt, finishedAt, ok, sources, output }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        running = try c.decodeIfPresent(Bool.self, forKey: .running) ?? false
+        startedAt = try c.decodeIfPresent(String.self, forKey: .startedAt).flatMap(OtsoAPI.date)
+        finishedAt = try c.decodeIfPresent(String.self, forKey: .finishedAt).flatMap(OtsoAPI.date)
+        ok = try c.decodeIfPresent(Bool.self, forKey: .ok)
+        sources = try c.decodeIfPresent([String].self, forKey: .sources) ?? []
+        output = try c.decodeIfPresent([String].self, forKey: .output) ?? []
+    }
+}
+
+/// How often the Mac that runs Otso Search syncs on its own.
+public struct OtsoSchedule: Decodable, Equatable, Sendable {
+    public var supported: Bool
+    public var installed: Bool
+    public var everyMinutes: Int?
+    public var sources: [String]
+    public var index: Bool?
+    enum CodingKeys: String, CodingKey { case supported, installed, everyMinutes, sources, index }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        supported = try c.decodeIfPresent(Bool.self, forKey: .supported) ?? false
+        installed = try c.decodeIfPresent(Bool.self, forKey: .installed) ?? false
+        everyMinutes = try c.decodeIfPresent(Int.self, forKey: .everyMinutes)
+        sources = try c.decodeIfPresent([String].self, forKey: .sources) ?? []
+        index = try c.decodeIfPresent(Bool.self, forKey: .index)
+    }
+    /// The intervals the app offers, in minutes.
+    public static let choices = [15, 30, 60, 180, 360, 720, 1440]
+}
+
+/// A note, link, photo or voice note saved into the archive's capture source, without publishing it.
 public struct OtsoCapture: Decodable, Equatable, Sendable {
+    public struct Media: Decodable, Equatable, Sendable {
+        /// `photo` or `audio`.
+        public var kind: String
+        public var contentType: String
+        public var size: Int
+        /// A path on the server, such as /api/v1/capture/<id>/media.
+        public var url: String
+    }
     public var id: String
     public var source: String
     public var type: String
@@ -162,8 +218,9 @@ public struct OtsoCapture: Decodable, Equatable, Sendable {
     public var text: String?
     public var url: URL?
     public var date: Date?
+    public var media: Media?
 
-    private enum CodingKeys: String, CodingKey { case id, source, type, title, text, url, date }
+    private enum CodingKeys: String, CodingKey { case id, source, type, title, text, url, date, media }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -173,6 +230,7 @@ public struct OtsoCapture: Decodable, Equatable, Sendable {
         text = try c.decodeIfPresent(String.self, forKey: .text)
         url = try c.decodeIfPresent(String.self, forKey: .url).flatMap(URL.init(string:))
         date = try c.decodeIfPresent(String.self, forKey: .date).flatMap(OtsoAPI.date)
+        media = try c.decodeIfPresent(Media.self, forKey: .media)
     }
 }
 
@@ -275,20 +333,79 @@ public struct OtsoServerClient {
         return try await (send(request) as Result).archived
     }
 
-    /// Saves a note or link into the archive. Reusing `id` for a retry never saves twice.
-    public func capture(id: UUID = UUID(), text: String? = nil, url: URL? = nil, title: String? = nil, date: Date = Date()) async throws -> OtsoCapture {
+    /// Saves a note, link, photo or voice note into the archive. Reusing `id` for a retry never saves twice.
+    /// A `media` attachment (an image or audio file) goes as a form, which needs `canCaptureMedia`.
+    public func capture(id: UUID = UUID(), text: String? = nil, url: URL? = nil, title: String? = nil, date: Date = Date(), media: Attachment? = nil) async throws -> OtsoCapture {
         struct Result: Decodable { var capture: OtsoCapture }
         let clean = { (s: String?) in s.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 } }
         var body: [String: String] = ["id": id.uuidString.lowercased(), "date": ISO8601DateFormatter().string(from: date)]
         body["text"] = clean(text)
         body["title"] = clean(title)
         body["url"] = url?.absoluteString
-        guard body["text"] != nil || body["url"] != nil else { throw OtsoError("Write something or add a link to save.") }
+        guard body["text"] != nil || body["url"] != nil || media != nil else { throw OtsoError("Write something, add a link, a photo or a recording to save.") }
         var request = self.request(path: "capture")
         request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        if let media {
+            guard media.mimeType.hasPrefix("image/") || media.mimeType.hasPrefix("audio/") else { throw OtsoError("Only photos and recordings can be captured.") }
+            var form = Multipart()
+            for (key, value) in body.sorted(by: { $0.key < $1.key }) { form.field(key, value) }
+            form.file("file", media)
+            form.finish()
+            request.setValue("multipart/form-data; boundary=" + form.boundary, forHTTPHeaderField: "Content-Type")
+            request.httpBody = form.data
+            // A recording or a full-size photo can take a while over a slow connection.
+            request.timeoutInterval = 120
+        } else {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        }
         return try await (send(request) as Result).capture
+    }
+
+    /// The latest sync started from the API, or nil when none has run since the server started.
+    public func syncStatus() async throws -> OtsoSyncRun? {
+        struct Result: Decodable { var sync: OtsoSyncRun? }
+        return try await (get("sync") as Result).sync
+    }
+
+    /// Starts `otso sync` on the Mac; an empty list syncs the sources chosen for that Mac.
+    @discardableResult
+    public func startSync(_ sources: [String] = []) async throws -> OtsoSyncRun {
+        struct Result: Decodable { var sync: OtsoSyncRun }
+        var request = self.request(path: "sync")
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: sources.isEmpty ? [String: Any]() : ["sources": sources])
+        return try await (send(request) as Result).sync
+    }
+
+    public func schedule() async throws -> OtsoSchedule {
+        struct Result: Decodable { var schedule: OtsoSchedule }
+        return try await (get("schedule") as Result).schedule
+    }
+
+    /// Syncs every `minutes` (5 to 1440), or turns the schedule off with nil.
+    @discardableResult
+    public func setSchedule(everyMinutes minutes: Int?) async throws -> OtsoSchedule {
+        struct Result: Decodable { var schedule: OtsoSchedule }
+        var request = self.request(path: "schedule")
+        request.httpMethod = "PUT"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["everyMinutes": minutes.map { $0 as Any } ?? NSNull()])
+        // Installing the launch agent runs the CLI on the Mac.
+        request.timeoutInterval = 90
+        return try await (send(request) as Result).schedule
+    }
+
+    /// Downloads the photo or recording saved with a capture.
+    public func captureMedia(_ media: OtsoCapture.Media) async throws -> Data {
+        guard media.url.hasPrefix("/api/v1/"), let base = URLComponents(url: api, resolvingAgainstBaseURL: false) else { throw OtsoError("This capture's file is somewhere the app won't fetch.") }
+        var c = base; c.path = media.url; c.query = nil
+        var r = request(path: ""); r.url = c.url
+        r.setValue(nil, forHTTPHeaderField: "Accept")
+        let (data, response) = try await transport(r)
+        guard response.statusCode == 200 else { throw OtsoError("The file couldn't be fetched (HTTP \(response.statusCode)).", status: response.statusCode) }
+        return data
     }
 
     private func request(path: String, _ items: [URLQueryItem] = []) -> URLRequest {
@@ -316,6 +433,7 @@ public struct OtsoServerClient {
             switch (response.statusCode, code) {
             case (401, _): message = "Your Mac no longer accepts this phone. Pair again with otso pair."
             case (403, _): message = "This phone isn't allowed to do that. Pair again with more scopes."
+            case (409, "busy"?): message = "A sync is already running on your Mac."
             case (503, _): message = "Otso Search couldn't read its index. Check the Mac that runs it."
             default: message = decoded?["message"]?.string.map { String($0.prefix(300)) } ?? "Otso Search returned HTTP \(response.statusCode)."
             }

@@ -14,6 +14,7 @@ struct SourcesView: View {
 
     var body: some View {
         List {
+            SyncSection { await load() }
             if !active.isEmpty { Section { ForEach(active) { row($0) } } footer: { Text(footer) } }
             if !archived.isEmpty { Section("Archived") { ForEach(archived) { row($0) } } }
         }

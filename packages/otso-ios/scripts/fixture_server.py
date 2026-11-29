@@ -2,7 +2,8 @@
 """Local-only Micropub fixture. No real accounts, tokens or posts."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
-import json
+import email.parser, email.policy, json, time
+from datetime import datetime, timezone
 from pathlib import Path
 LOG=Path('/private/tmp/otso-fixture-requests.jsonl')
 POSTS=[
@@ -23,6 +24,11 @@ SOURCES=[
     {'name':'safari','total':48211,'undated':12,'firstDate':'2014-12-03','lastDate':'2026-11-28','archived':False,'lastSync':{'at':'2026-11-29T03:00:00Z','ok':False,'error':'Full Disk Access is off','device':'studio-mac'}},
     {'name':'old-blog','total':312,'undated':0,'firstDate':'2008-05-01','lastDate':'2013-07-09','archived':True},
 ]
+# The sync started from the app, and the Mac's schedule. Made up, like the rest.
+SYNC={}
+SCHEDULE={'supported':True,'installed':True,'everyMinutes':60,'sources':[],'index':None}
+def now(): return datetime.now(timezone.utc).isoformat().replace('+00:00','Z')
+def public(run): return {k:v for k,v in run.items() if k!='until'}|{'sources':[]}
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
     def reply(self,data,status=200,headers=None):
@@ -34,7 +40,18 @@ class Handler(BaseHTTPRequestHandler):
         path=urlparse(self.path).path; query=parse_qs(urlparse(self.path).query)
         if path=='/.well-known/otso': self.reply({'otso':{'api':'http://localhost:8765/api/v1','versions':[1]}}); return
         if self.headers.get('Authorization')!='Bearer otso_fixture': self.reply({'error':{'code':'unauthorized','message':'Unknown token'}},401); return
-        if path=='/api/v1': self.reply({'version':1,'server':'otso-search','features':['search','documents','timeline','on-this-day','sources','archive','capture'],'token':{'id':'fixture1','name':'Phone','scopes':['read','archive','capture']}})
+        if path=='/api/v1': self.reply({'version':1,'server':'otso-search','features':['search','documents','timeline','on-this-day','sources','archive','capture','capture-media','sync','schedule'],'token':{'id':'fixture1','name':'Phone','scopes':['read','archive','capture','sync']}})
+        elif path=='/api/v1/sync' and method=='POST':
+            SYNC.update({'running':True,'startedAt':now(),'finishedAt':None,'ok':None,'output':[],'until':time.time()+3})
+            self.reply({'sync':public(SYNC)},202)
+        elif path=='/api/v1/sync':
+            if SYNC.get('running') and time.time()>SYNC['until']: SYNC.update({'running':False,'finishedAt':now(),'ok':True,'output':['✓ notes: 3 new','✓ safari: 41 new']})
+            self.reply({'sync':public(SYNC) if SYNC else None})
+        elif path=='/api/v1/schedule' and method=='PUT':
+            every=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or b'{}').get('everyMinutes')
+            SCHEDULE.update({'installed':every is not None,'everyMinutes':every})
+            self.reply({'schedule':SCHEDULE})
+        elif path=='/api/v1/schedule': self.reply({'schedule':SCHEDULE})
         elif path=='/api/v1/search':
             q=query.get('q',[''])[0].lower(); hits=[e for e in ENTRIES if q in (e['title']+e['snippet']).lower()]
             self.reply({'query':query.get('q',[''])[0],'results':hits,'facets':[{'source':s,'count':sum(1 for e in hits if e['source']==s)} for s in sorted({e['source'] for e in hits})],'total':len(hits),'nextOffset':None})
@@ -50,6 +67,17 @@ class Handler(BaseHTTPRequestHandler):
             for s in SOURCES:
                 if s['name']==name: s['archived']=value
             self.reply({'name':name,'archived':value})
+        elif path=='/api/v1/capture' and method=='POST' and self.headers.get('Content-Type','').startswith('multipart/form-data'):
+            raw=self.rfile.read(int(self.headers.get('Content-Length',0)))
+            form=email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(b'Content-Type: '+self.headers['Content-Type'].encode()+b'\r\n\r\n'+raw)
+            fields={}; media=None
+            for part in form.iter_parts():
+                name=part.get_param('name',header='content-disposition')
+                if part.get_filename(): media={'kind':'audio' if part.get_content_type().startswith('audio/') else 'photo','contentType':part.get_content_type(),'size':len(part.get_payload(decode=True) or b'')}
+                else: fields[name]=part.get_content().strip()
+            with LOG.open('a') as log: log.write(json.dumps({'path':path,'body':fields,'media':media})+'\n')
+            cid=fields.get('id','fixture')
+            self.reply({'capture':{'id':cid,'source':'capture','type':('photo' if media['kind']=='photo' else 'voice-note') if media else 'note','title':fields.get('title'),'text':fields.get('text'),'url':fields.get('url'),'date':fields.get('date'),'media':{**media,'url':f'/api/v1/capture/{cid}/media'} if media else None}},201)
         elif path=='/api/v1/capture' and method=='POST':
             body=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or b'{}')
             with LOG.open('a') as log: log.write(json.dumps({'path':path,'body':body})+'\n')

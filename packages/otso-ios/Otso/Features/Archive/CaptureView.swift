@@ -1,7 +1,8 @@
 import SwiftUI
+import PhotosUI
 import OtsoKit
 
-/// Keeps a note or a link in the archive without publishing it.
+/// Keeps a note, a link, a photo or a voice note in the archive without publishing it.
 struct CaptureView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -15,12 +16,18 @@ struct CaptureView: View {
     /// Edited after a failed try, it gets a new id: the server keeps the first version of an id, and the edits would be lost.
     @State private var id = UUID()
     @State private var sent: [String]?
+    /// One photo or one recording, when the server takes them.
+    @State private var media: Attachment?
+    @State private var picked: PhotosPickerItem?
+    @State private var recording = false
     @FocusState private var focused: Bool
+
+    private var canAttach: Bool { store.otso.info?.canCaptureMedia == true }
 
     private var url: URL? { try? WebURL.parse(link.trimmingCharacters(in: .whitespacesAndNewlines)) }
     private var linkIsBad: Bool { !link.trimmingCharacters(in: .whitespaces).isEmpty && url == nil }
     private var canSave: Bool {
-        !saving && !saved && !linkIsBad && (url != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        !saving && !saved && !linkIsBad && (url != nil || media != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     var body: some View {
@@ -35,6 +42,7 @@ struct CaptureView: View {
                         .focused($focused)
                         .accessibilityIdentifier("capture.text")
                 }
+                if canAttach { mediaSection }
                 Section {
                     TextField("Link", text: $link)
                         .keyboardType(.URL)
@@ -66,17 +74,64 @@ struct CaptureView: View {
             }
             .onAppear { focused = true }
             .sensoryFeedback(.success, trigger: saved) { _, new in new }
+            .onChange(of: picked) { _, item in Task { await importPhoto(item) } }
+            .sheet(isPresented: $recording) {
+                VoiceNoteSheet(keepsRecording: true) { words, audio in
+                    if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { text = words }
+                    else if !words.isEmpty { text += "\n\n" + words }
+                    if let audio { media = audio }
+                }
+                .presentationDetents([.medium])
+            }
         }
+    }
+
+    @ViewBuilder
+    private var mediaSection: some View {
+        Section {
+            if let media {
+                HStack(spacing: 12) {
+                    if media.isAudio {
+                        Image(systemName: "waveform").font(.title2).foregroundStyle(.tint).frame(width: 56, height: 56)
+                            .background(Color(uiColor: .tertiarySystemFill), in: .rect(cornerRadius: 10))
+                        Text("Voice note")
+                    } else if let image = UIImage(data: media.data) {
+                        Image(uiImage: image).resizable().scaledToFill().frame(width: 56, height: 56).clipShape(.rect(cornerRadius: 10))
+                        Text("Photo")
+                    }
+                    Spacer()
+                    Text(Int64(media.data.count), format: .byteCount(style: .file)).font(.caption).foregroundStyle(.secondary)
+                    Button("Remove", systemImage: "xmark.circle.fill") { self.media = nil; picked = nil }
+                        .labelStyle(.iconOnly).foregroundStyle(.secondary).buttonStyle(.plain)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("capture.media")
+            } else {
+                PhotosPicker(selection: $picked, matching: .images) { Label("Add Photo", systemImage: "photo") }
+                    .accessibilityIdentifier("capture.photo")
+                Button("Record Voice Note", systemImage: "mic") { focused = false; recording = true }
+                    .accessibilityIdentifier("capture.voice")
+            }
+        }
+    }
+
+    private func importPhoto(_ item: PhotosPickerItem?) async {
+        guard let item else { return }
+        guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data), let jpeg = image.jpegData(compressionQuality: 0.85) else {
+            problem = "That photo couldn’t be read."
+            return
+        }
+        media = Attachment(data: jpeg, filename: "photo-\(UUID().uuidString.prefix(8)).jpg", mimeType: "image/jpeg")
     }
 
     private func save() async {
         guard let client = store.otso.client else { problem = "Pair with your Mac in Settings → Otso Server first."; return }
         saving = true; defer { saving = false }
         do {
-            let payload = [text, url?.absoluteString ?? "", url == nil ? "" : title]
+            let payload = [text, url?.absoluteString ?? "", url == nil ? "" : title, media.map { $0.id.uuidString } ?? ""]
             if let sent, sent != payload { id = UUID() }
             sent = payload
-            _ = try await client.capture(id: id, text: text, url: url, title: url == nil ? nil : title)
+            _ = try await client.capture(id: id, text: text, url: url, title: url == nil ? nil : title, media: media)
             problem = nil
             saved = true
             try? await Task.sleep(for: .milliseconds(600))
