@@ -2164,3 +2164,43 @@ SELECT
     json_object('kind', additionalType, 'status', actionStatus, 'percent', json_extract(object, '$.percent')) as metadata
 FROM events
 """
+
+# Capture: notes and links saved from the Otso apps through POST /api/v1/capture,
+# kept in the archive without being published.
+[[sources]]
+name = "capture"
+enabled = true
+db_path = "capture/chronicle/chronicle.db"
+category = "notes"
+
+[[sources.queries]]
+table = "events"
+entry_type = "note"
+action_type = "CreateAction"
+object_type = "Note"
+sql = """
+SELECT
+    source_id as external_id,
+    COALESCE(name, SUBSTR(REPLACE(text, char(10), ' '), 1, 80)) as title,
+    COALESCE(text, '') as content,
+    end_time as occurred_at,
+    NULL as url,
+    json_object('device', json_extract(agent, '$.name')) as metadata
+FROM events WHERE type = 'CreateAction'
+"""
+
+[[sources.queries]]
+table = "events"
+entry_type = "bookmark"
+action_type = "BookmarkAction"
+object_type = "WebPage"
+sql = """
+SELECT
+    source_id as external_id,
+    COALESCE(name, json_extract(object, '$.url')) as title,
+    COALESCE(text, '') as content,
+    end_time as occurred_at,
+    json_extract(object, '$.url') as url,
+    json_object('device', json_extract(agent, '$.name')) as metadata
+FROM events WHERE type = 'BookmarkAction'
+"""

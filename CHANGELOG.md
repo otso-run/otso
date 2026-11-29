@@ -8,6 +8,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Added
 
+- Otso Search can take captures from the apps: `POST /api/v1/capture` saves a note or a link into a new `capture` source, kept in your archive without being published. Retrying with the same id never saves twice, and the Mac that holds the index picks captures up within about a minute. Phones paired with `otso pair` already have the `capture` scope. [#93](https://github.com/otso-run/otso/pull/93)
 - The site documents pairing the apps with Otso Search and shows the archive features as working, on the iPhone and Android pages, the homepage and Key capabilities. [#90](https://github.com/otso-run/otso/pull/90)
 - Otso's publishing plugins can run on Cloudflare Workers: a platform package keeps what plugins store in an R2 bucket, shrinks oversized photos with Cloudflare Images, and runs scheduled work from a cron trigger. A preview deployment never posts or sends anything unless you set it to production. [#89](https://github.com/otso-run/otso/pull/89)
 - The Android app gets the same archive screens as iOS: pair with `otso pair`, then search, see the same day in earlier years, open entries and manage sources. [#86](https://github.com/otso-run/otso/pull/86)

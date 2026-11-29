@@ -100,6 +100,7 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
 
   // Note (Notes/Writing)
   'apple-notes': { label: 'Notes', cat: 'note', icon: '✏️' },
+  'capture': { label: 'Capture', cat: 'note', icon: '📥' },
   'notion': { label: 'Notion', cat: 'note', icon: '▪' },
   'obsidian': { label: 'Obsidian', cat: 'note', icon: '◈' },
   'ia-writer': { label: 'iA Writer', cat: 'note', icon: '✍' },
