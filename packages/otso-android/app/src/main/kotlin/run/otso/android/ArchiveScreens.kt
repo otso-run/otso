@@ -225,6 +225,7 @@ fun DocumentScreen(store: AppStore, pop: () -> Unit) {
 }
 
 /** Every source with its size, newest entry and last sync. Archiving needs the archive scope. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SourcesScreen(store: AppStore, pop: () -> Unit) {
     val scope = rememberCoroutineScope()
