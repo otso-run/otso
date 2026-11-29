@@ -4,11 +4,11 @@ description: The plugin kinds, the manifest every plugin declares, and how the a
 sidebar:
   order: 3
   badge:
-    text: Planned
-    variant: default
+    text: In progress
+    variant: caution
 banner:
   content: |
-    <strong>Planned.</strong> This page describes a design that isn't built yet. Today a source is a connector in the repo. <a href="/overview/key-capabilities/">See what works today</a>.
+    <strong>In progress.</strong> The plugin host and the first publishing plugins are built and tested, but nothing here is packaged for install yet. The table below says which kinds exist. <a href="/overview/key-capabilities/">See what works today</a>.
 ---
 
 Otso's parts talk to each other over documented protocols, and a plugin is anything that implements one. The core stays in the Otso repository; plugins can live anywhere. The full plan is in [`specs/007-apps-and-plugins`](https://github.com/otso-run/otso/tree/main/specs/007-apps-and-plugins/plan.md).
@@ -40,18 +40,49 @@ A TypeScript plugin exports `definePlugin({ manifest, ... })` and is loaded by n
 
 ## Plugin kinds
 
-| Kind | What it does |
-| --- | --- |
-| Source | Pulls one service into its own SQLite database. Today's connectors become sources. |
-| Projection | Turns source rows into events and search documents. Today these are `sources.toml` queries. |
-| Store | Reads and writes posts and files: GitHub, a folder, R2, S3. |
-| Platform | Gives other plugins storage, state, locks and cron on one host: Cloudflare, Vercel, Netlify, Node. |
-| Preset | Maps a Microformats post to files for a site generator. |
-| Syndicator | Sends posts to a network with a link back, and reads replies back. |
-| Importer | Brings posts from a network back to your site (PESOS). |
-| Notifier | Acts on events: send Webmentions, ping WebSub. |
-| Auth | Issues or checks tokens. |
-| App feature | A module built into the apps. |
+| Kind | What it does | Built so far |
+| --- | --- | --- |
+| Source | Pulls one service into its own SQLite database. | Today's connectors, not yet as plugins |
+| Projection | Turns source rows into events and search documents. | Today's `sources.toml` queries, not yet as plugins |
+| Store | Reads and writes posts and files: GitHub, a folder, R2, S3. | `@otso/plugin-store-github`, `@otso/plugin-store-files` |
+| Platform | Gives other plugins storage, state, locks and cron on one host: Cloudflare, Vercel, Netlify, Node. | Node and in-memory, in `@otso/core` |
+| Preset | Maps a Microformats post to files for a site generator. | `@otso/plugin-preset-markdown` |
+| Endpoint | Serves a protocol over HTTP. | `@otso/plugin-micropub` (Micropub and its media endpoint) |
+| Syndicator | Sends posts to a network with a link back, and reads replies back. | Planned |
+| Importer | Brings posts from a network back to your site (PESOS). | Planned |
+| Notifier | Acts on events: send Webmentions, ping WebSub. | Planned |
+| Auth | Issues or checks tokens. | `@otso/plugin-auth-introspection` checks tokens; issuing them is planned |
+| App feature | A module built into the apps. | Publishing, in the apps |
+
+## Putting plugins together
+
+A kit is a function, not a server. You give it your site's address, a platform and a list of plugins, and mount it in whatever serves your site:
+
+```ts
+import { createKit } from '@otso/core';
+import { nodePlatform } from '@otso/core/node';
+import micropub from '@otso/plugin-micropub';
+import markdownPreset from '@otso/plugin-preset-markdown';
+import filesStore from '@otso/plugin-store-files';
+import introspectionAuth from '@otso/plugin-auth-introspection';
+
+const kit = await createKit({
+  me: 'https://example.com/',
+  timeZone: 'Europe/Helsinki',
+  platform: nodePlatform({ dataDir: '/var/lib/otso' }),
+  plugins: [
+    markdownPreset(),
+    introspectionAuth({ endpoint: 'https://auth.example.com/introspect' }),
+    filesStore({ dir: '/srv/site/content' }),
+    micropub(),
+  ],
+});
+
+const response = await kit.fetch(request); // undefined when no plugin serves the path
+await kit.scheduled();                     // run from cron, for plugins with tasks
+```
+
+Plugins find each other through named slots (the content store, the token check, the media store), so the Micropub plugin works with any store or auth plugin. The packages aren't on npm yet; they run from a checkout of the repository.
 
 ## Plugins in the apps
 

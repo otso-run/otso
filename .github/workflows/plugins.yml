@@ -1,0 +1,32 @@
+name: Plugins
+
+on:
+  push:
+    branches: [main]
+    paths: ["packages/otso-core/**", "packages/otso-testkit/**", "packages/plugin-*/**", "specs/protocols/plugin-manifest*", "pnpm-lock.yaml", ".github/workflows/plugins.yml"]
+  pull_request:
+    paths: ["packages/otso-core/**", "packages/otso-testkit/**", "packages/plugin-*/**", "specs/protocols/plugin-manifest*", "pnpm-lock.yaml", ".github/workflows/plugins.yml"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Install the plugin packages
+        run: pnpm install --frozen-lockfile --filter "@otso/core..." --filter "@otso/testkit..." --filter "./packages/plugin-*..."
+      - name: Test and type-check each package
+        run: |
+          set -e
+          for dir in packages/otso-core packages/plugin-*; do
+            echo "::group::$dir"
+            (cd "$dir" && bun test && npx tsc --noEmit)
+            echo "::endgroup::"
+          done
+          (cd packages/otso-testkit && npx tsc --noEmit)

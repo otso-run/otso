@@ -5,6 +5,7 @@
 - `packages/otso-ios`: the Otso app for iPhone and iPad (SwiftUI, `Otso.xcodeproj`, share extension, `OtsoUITests`) and the `OtsoKit` Swift package with its tests. The Xcode project is generated: run `python3 scripts/generate_project.py` there after adding or moving source files.
 - `packages/otso-android`: the Otso app for Android (Kotlin and Compose), with the Micropub and IndieAuth code in the `core` module.
 - `packages/otso-cli`, `packages/otso-indexer`, `packages/otso-search`: the CLI and its connectors, the Rust indexer, and the search server and API.
+- `packages/otso-core`, `packages/otso-testkit`, `packages/plugin-*`: the plugin host (`@otso/core`), contract tests for plugin authors, and the first-party plugins (Micropub, stores, presets, auth). The manifest contract is `specs/protocols/plugin-manifest.md`. Run `bun test` and `npx tsc --noEmit` in a package; CI runs both (`.github/workflows/plugins.yml`).
 - `ai/` captures agent playbooks; `specs/` holds product briefs and research. Workspace-wide settings live at the root (`pnpm-workspace.yaml`, `vercel.json`, `commitlint.config.cjs`).
 
 ## Build, Test, and Development Commands
@@ -24,6 +25,7 @@
 - Docs: `pnpm --filter otso.run astro check` before committing, then `pnpm --filter otso.run build` prior to pushing to ensure the static build passes.
 - iOS: `swift test --package-path packages/otso-ios/OtsoKit` runs the unit tests. UI tests run on the `Otso` scheme against `python3 packages/otso-ios/scripts/fixture_server.py` (see `packages/otso-ios/README.md`). New files should end with `Tests.swift` and keep fixtures in their target folders.
 - Android: `./gradlew :core:test` in `packages/otso-android`.
+- Plugins: `bun test` in the package. A new store passes `contentStoreContract`, a new platform passes `blobStoreContract`, and every plugin passes `manifestContract`, all from `@otso/testkit`. Fixtures use `example.com` and made-up accounts.
 - The apps never ship a personal domain, handle or client ID: test fixtures use `example.com`, and client IDs come from `Config/Signing.local.xcconfig` or Gradle properties.
 
 ## Commit & Pull Request Guidelines
