@@ -1,0 +1,30 @@
+{
+  "name": "@otso/plugin-delivery",
+  "version": "0.1.0",
+  "description": "Otso delivery: Webmentions and syndication for published posts, from a durable queue",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@otso/core": "workspace:*",
+    "@otso/plugin-preset-markdown": "workspace:*",
+    "hast-util-from-html": "^2.0.3",
+    "marked": "^16.4.1"
+  },
+  "devDependencies": {
+    "@otso/plugin-store-files": "workspace:*",
+    "@otso/testkit": "workspace:*",
+    "@types/bun": "^1.4.5",
+    "@types/hast": "^3.0.4",
+    "typescript": "^5.7.3",
+    "@otso/plugin-micropub": "workspace:*",
+    "@otso/plugin-auth-introspection": "workspace:*",
+    "@otso/plugin-syndicate-mastodon": "workspace:*"
+  }
+}

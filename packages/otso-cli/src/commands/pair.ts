@@ -56,10 +56,10 @@ export async function pairCommand(opts: { url?: string; name?: string; scopes?: 
     console.log('⚠ This address uses http://, so the token travels unencrypted. Prefer https, e.g. through tailscale serve.\n');
   }
   if (!opts.noQr) {
-    console.log('Scan this with the Otso app (Settings → Otso Server → Scan Code), or with the phone camera:\n');
+    console.log('Scan this with your phone\'s camera to open it in the Otso app:\n');
     console.log(renderUnicodeCompact(link, { border: 1 }));
   }
-  console.log(`\nOr open this link on the phone:\n${link}\n`);
+  console.log(`\nOr paste this link in the app under Settings → Otso Server:\n${link}\n`);
   console.log(`Token ${entry.id} "${name}" can: ${scopes.join(', ')}. It isn't shown again.`);
   console.log(`Revoke it with: otso tokens revoke ${entry.id}`);
 }

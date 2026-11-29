@@ -1,0 +1,19 @@
+{
+  "name": "@otso/core",
+  "version": "0.1.0",
+  "description": "Otso plugin host: manifests, the kit, platform storage, the Micropub post model and the delivery outbox",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./node": "./src/node.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^5.7.3"
+  }
+}
