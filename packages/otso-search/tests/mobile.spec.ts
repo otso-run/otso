@@ -58,7 +58,7 @@ test.describe('Phone layout', () => {
   test('opens a result in a bottom sheet', async ({ page }) => {
     await page.locator('.row').first().tap();
     const dialog = page.getByRole('dialog');
-    await expect(dialog.locator('.summary h2')).toBeVisible();
+    await expect(dialog.locator('h2')).toBeVisible();
     await dialog.getByRole('button', { name: 'Close' }).tap();
     await expect(dialog).toBeHidden();
   });

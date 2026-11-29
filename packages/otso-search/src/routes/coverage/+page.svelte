@@ -745,17 +745,14 @@
 {/if}
 
 <style>
-  :global(body) {
-    margin: 0;
-    font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
-    font-size: 14px;
-    background: #171717;
-    color: #e5e5e5;
-  }
-
+  /* On the page itself, not body: these styles stay loaded after going back to search */
   .page {
     max-width: 1400px;
     margin: 0 auto;
+    min-height: 100vh;
+    font-family: var(--mono);
+    font-size: 14px;
+    color: #e5e5e5;
     padding-bottom: env(safe-area-inset-bottom);
   }
 

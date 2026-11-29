@@ -3,20 +3,11 @@
   import { replaceState } from '$app/navigation';
   import CategoryFilters from '$lib/components/CategoryFilters.svelte';
   import TimelineHistogram from '$lib/components/TimelineHistogram.svelte';
-  import VirtualTable from '$lib/components/VirtualTable.svelte';
+  import ResultList, { toRows, type SearchResult } from '$lib/components/ResultList.svelte';
+  import RecordView from '$lib/components/RecordView.svelte';
   import DocumentModal from '$lib/components/DocumentModal.svelte';
   import { CATEGORIES, getSourceInfo } from '$lib/data/sources';
-
-  interface SearchResult {
-    id: number;
-    source: string;
-    entry_type: string;
-    title: string;
-    snippet: string;
-    ts: number;
-    url: string | null;
-    rank: number;
-  }
+  import { safeHref } from '$lib/safe-html';
 
   interface Facet {
     source: string;
@@ -50,6 +41,10 @@
   let selectedDocumentId = $state<number | null>(null);
   let searchInput: HTMLInputElement | null = $state(null);
   let showSources = $state(false);
+  let headerHeight = $state(0);
+  // Wide windows read the highlighted result in a panel beside the list;
+  // narrower ones open it over the page.
+  let wide = $state(false);
   // Rows fetched per request. The table only draws what's on screen and asks
   // for the next page as you scroll, and a page costs the server one snippet
   // per row, which is the slow part of a broad search.
@@ -169,7 +164,11 @@
     const seq = requestSeq;
     try {
       const data = await fetchPage(results.length);
-      if (seq === requestSeq) results = [...results, ...data.results];
+      if (seq === requestSeq) {
+        // A page boundary can fall between results that rank the same
+        const seen = new Set(results.map(r => r.id));
+        results = [...results, ...data.results.filter((r: SearchResult) => !seen.has(r.id))];
+      }
     } catch {
       // The next scroll tries again
     } finally {
@@ -284,9 +283,26 @@
     refresh();
   }
 
+  // What the list shows: results in date order sit under date headings, and
+  // identical results in a row are folded into one line
+  let rows = $derived(toRows(results, effectiveSort !== 'relevance'));
+  let current = $derived(rows[selectedIdx] ?? null);
+  let modalRow = $derived(rows.find(r => r.result.id === selectedDocumentId) ?? null);
+
+  function handleRowClick(index: number) {
+    selectedIdx = index;
+    if (!wide) selectedDocumentId = rows[index]?.result.id ?? null;
+  }
+
+  /** Enter: beside the list the record is already open, so go to its original; otherwise open the record. */
   function openSelected() {
-    const row = results[selectedIdx];
-    if (row) selectedDocumentId = row.id;
+    if (!current) return;
+    if (!wide) {
+      selectedDocumentId = current.result.id;
+      return;
+    }
+    const href = safeHref(current.result.url);
+    if (href) window.open(href, '_blank', 'noopener,noreferrer');
   }
 
   // The sources sheet (phones only) should not scroll the page behind it
@@ -300,6 +316,14 @@
   );
 
   onMount(() => {
+    const wideQuery = window.matchMedia('(min-width: 1100px)');
+    const setWide = () => {
+      wide = wideQuery.matches;
+      if (wide) selectedDocumentId = null;
+    };
+    setWide();
+    wideQuery.addEventListener('change', setWide);
+
     readUrl();
     (async () => {
       const res = await fetch('/api/stats');
@@ -316,7 +340,7 @@
 
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        selectedIdx = Math.min(selectedIdx + 1, Math.max(results.length - 1, 0));
+        selectedIdx = Math.min(selectedIdx + 1, Math.max(rows.length - 1, 0));
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         selectedIdx = Math.max(selectedIdx - 1, 0);
@@ -351,7 +375,10 @@
     };
 
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      wideQuery.removeEventListener('change', setWide);
+    };
   });
 
   function toggleSource(source: string, altKey = false) {
@@ -402,27 +429,18 @@
   <title>Otso Search</title>
 </svelte:head>
 
-<div class="container">
-  <main>
-    <!-- Search header -->
-    <div class="search-header">
-      <div class="search-row">
-        <span class="prompt">❯</span>
+<div class="app" style:--header-h="{headerHeight}px">
+  <!-- Search header -->
+  <header class="search-header" bind:clientHeight={headerHeight}>
+    <div class="top">
+      <a class="brand desktop-only" href="/">otso</a>
 
-        <!-- Active filter pills -->
-        {#each Array.from(selectedCategories) as cat}
-          {@const catInfo = CATEGORIES[cat]}
-          <button
-            class="filter-pill desktop-only"
-            style:--pill-color={catInfo?.color}
-            onclick={() => toggleCategory(cat)}
-          >
-            {cat} ×
-          </button>
-        {/each}
+      <div class="search-row">
+        <svg class="search-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
 
         <input
           type="search"
+          aria-label="Search your archive"
           bind:value={query}
           bind:this={searchInput}
           oninput={handleQueryInput}
@@ -450,114 +468,135 @@
         />
 
         {#if query}
-          <button class="clear-query mobile-only" aria-label="Clear search" onclick={clearQuery}>×</button>
+          <button class="clear-query" aria-label="Clear search" onclick={clearQuery}>×</button>
+        {:else}
+          <kbd class="desktop-only" title="Press / to search">/</kbd>
         {/if}
-
-        {#if totalCount > 0}
-          <span class="timing desktop-only">
-            {results.length.toLocaleString()}/{totalCount.toLocaleString()}
-            in {searchTime}ms
-            {#if pendingFetch || loading}<span class="loading">...</span>{/if}
-          </span>
-        {/if}
-
-        <label class="sort">
-          <span class="visually-hidden">Sort by</span>
-          <select value={effectiveSort} onchange={(e) => setSort(e.currentTarget.value as SortOrder)}>
-            {#if query.trim()}<option value="relevance">best match</option>{/if}
-            <option value="newest">newest</option>
-            <option value="oldest">oldest</option>
-          </select>
-        </label>
       </div>
 
-      <!-- Category filters -->
-      {#if categoryCounts.length > 0}
-        <div class="category-row">
-          {#if displayFacets.length > 0}
-            <button
-              class="sources-button mobile-only"
-              class:active={sourceFilterCount > 0}
-              aria-haspopup="dialog"
-              aria-expanded={showSources}
-              onclick={() => showSources = true}
-            >
-              Sources{#if sourceFilterCount > 0}<span class="badge">{sourceFilterCount}</span>{/if}
-            </button>
-          {/if}
-          <CategoryFilters
-            categories={categoryCounts}
-            selected={selectedCategories}
-            onToggle={toggleCategory}
-            onClear={clearCategories}
-          />
-        </div>
-      {/if}
+      <span class="timing desktop-only" aria-live="polite">
+        {#if pendingFetch}
+          Searching<span class="loading">...</span>
+        {:else if totalCount > 0}
+          {totalCount.toLocaleString()} {totalCount === 1 ? 'result' : 'results'}
+          <span class="ms">{Math.round(searchTime)}ms</span>
+        {/if}
+      </span>
 
-      <!-- Result count and filter reset (phones) -->
-      <div class="status-row mobile-only">
-        <span>
-          {#if totalCount > 0}
-            {results.length.toLocaleString()} of {totalCount.toLocaleString()} · {Math.round(searchTime)}ms
-            {#if pendingFetch || loading}<span class="loading">...</span>{/if}
-          {:else if pendingFetch}
-            Searching<span class="loading">...</span>
-          {:else if errorMessage}
-            {errorMessage}
-          {:else if stats}
-            No results
+      <a class="coverage-top desktop-only" href="/coverage">Coverage</a>
+    </div>
+
+    <!-- Filters -->
+    {#if categoryCounts.length > 0}
+      <div class="category-row">
+        {#if displayFacets.length > 0}
+          <button
+            class="sources-button"
+            class:active={sourceFilterCount > 0}
+            aria-haspopup="dialog"
+            aria-expanded={showSources}
+            onclick={() => showSources = !showSources}
+          >
+            Sources{#if sourceFilterCount > 0}<span class="badge">{sourceFilterCount}</span>{/if}
+          </button>
+        {/if}
+        <CategoryFilters
+          categories={categoryCounts}
+          selected={selectedCategories}
+          onToggle={toggleCategory}
+          onClear={clearCategories}
+        />
+        <div class="sort desktop-only" role="group" aria-label="Sort by">
+          {#if query.trim()}
+            <button aria-pressed={effectiveSort === 'relevance'} onclick={() => setSort('relevance')}>Best match</button>
           {/if}
-        </span>
+          <button aria-pressed={effectiveSort === 'newest'} onclick={() => setSort('newest')}>Newest</button>
+          <button aria-pressed={effectiveSort === 'oldest'} onclick={() => setSort('oldest')}>Oldest</button>
+        </div>
+      </div>
+    {/if}
+
+    <!-- Result count, sorting and filter reset (phones) -->
+    <div class="status-row mobile-only">
+      <span>
+        {#if totalCount > 0}
+          {results.length.toLocaleString()} of {totalCount.toLocaleString()} · {Math.round(searchTime)}ms
+          {#if pendingFetch || loading}<span class="loading">...</span>{/if}
+        {:else if pendingFetch}
+          Searching<span class="loading">...</span>
+        {:else if errorMessage}
+          {errorMessage}
+        {:else if stats}
+          No results
+        {/if}
+      </span>
+      <span class="status-actions">
+        <label class="sort-select">
+          <span class="visually-hidden">Sort by</span>
+          <select value={effectiveSort} onchange={(e) => setSort(e.currentTarget.value as SortOrder)}>
+            {#if query.trim()}<option value="relevance">Best match</option>{/if}
+            <option value="newest">Newest</option>
+            <option value="oldest">Oldest</option>
+          </select>
+        </label>
         {#if hasActiveFilters}
           <button class="clear-filters" onclick={clearAllFilters}>Clear filters</button>
         {:else}
           <a class="coverage-link" href="/coverage">Coverage</a>
         {/if}
-      </div>
+      </span>
     </div>
+  </header>
 
-    <!-- Results -->
-    {#if errorMessage}
-      <p class="notice" role="alert">{errorMessage} <button onclick={refresh}>Try again</button></p>
-    {:else if stats && !pendingFetch && totalCount === 0 && (searchedQuery || hasActiveFilters)}
-      <p class="notice">
-        Nothing matches{#if searchedQuery}&nbsp;“{searchedQuery}”{/if}{#if hasActiveFilters}&nbsp;with these filters.
-          <button onclick={clearAllFilters}>Clear filters</button>{:else}.{/if}
-      </p>
-    {/if}
-    <VirtualTable
-      {results}
-      {selectedIdx}
-      onLoadMore={handleLoadMore}
-      onRowClick={(id) => selectedDocumentId = id}
-    />
+  <div class="body">
+    <main>
+      {#if errorMessage}
+        <p class="notice" role="alert">{errorMessage} <button onclick={refresh}>Try again</button></p>
+      {:else if stats && !pendingFetch && totalCount === 0 && (searchedQuery || hasActiveFilters)}
+        <p class="notice">
+          Nothing matches{#if searchedQuery}&nbsp;“{searchedQuery}”{/if}{#if hasActiveFilters}&nbsp;with these filters.
+            <button onclick={clearAllFilters}>Clear filters</button>{:else}.{/if}
+        </p>
+      {/if}
 
-    <!-- Timeline histogram (sticky bottom) -->
-    <div class="timeline-container">
-      <TimelineHistogram
-        query={searchedQuery}
-        sources={filterSources ?? undefined}
-        expanded={showTimeline}
-        {dateRange}
-        onToggle={() => showTimeline = !showTimeline}
-        onDateRangeChange={handleDateRangeChange}
+      <ResultList
+        {rows}
+        {selectedIdx}
+        showSelection={wide}
+        onLoadMore={handleLoadMore}
+        onRowClick={handleRowClick}
       />
-    </div>
 
-    <!-- Footer shortcuts -->
-    {#if totalCount > 0}
-      <div class="footer">
-        <span><kbd>↑↓</kbd> nav</span>
-        <span><kbd>↵</kbd> open</span>
-        <span><kbd>/</kbd> search</span>
-        <span><kbd>^T</kbd> timeline</span>
-        <span><kbd>esc</kbd> clear</span>
-        <a class="footer-link" href="/coverage">coverage</a>
+      <!-- Timeline histogram (sticky bottom) -->
+      <div class="timeline-container">
+        <TimelineHistogram
+          query={searchedQuery}
+          sources={filterSources ?? undefined}
+          expanded={showTimeline}
+          {dateRange}
+          onToggle={() => showTimeline = !showTimeline}
+          onDateRangeChange={handleDateRangeChange}
+        />
       </div>
-    {/if}
-  </main>
+    </main>
 
-  <!-- Source facets sidebar -->
+    <!-- The highlighted result, readable, beside the list (wide windows) -->
+    {#if wide}
+      <section class="preview" aria-label="Selected result">
+        <div class="preview-body">
+          <RecordView documentId={current?.result.id ?? null} query={searchedQuery} repeats={current} />
+        </div>
+        <div class="hints">
+          <span><kbd>↑</kbd><kbd>↓</kbd> move</span>
+          <span><kbd>↵</kbd> open original</span>
+          <span><kbd>/</kbd> search</span>
+          <span><kbd>esc</kbd> clear</span>
+        </div>
+      </section>
+    {/if}
+  </div>
+
+  <!-- Sources: a panel under the button, a bottom sheet on phones -->
   {#if displayFacets.length > 0}
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -590,9 +629,9 @@
                 toggleSource(facet.source, e.altKey);
               }}
             />
-            <span class="facet-icon" style:color={catInfo?.color}>{sourceInfo.icon}</span>
+            <span class="facet-dot" style:background={catInfo?.color}></span>
             <span class="facet-name">{sourceInfo.label}</span>
-            <span class="facet-count">{facet.count}</span>
+            <span class="facet-count">{facet.count.toLocaleString()}</span>
             <button
               class="facet-exclude"
               aria-pressed={isExcluded}
@@ -612,105 +651,223 @@
 
 <DocumentModal
   documentId={selectedDocumentId}
+  query={searchedQuery}
+  repeats={modalRow}
   onClose={() => selectedDocumentId = null}
 />
 
 <style>
-  :global(body) {
-    margin: 0;
-    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
-    font-size: 14px;
-    background: #171717;
-    color: #e5e5e5;
-  }
-
-  .container {
-    display: flex;
-    max-width: 1400px;
-    margin: 0 auto;
-    padding: 0;
-    gap: 0;
+  .app {
     min-height: 100vh;
-  }
-
-  main {
-    flex: 1;
-    min-width: 0;
+    min-height: 100dvh;
     display: flex;
     flex-direction: column;
-  }
-
-  aside {
-    width: 180px;
-    flex-shrink: 0;
-    position: sticky;
-    top: 0;
-    align-self: flex-start;
-    max-height: 100vh;
-    overflow-y: auto;
-    border-left: 1px solid #262626;
-    padding: 8px 0;
   }
 
   .search-header {
     position: sticky;
     top: 0;
-    background: #171717;
-    border-bottom: 1px solid #262626;
     z-index: 10;
-    padding: 12px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+    padding: 10px 20px;
+  }
+
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .brand {
+    width: 112px;
+    flex-shrink: 0;
+    font-family: var(--mono);
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
   }
 
   .search-row {
+    flex: 1;
+    max-width: 720px;
+    height: 40px;
+    box-sizing: border-box;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
+    padding: 0 6px 0 14px;
+    border-radius: 10px;
+    background: var(--field);
+    border: 1px solid var(--line-2);
   }
 
-  .prompt {
-    color: #525252;
+  .search-row:focus-within {
+    border-color: #5a5a5a;
   }
 
-  .filter-pill {
-    font-size: 11px;
-    padding: 2px 6px;
-    border-radius: 4px;
-    border: none;
-    cursor: pointer;
-    background-color: color-mix(in srgb, var(--pill-color) 20%, transparent);
-    color: var(--pill-color);
-    font-family: inherit;
+  .search-icon {
+    flex-shrink: 0;
+    color: var(--text-2);
   }
 
   input[type="search"] {
     flex: 1;
+    min-width: 0;
+    height: 100%;
     padding: 0;
     font-family: inherit;
-    font-size: 14px;
+    font-size: 15px;
     border: none;
     background: transparent;
-    color: #e5e5e5;
+    color: var(--text);
     outline: none;
+    appearance: none;
+    -webkit-appearance: none;
+  }
+
+  input[type="search"]::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  input[type="search"]::placeholder {
+    color: #8a8a8a;
+  }
+
+  kbd {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-2);
+    border: 1px solid var(--line-2);
+    border-radius: 4px;
+    padding: 1px 6px;
+  }
+
+  .search-row kbd {
+    margin-right: 6px;
+  }
+
+  .clear-query {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--text-2);
+    font-size: 20px;
+    font-family: inherit;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .clear-query:hover {
+    color: var(--text);
   }
 
   .timing {
-    font-size: 11px;
-    color: #525252;
+    font-size: 12px;
+    color: var(--text-2);
     white-space: nowrap;
+  }
+
+  .ms {
+    margin-left: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: #8a8a8a;
+  }
+
+  .coverage-top {
+    margin-left: auto;
+    font-size: 13px;
+    color: var(--text-2);
+    text-decoration: none;
+  }
+
+  .coverage-top:hover {
+    color: var(--text);
   }
 
   .loading {
     animation: pulse 0.8s infinite;
   }
 
-  .sort select {
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  .category-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 10px 0 0 126px;
+    min-width: 0;
+  }
+
+  .sources-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line-2);
+    background: var(--field);
+    color: var(--text);
     font-family: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  .sources-button.active {
+    border-color: var(--accent);
+    background: #17302e;
+  }
+
+  .badge {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    box-sizing: border-box;
+    border-radius: 9px;
+    background: var(--accent);
+    color: #10201f;
     font-size: 11px;
-    color: #a3a3a3;
-    background: #171717;
-    border: 1px solid #333;
-    border-radius: 4px;
-    padding: 2px 4px;
+    font-weight: 600;
+    line-height: 18px;
+    text-align: center;
+  }
+
+  .sort {
+    display: flex;
+    flex-shrink: 0;
+    margin-left: auto;
+    border: 1px solid var(--line-2);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .sort button {
+    height: 28px;
+    padding: 0 10px;
+    border: none;
+    background: var(--field);
+    color: var(--text-2);
+    font-family: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  .sort button[aria-pressed="true"] {
+    background: #333;
+    color: var(--text);
   }
 
   .visually-hidden {
@@ -722,153 +879,245 @@
     white-space: nowrap;
   }
 
+  .body {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+  }
+
+  main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
   .notice {
     margin: 0;
-    padding: 24px 12px;
-    color: #a3a3a3;
-    font-size: 13px;
+    padding: 28px 20px 28px 146px;
+    color: var(--text-2);
+    font-size: 14px;
   }
 
   .notice button {
     margin-left: 8px;
-    padding: 2px 8px;
-    border: 1px solid #333;
-    border-radius: 4px;
+    padding: 3px 10px;
+    border: 1px solid var(--line-2);
+    border-radius: 6px;
     background: none;
-    color: #e5e5e5;
+    color: var(--text);
     font-family: inherit;
-    font-size: 12px;
+    font-size: 13px;
     cursor: pointer;
-  }
-
-  @keyframes pulse {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.3; }
-  }
-
-  .category-row {
-    margin-top: 8px;
-    margin-left: 20px;
   }
 
   .timeline-container {
     position: sticky;
-    bottom: 28px; /* Above the footer */
-    z-index: 10;
-    background: #171717;
-  }
-
-  .footer {
-    position: fixed;
     bottom: 0;
-    left: 0;
-    right: 180px;
-    border-top: 1px solid #262626;
-    background: #171717;
-    padding: 8px 12px;
-    font-size: 10px;
-    color: #525252;
+    z-index: 5;
+    margin-top: auto;
+    background: var(--bg);
+    font-family: var(--mono);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .preview {
+    position: sticky;
+    top: var(--header-h);
+    align-self: flex-start;
+    flex-shrink: 0;
+    width: min(38vw, 520px);
+    height: calc(100vh - var(--header-h));
+    box-sizing: border-box;
     display: flex;
-    gap: 16px;
+    flex-direction: column;
+    border-left: 1px solid var(--line);
+    background: var(--panel);
   }
 
-  .footer-link {
-    margin-left: auto;
-    color: #737373;
-    text-decoration: none;
+  .preview-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 22px 26px;
   }
 
-  .footer-link:hover {
-    color: #e5e5e5;
+  .hints {
+    flex-shrink: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    padding: 10px 26px;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--text-2);
   }
 
-  .footer kbd {
-    background: #262626;
-    padding: 2px 4px;
-    border-radius: 2px;
+  .hints kbd {
+    margin-right: 3px;
+    padding: 0 4px;
+  }
+
+  /* Sources panel */
+  .sheet-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+  }
+
+  .sheet-backdrop.open {
+    display: block;
+  }
+
+  aside {
+    display: none;
+    position: fixed;
+    top: calc(var(--header-h) - 4px);
+    left: 146px;
+    z-index: 50;
+    width: 320px;
+    max-height: min(70vh, 640px);
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--line-2);
+    border-radius: 12px;
+    background: #1c1c1c;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  }
+
+  aside.open {
+    display: flex;
+  }
+
+  .sheet-header {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    padding: 4px 6px 4px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .sheet-title {
+    flex: 1;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .sheet-action {
+    height: 36px;
+    padding: 0 10px;
+    border: none;
+    background: none;
+    color: var(--text-2);
+    font-family: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  .sheet-action.primary {
+    color: var(--accent);
   }
 
   .facets {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 6px 0;
   }
 
   .facets label {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 4px 12px;
+    gap: 10px;
+    min-height: 32px;
+    padding: 0 6px 0 14px;
     cursor: pointer;
     user-select: none;
-    transition: opacity 0.1s;
   }
 
   .facets label:hover {
-    background: #1a1a1a;
+    background: #242424;
   }
 
   .facets label.selected {
-    background: #1e3a5f;
+    background: var(--selected);
   }
 
   .facets label.excluded {
     background: #3f1e1e;
+  }
+
+  .facets label.excluded .facet-name {
     text-decoration: line-through;
   }
 
   .facets label.dimmed {
-    opacity: 0.3;
+    opacity: 0.4;
   }
 
   .facets input[type="checkbox"] {
     display: none;
   }
 
-  .facet-icon {
-    font-size: 12px;
+  .facet-dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
   }
 
   .facet-name {
     flex: 1;
-    color: #888;
-    font-size: 11px;
-  }
-
-  .facets label.selected .facet-name {
-    color: #fff;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    color: var(--text-1);
   }
 
   .facet-count {
-    color: #525252;
-    font-size: 10px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-2);
   }
 
-  /* Phone-only pieces are hidden on desktop */
-  .mobile-only,
-  .sheet-header,
-  .sheet-backdrop,
   .facet-exclude {
-    display: none;
+    min-width: 52px;
+    height: 28px;
+    padding: 0 6px;
+    border: none;
+    background: none;
+    color: var(--text-2);
+    font-family: inherit;
+    font-size: 11px;
+    text-align: right;
+    cursor: pointer;
+    opacity: 0;
   }
 
-  /* Keyboard hints make no sense without a keyboard */
-  @media (max-width: 720px), (hover: none) and (pointer: coarse) {
-    .footer {
-      display: none;
-    }
+  .facets label:hover .facet-exclude,
+  .facet-exclude:focus-visible,
+  .facet-exclude[aria-pressed="true"] {
+    opacity: 1;
+  }
 
-    .timeline-container {
-      bottom: 0;
-      padding-bottom: env(safe-area-inset-bottom);
-    }
+  .facet-exclude[aria-pressed="true"] {
+    color: #f87171;
+  }
+
+  .mobile-only {
+    display: none;
   }
 
   /* ---------- Phones ---------- */
   @media (max-width: 720px), (max-width: 950px) and (pointer: coarse) {
     :global(html) {
       -webkit-text-size-adjust: 100%;
-      background: #171717;
     }
 
     :global(body) {
@@ -889,109 +1138,42 @@
       display: revert;
     }
 
-    .container {
-      display: block;
-      min-height: 100vh;
-      min-height: 100dvh;
-    }
-
-    main {
-      min-height: 100vh;
-      min-height: 100dvh;
-    }
-
     .search-header {
       padding: calc(8px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0
         max(12px, env(safe-area-inset-left));
     }
 
     .search-row {
+      max-width: none;
       height: 44px;
       padding: 0 4px 0 12px;
       border-radius: 12px;
-      background: #232323;
-      border: 1px solid #2e2e2e;
-    }
-
-    .search-row:focus-within {
-      border-color: #4a4a4a;
     }
 
     input[type="search"] {
       /* 16px stops iOS Safari zooming the page on focus */
       font-size: 16px;
-      min-width: 0;
-      height: 100%;
-      appearance: none;
-      -webkit-appearance: none;
       border-radius: 0;
     }
 
-    input[type="search"]::-webkit-search-cancel-button {
-      display: none;
-    }
-
-    input[type="search"]::placeholder {
-      color: #6b6b6b;
-    }
-
     .clear-query {
-      display: flex;
-      align-items: center;
-      justify-content: center;
       width: 40px;
       height: 40px;
-      flex-shrink: 0;
-      border: none;
-      background: none;
-      color: #888;
       font-size: 22px;
-      font-family: inherit;
-      line-height: 1;
     }
 
     .category-row {
-      display: flex;
-      align-items: center;
       gap: 8px;
       margin: 8px 0 0;
       /* Let the chips scroll out to the screen edge */
       margin-right: calc(-1 * max(12px, env(safe-area-inset-right)));
-      min-width: 0;
     }
 
     .sources-button {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      flex-shrink: 0;
       height: 36px;
       padding: 0 12px;
       border-radius: 18px;
-      border: 1px solid #3a3a3a;
-      background: #232323;
-      color: #d4d4d4;
-      font-family: inherit;
       font-size: 12px;
-    }
-
-    .sources-button.active {
-      border-color: #3b82f6;
-      color: #fff;
-      background: #1e3a5f;
-    }
-
-    .badge {
-      min-width: 18px;
-      height: 18px;
-      padding: 0 5px;
-      box-sizing: border-box;
-      border-radius: 9px;
-      background: #3b82f6;
-      color: #fff;
-      font-size: 11px;
-      line-height: 18px;
-      text-align: center;
     }
 
     .status-row {
@@ -1001,36 +1183,53 @@
       gap: 12px;
       min-height: 32px;
       font-size: 11px;
-      color: #737373;
+      color: var(--text-2);
       white-space: nowrap;
+    }
+
+    .status-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .sort-select select {
+      height: 32px;
+      padding: 0 4px;
+      border: none;
+      background: none;
+      color: var(--text-2);
+      font-family: inherit;
+      font-size: 12px;
     }
 
     .coverage-link {
       display: inline-flex;
       align-items: center;
       height: 32px;
-      padding-left: 12px;
-      color: #a3a3a3;
+      padding-left: 8px;
+      color: var(--text-2);
       font-size: 12px;
       text-decoration: none;
     }
 
     .clear-filters {
       height: 32px;
-      padding: 0 0 0 12px;
+      padding: 0 0 0 8px;
       border: none;
       background: none;
-      color: #4ECDC4;
+      color: var(--accent);
       font-family: inherit;
       font-size: 12px;
+    }
+
+    .notice {
+      padding: 24px max(14px, env(safe-area-inset-right)) 24px max(14px, env(safe-area-inset-left));
     }
 
     /* Sources become a bottom sheet */
     .sheet-backdrop {
       display: block;
-      position: fixed;
-      inset: 0;
-      z-index: 40;
       background: rgba(0, 0, 0, 0.6);
       opacity: 0;
       pointer-events: none;
@@ -1043,23 +1242,18 @@
     }
 
     aside {
-      position: fixed;
+      display: flex;
       top: auto;
       left: 0;
       right: 0;
       bottom: 0;
-      z-index: 50;
       width: auto;
       max-height: 80vh;
       max-height: 80dvh;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      padding: 0;
-      border-left: none;
-      border-top: 1px solid #333;
+      border: none;
+      border-top: 1px solid var(--line-2);
       border-radius: 16px 16px 0 0;
-      background: #1c1c1c;
+      box-shadow: none;
       transform: translateY(100%);
       visibility: hidden;
       transition: transform 0.25s ease, visibility 0s linear 0.25s;
@@ -1072,40 +1266,22 @@
     }
 
     .sheet-header {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      flex-shrink: 0;
       padding: 6px 8px 6px 16px;
-      border-bottom: 1px solid #2a2a2a;
     }
 
     .sheet-title {
-      flex: 1;
       font-size: 14px;
-      color: #e5e5e5;
     }
 
     .sheet-action {
       height: 44px;
       padding: 0 12px;
-      border: none;
-      background: none;
-      color: #a3a3a3;
-      font-family: inherit;
       font-size: 14px;
     }
 
-    .sheet-action.primary {
-      color: #4ECDC4;
-    }
-
     .facets {
-      overflow-y: auto;
-      overscroll-behavior: contain;
       -webkit-overflow-scrolling: touch;
-      gap: 0;
-      padding-bottom: env(safe-area-inset-bottom);
+      padding: 0 0 env(safe-area-inset-bottom);
     }
 
     .facets label {
@@ -1113,7 +1289,7 @@
       box-sizing: border-box;
       gap: 12px;
       padding: 0 8px 0 max(16px, env(safe-area-inset-left));
-      border-bottom: 1px solid #262626;
+      border-bottom: 1px solid var(--line);
     }
 
     .facets label:hover {
@@ -1121,53 +1297,26 @@
     }
 
     .facets label.selected {
-      background: #1e3a5f;
+      background: var(--selected);
     }
 
     .facets label.excluded {
       background: #3f1e1e;
-      text-decoration: none;
-    }
-
-    .facets label.excluded .facet-name {
-      text-decoration: line-through;
-    }
-
-    .facet-icon {
-      width: 20px;
-      text-align: center;
-      font-size: 15px;
     }
 
     .facet-name {
       font-size: 14px;
-      color: #d4d4d4;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
     }
 
     .facet-count {
       font-size: 12px;
-      color: #737373;
     }
 
     .facet-exclude {
-      display: block;
       height: 44px;
       min-width: 60px;
       padding: 0 8px;
-      border: none;
-      background: none;
-      color: #737373;
-      font-family: inherit;
-      font-size: 11px;
-      text-align: right;
-    }
-
-    .facet-exclude[aria-pressed="true"] {
-      color: #f87171;
+      opacity: 1;
     }
   }
 
