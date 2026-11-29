@@ -178,6 +178,7 @@ export const fastmail: Connector = {
     // anything that changes while we page is picked up by the next sync.
     let state: string | null = null;
     let total = 0;
+    const seen = new Set<string>();
     for (let position = 0; ; position += PAGE) {
       const r = await call(s, token, [
         ['Email/query', { accountId: s.accountId, sort: [{ property: 'receivedAt', isAscending: true }], position, limit: PAGE, calculateTotal: true }, 'q'],
@@ -186,12 +187,27 @@ export const fastmail: Connector = {
       state ??= r.g?.state ?? null;
       const list = r.g?.list ?? [];
       save(list);
+      for (const m of list) seen.add(m.id);
       total += list.length;
       if (position % (PAGE * 10) === 0 && position) log(`${total.toLocaleString()} of ${(r.q?.total ?? 0).toLocaleString()} messages`);
       if ((r.q?.ids ?? []).length < PAGE) break;
     }
+    // Anything stored that the full pass didn't see was deleted while no
+    // change list was available (or before it ran out), so drop it too.
+    // Paging by position can skip a message if mail is deleted mid-scan, so
+    // ask the server about each unseen id and only drop the ones it no longer has.
+    const unseen = (store.db.query('SELECT jmap_id, source_id FROM fastmail_ids').all() as { jmap_id: string; source_id: string }[]).filter((x) => !seen.has(x.jmap_id));
+    const gone: typeof unseen = [];
+    for (let i = 0; i < unseen.length; i += PAGE) {
+      const batch = unseen.slice(i, i + PAGE);
+      const r = await call(s, token, [['Email/get', { accountId: s.accountId, ids: batch.map((x) => x.jmap_id), properties: ['id'] }, 'v']]);
+      const missing = new Set<string>(r.v?.notFound ?? []);
+      gone.push(...batch.filter((x) => missing.has(x.jmap_id)));
+    }
+    const dropped = gone.length ? store.deleteKeys(MAIL_TABLE, gone.map((x) => x.source_id)) : 0;
+    if (gone.length) store.deleteKeys(ID_TABLE, gone.map((x) => x.jmap_id));
     if (state) store.setState(STATE, state);
-    log(`${total.toLocaleString()} messages`);
+    log(`${total.toLocaleString()} messages${dropped ? `, ${dropped.toLocaleString()} deleted ones removed` : ''}`);
     return stats;
   },
 };

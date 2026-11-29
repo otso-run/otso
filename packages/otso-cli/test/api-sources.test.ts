@@ -79,7 +79,9 @@ describe('loomio', () => {
         match: /\/discussions\?group_id=1/,
         respond: () => ({
           body: {
-            discussions: [{ id: 10, key: 'abc123', title: 'New bylaws', description: 'Draft attached', created_at: '2024-01-05T09:00:00Z', last_activity_at: activity, author_id: 5, topic_id: 99 }],
+            discussions: [{ id: 10, key: 'abc123', title: 'New bylaws', description: 'Draft attached', created_at: '2024-01-05T09:00:00Z', updated_at: '2024-01-05T09:00:00Z', author_id: 5, topic_id: 99 }],
+            // Loomio puts the activity time on the sideloaded topic.
+            topics: [{ id: 99, last_activity_at: activity, items_count: 3 }],
             users: [{ id: 5, name: 'Alex Example' }],
             meta: { total: 1 },
           },
@@ -96,6 +98,7 @@ describe('loomio', () => {
     expect(d.url).toBe('https://www.loomio.com/d/abc123');
     expect(d.content).toContain('Looks good to me.');
     expect(rows.find((r: any) => r.external_id === 'loomio-poll-20').title).toBe('Adopt the bylaws?');
+    expect(calls.find((c) => c.includes('/polls?'))).toContain('status=all');
 
     calls.length = 0;
     await runSync('loomio');
@@ -239,6 +242,8 @@ describe('fastmail', () => {
     const { sources } = sandbox();
     const store: Record<string, any> = { e1: email('e1'), e2: email('e2', 'mb-junk') };
     let changes: any = null;
+    // Messages the paged query skips (as when mail is deleted mid-scan) but the server still has.
+    const hidden = new Set<string>();
     const calls = mockFetch([
       { match: /jmap\/session/, respond: () => ({ body: { apiUrl: 'https://api.fastmail.com/jmap/api/', username: 'me@example.com', primaryAccounts: { 'urn:ietf:params:jmap:mail': 'acc1' } } }) },
       {
@@ -248,11 +253,19 @@ describe('fastmail', () => {
           const out: any[] = [];
           for (const [name, args, id] of req.methodCalls) {
             if (name === 'Mailbox/get') out.push([name, { list: [{ id: 'mb-inbox', name: 'Inbox', role: 'inbox' }, { id: 'mb-junk', name: 'Junk Mail', role: 'junk' }] }, id]);
-            if (name === 'Email/query') out.push([name, { ids: Object.keys(store), total: Object.keys(store).length }, id]);
+            if (name === 'Email/query') out.push([name, { ids: Object.keys(store).filter((i) => !hidden.has(i)), total: Object.keys(store).length }, id]);
+            if (changes === 'expired' && name !== 'Mailbox/get' && name !== 'Email/query' && !(name === 'Email/get' && (args.ids || args['#ids'].name === 'Email/query'))) {
+              out.push(['error', { type: 'cannotCalculateChanges' }, id]);
+              continue;
+            }
             if (name === 'Email/changes') out.push([name, { oldState: args.sinceState, newState: 's2', hasMoreChanges: false, ...changes }, id]);
             if (name === 'Email/get') {
+              if (args.ids) {
+                out.push([name, { list: args.ids.filter((i: string) => store[i]).map((i: string) => ({ id: i })), notFound: args.ids.filter((i: string) => !store[i]) }, id]);
+                continue;
+              }
               const ref = args['#ids'];
-              const ids = ref.name === 'Email/query' ? Object.keys(store) : changes[ref.path.slice(1)];
+              const ids = ref.name === 'Email/query' ? Object.keys(store).filter((i) => !hidden.has(i)) : changes[ref.path.slice(1)];
               out.push([name, { state: 's1', list: ids.map((i: string) => store[i]).filter(Boolean) }, id]);
             }
           }
@@ -277,6 +290,23 @@ describe('fastmail', () => {
     expect(bodies.length).toBe(2); // mailboxes + one changes round
     rows = runTomlQueries('fastmail', sources);
     expect(rows.map((r: any) => r.title).sort()).toEqual(['Edited', 'Subject e3']);
+
+    // The saved state expired and e3 was deleted meanwhile: the full pass drops it.
+    delete store.e3;
+    changes = 'expired';
+    await runSync('fastmail');
+    rows = runTomlQueries('fastmail', sources);
+    expect(rows.map((r: any) => r.title)).toEqual(['Edited']);
+
+    // A message the scan skipped but the server still has is kept.
+    store.e4 = email('e4');
+    changes = { created: ['e4'], updated: [], destroyed: [] };
+    await runSync('fastmail');
+    changes = 'expired';
+    hidden.add('e4');
+    await runSync('fastmail');
+    rows = runTomlQueries('fastmail', sources);
+    expect(rows.map((r: any) => r.title).sort()).toEqual(['Edited', 'Subject e4']);
   });
 });
 

@@ -55,6 +55,29 @@ describe('contacts', () => {
     await runIngest('contacts', [join(vcf, 'export.vcf')]);
     rows = runTomlQueries('contacts', sources);
     expect(rows.map((r: any) => r.title).sort()).toEqual(['Alex Example', 'Riley Other', 'Sam Sample']);
+
+    // A second Mac with a different address book doesn't delete the first one's people.
+    const firstHome = home;
+    const device = process.env.OTSO_DEVICE;
+    try {
+      process.env.OTSO_DEVICE = 'other-mac';
+      fakeHome();
+      mk(join(home, 'Library/Application Support/AddressBook/Sources/CCC'), [[1, 'P9:ABPerson', 'Jo', 'Second', 'jo@example.com']]);
+      await runSync('contacts');
+      rows = runTomlQueries('contacts', sources);
+      expect(rows.map((r: any) => r.title).sort()).toEqual(['Alex Example', 'Jo Second', 'Riley Other', 'Sam Sample']);
+    } finally {
+      process.env.OTSO_DEVICE = device;
+    }
+
+    // Someone deleted on the first Mac goes, as long as no other Mac has them.
+    process.env.HOME = firstHome;
+    const db = new Database(join(firstHome, 'Library/Application Support/AddressBook/Sources/BBB/AddressBook-v22.abcddb'));
+    db.query("DELETE FROM ZABCDRECORD WHERE ZUNIQUEID = 'P2:ABPerson'").run();
+    db.close();
+    await runSync('contacts');
+    rows = runTomlQueries('contacts', sources);
+    expect(rows.map((r: any) => r.title).sort()).toEqual(['Alex Example', 'Jo Second', 'Riley Other']);
   });
 });
 
@@ -115,10 +138,22 @@ describe('git', () => {
       await g('add', '.');
       await g('-c', 'user.email=someone@example.org', 'commit', '-q', '-m', 'Not mine');
       await runSync('git');
+
+      // A repository cloned after that sync still brings in its old history.
+      const old = join(home, 'GitHub', 'older');
+      mkdirSync(old, { recursive: true });
+      const env = { GIT_CONFIG_GLOBAL: join(home, '.gitconfig'), GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: '2020-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z' };
+      await execa('git', ['-C', old, 'init', '-q'], { env });
+      writeFileSync(join(old, 'c.txt'), 'three\n');
+      await execa('git', ['-C', old, 'add', '.'], { env });
+      await execa('git', ['-C', old, 'commit', '-q', '-m', 'Old work'], { env });
+      await runSync('git');
     } finally {
       delete process.env.GIT_CONFIG_GLOBAL;
     }
-    const rows = runTomlQueries('git', sources);
+    const all = runTomlQueries('git', sources);
+    expect(all.map((r: any) => r.title).sort()).toEqual(['example/demo: Add a.txt', 'older: Old work']);
+    const rows = all.filter((r: any) => r.title.startsWith('example/'));
     expect(rows).toHaveLength(1);
     expect(rows[0].title).toBe('example/demo: Add a.txt');
     expect(rows[0].content).toBe('With a body line.\n1 file changed, 1 insertion(+)');

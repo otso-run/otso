@@ -2,6 +2,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { execa } from 'execa';
 import { EVENTS_TABLE } from '../core/chronicle.js';
+import { getDeviceName } from '../core/device.js';
 import { expandHome, homeDir, readSettings } from '../core/paths.js';
 import { iso } from '../core/time.js';
 import type { Connector, RunStats } from './types.js';
@@ -109,8 +110,11 @@ export const git: Connector = {
     const repos = findRepos(gitRoots());
     if (!repos.length) throw new NotOnThisMacError('Git repositories (set gitRoots in settings.json)');
     const who = await authors();
-    const last = full ? null : store.getState(CURSOR);
-    const since = last ? new Date(Date.parse(last) - 7 * 86400_000).toISOString() : null;
+    // Each repository on each Mac keeps its own cursor, so a repository that
+    // is new (just cloned, newly under gitRoots, or first seen on this Mac)
+    // gets its whole history on its first sync.
+    const device = await getDeviceName();
+    const startedAt = new Date().toISOString();
     const stats: RunStats = {};
     let commits = 0;
     let withCommits = 0;
@@ -118,18 +122,21 @@ export const git: Connector = {
       const remote = await execa('git', ['-C', dir, 'remote', 'get-url', 'origin'], { reject: false });
       const url = webUrl(remote.exitCode === 0 ? remote.stdout : null);
       const repo = url ? url.replace(/^https:\/\/[^/]+\//, '') : basename(dir);
+      const key = `${CURSOR}:${device}:${dir}`;
+      const last = full ? null : store.getState(key);
+      const since = last ? new Date(Date.parse(last) - 7 * 86400_000).toISOString() : null;
       const args = ['-C', dir, 'log', '--all', '--no-merges', `--format=${FORMAT}`, '--shortstat'];
       for (const a of who) args.push(`--author=<${a}>`);
       if (since) args.push(`--since=${since}`);
       const res = await execa('git', args, { reject: false, maxBuffer: 512 * 1024 * 1024 });
       if (res.exitCode !== 0) continue; // empty repository, or not readable
+      store.setState(key, startedAt);
       const rows = parseLog(res.stdout, repo, url);
       if (!rows.length) continue;
       addStats(stats, 'events', store.upsert(EVENTS_TABLE, rows));
       commits += rows.length;
       withCommits++;
     }
-    store.setState(CURSOR, new Date().toISOString());
     log(
       `${commits.toLocaleString()} commits in ${withCommits} of ${repos.length} repositories under ${gitRoots().map((r) => r.replace(homeDir(), '~')).join(', ')}` +
         (who.length ? '' : ' (every author: set gitAuthors in settings.json to keep only yours)')
