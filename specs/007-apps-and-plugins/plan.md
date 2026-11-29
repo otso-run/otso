@@ -1,6 +1,6 @@
 # Apps and plugins
 
-Status: agreed 2026-11-29. The mobile apps are imported. The plugin core and the first publishing plugins (Micropub, media, stores, the Markdown preset, token auth) are in `packages/`; the table below says what is built.
+Status: agreed 2026-11-29. The mobile apps are imported. The plugin core and the publishing plugins (Micropub, media, stores, the Markdown preset, token auth, delivery, Mastodon, Bluesky, WebSub) are in `packages/`; the table below says what is built.
 
 ## Summary
 
@@ -24,9 +24,9 @@ Otso has one plugin model across the CLI, servers and apps. The stable part is a
 | Platform | Gives other plugins blobs, state, leases and cron on one host (Cloudflare, Vercel, Netlify, Node) | server | Memory and Node in `otso-core`; others planned |
 | Preset | Maps mf2 JSON to files on disk | server | `plugin-preset-markdown` |
 | Endpoint | Serves a protocol over HTTP (Micropub, media) | server | `plugin-micropub` |
-| Syndicator | Plans, then sends posts to a network, and reads replies back | server | Planned |
+| Syndicator | Plans, then sends posts to a network, and reads replies back | server | `plugin-syndicate-mastodon`, `plugin-syndicate-bluesky` send; reading replies back is planned |
 | Importer (PESOS) | Brings silo posts back as site posts | server | Planned |
-| Notifier | Acts on events (Webmention send, WebSub ping) | server | Planned |
+| Notifier | Acts on events (Webmention send, WebSub ping) | server | `plugin-delivery`, `plugin-websub` |
 | Auth | Issues or checks tokens | server | `plugin-auth-introspection` checks; issuing is planned |
 | App feature | A module built into the apps, switched on when a site or Otso server advertises the matching contract | iOS, Android | Publish (Micropub) |
 

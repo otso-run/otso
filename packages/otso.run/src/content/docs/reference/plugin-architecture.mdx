@@ -48,9 +48,9 @@ A TypeScript plugin exports `definePlugin({ manifest, ... })` and is loaded by n
 | Platform | Gives other plugins storage, state, locks and cron on one host: Cloudflare, Vercel, Netlify, Node. | Node and in-memory, in `@otso/core` |
 | Preset | Maps a Microformats post to files for a site generator. | `@otso/plugin-preset-markdown` |
 | Endpoint | Serves a protocol over HTTP. | `@otso/plugin-micropub` (Micropub and its media endpoint) |
-| Syndicator | Sends posts to a network with a link back, and reads replies back. | Planned |
+| Syndicator | Sends posts to a network with a link back, and reads replies back. | `@otso/plugin-syndicate-mastodon` and `@otso/plugin-syndicate-bluesky` send posts, photos and threads; reading replies back is planned |
 | Importer | Brings posts from a network back to your site (PESOS). | Planned |
-| Notifier | Acts on events: send Webmentions, ping WebSub. | Planned |
+| Notifier | Acts on events: send Webmentions, ping WebSub. | `@otso/plugin-delivery` (Webmentions and the delivery queue), `@otso/plugin-websub` |
 | Auth | Issues or checks tokens. | `@otso/plugin-auth-introspection` checks tokens; issuing them is planned |
 | App feature | A module built into the apps. | Publishing, in the apps |
 

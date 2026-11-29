@@ -9,7 +9,6 @@ import { createMicropubHandler } from './micropub';
 export { createMicropubHandler, timestamp, type MicropubOptions } from './micropub';
 export { createMediaHandler, serveMedia, storeMedia, mediaKind, MAX_MEDIA_BYTES } from './media';
 export * from './micropub-list';
-export * from './syndication-thread';
 
 export interface MicropubSettings {
 	path: string;

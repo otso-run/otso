@@ -355,6 +355,46 @@ importers:
         specifier: ^5.7.3
         version: 5.9.3
 
+  packages/plugin-delivery:
+    dependencies:
+      '@otso/core':
+        specifier: workspace:*
+        version: link:../otso-core
+      '@otso/plugin-preset-markdown':
+        specifier: workspace:*
+        version: link:../plugin-preset-markdown
+      hast-util-from-html:
+        specifier: ^2.0.3
+        version: 2.0.3
+      marked:
+        specifier: ^16.4.1
+        version: 16.4.2
+    devDependencies:
+      '@otso/plugin-auth-introspection':
+        specifier: workspace:*
+        version: link:../plugin-auth-introspection
+      '@otso/plugin-micropub':
+        specifier: workspace:*
+        version: link:../plugin-micropub
+      '@otso/plugin-store-files':
+        specifier: workspace:*
+        version: link:../plugin-store-files
+      '@otso/plugin-syndicate-mastodon':
+        specifier: workspace:*
+        version: link:../plugin-syndicate-mastodon
+      '@otso/testkit':
+        specifier: workspace:*
+        version: link:../otso-testkit
+      '@types/bun':
+        specifier: ^1.4.5
+        version: 1.4.5
+      '@types/hast':
+        specifier: ^3.0.4
+        version: 3.0.4
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+
   packages/plugin-micropub:
     dependencies:
       '@otso/core':
@@ -434,6 +474,54 @@ importers:
         version: 5.9.3
 
   packages/plugin-store-github:
+    dependencies:
+      '@otso/core':
+        specifier: workspace:*
+        version: link:../otso-core
+    devDependencies:
+      '@otso/testkit':
+        specifier: workspace:*
+        version: link:../otso-testkit
+      '@types/bun':
+        specifier: ^1.4.5
+        version: 1.4.5
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+
+  packages/plugin-syndicate-bluesky:
+    dependencies:
+      '@otso/core':
+        specifier: workspace:*
+        version: link:../otso-core
+    devDependencies:
+      '@otso/testkit':
+        specifier: workspace:*
+        version: link:../otso-testkit
+      '@types/bun':
+        specifier: ^1.4.5
+        version: 1.4.5
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+
+  packages/plugin-syndicate-mastodon:
+    dependencies:
+      '@otso/core':
+        specifier: workspace:*
+        version: link:../otso-core
+    devDependencies:
+      '@otso/testkit':
+        specifier: workspace:*
+        version: link:../otso-testkit
+      '@types/bun':
+        specifier: ^1.4.5
+        version: 1.4.5
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+
+  packages/plugin-websub:
     dependencies:
       '@otso/core':
         specifier: workspace:*

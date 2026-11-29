@@ -2,7 +2,7 @@ import { marked } from 'marked';
 import { ContentStoreError, ProtocolError, profileUrl, type AuthProvider, type ContentStoreFactory, type Fetcher, type MediaStore, type Properties, type RequestScope, type SavedPost, type SyndicationTarget, type UpdateOperations } from '@otso/core';
 import { channels, channelValue, CITATIONS, createDocument, documentMetadata, documentPreviousUrls, POST_TYPE_PLURALS, POST_TYPE_SPECS, postFolder, postPath, QUILL_TYPES, readDocument, ROOT_TYPES, sanitizePublishingHtml, setDocumentPreviousUrls, SLUG_PATTERN, updateDocument, validateQuill, validPostParams, type QuillType } from '@otso/plugin-preset-markdown';
 import { decodeCursor, encodeCursor, listedFiles, listPosts, postTypeFolders, type ReadPost } from './micropub-list';
-import { invalidThreadProperty, threadConfig } from './syndication-thread';
+import { invalidThreadProperty, threadConfig } from '@otso/core';
 import { boundedBody, mediaKind, storeMedia } from './media';
 
 export interface MicropubOptions {
