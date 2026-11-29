@@ -12,7 +12,9 @@ struct CaptureView: View {
     @State private var saved = false
     @State private var problem: String?
     /// One id per capture, so tapping Save again after a dropped connection never saves twice.
+    /// Edited after a failed try, it gets a new id: the server keeps the first version of an id, and the edits would be lost.
     @State private var id = UUID()
+    @State private var sent: [String]?
     @FocusState private var focused: Bool
 
     private var url: URL? { try? WebURL.parse(link.trimmingCharacters(in: .whitespacesAndNewlines)) }
@@ -71,6 +73,9 @@ struct CaptureView: View {
         guard let client = store.otso.client else { problem = "Pair with your Mac in Settings → Otso Server first."; return }
         saving = true; defer { saving = false }
         do {
+            let payload = [text, url?.absoluteString ?? "", url == nil ? "" : title]
+            if let sent, sent != payload { id = UUID() }
+            sent = payload
             _ = try await client.capture(id: id, text: text, url: url, title: url == nil ? nil : title)
             problem = nil
             saved = true

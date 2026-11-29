@@ -161,6 +161,8 @@ private fun ShareSheet(store: AppStore, initial: Draft?, onFinish: () -> Unit) {
     var kindMenu by remember { mutableStateOf(false) }
     var describing by remember { mutableStateOf<Attachment?>(null) }
     var kept by remember { mutableStateOf(false) }
+    var captureId by remember { mutableStateOf<String?>(null) }
+    var captureSent by remember { mutableStateOf<List<String>?>(null) }
 
     fun fail(message: String) { failure = message; haptics.performHapticFeedback(HapticFeedbackType.Reject) }
     fun close() {
@@ -207,6 +209,10 @@ private fun ShareSheet(store: AppStore, initial: Draft?, onFinish: () -> Unit) {
     }
     fun capture() {
         val d = draft ?: return
+        val payload = listOf(d.content, if (d.kind.hasTarget) d.target else "", d.title)
+        // Edited after a failed try, it gets a new id: the server keeps the first version of an id.
+        if (captureSent != null && captureSent != payload) captureId = java.util.UUID.randomUUID().toString()
+        captureSent = payload
         val client = store.otso.client ?: run { fail("Pair with your Mac in Otso → Settings → Otso Server first."); return }
         val url = if (d.kind.hasTarget) WebUrl.parseOrNull(d.target) else null
         failure = null
@@ -214,7 +220,7 @@ private fun ShareSheet(store: AppStore, initial: Draft?, onFinish: () -> Unit) {
         scope.launch {
             try {
                 // Photos stay behind: capture takes text and links.
-                client.capture(d.id, d.content, url, if (url == null) null else d.title)
+                client.capture(captureId ?: d.id, d.content, url, if (url == null) null else d.title)
                 done = true
                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                 close()
