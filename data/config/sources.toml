@@ -948,6 +948,91 @@ SELECT
 FROM threads
 """
 
+[[sources]]
+name = "chatgpt"
+enabled = true
+db_path = "chatgpt/chronicle/chronicle.db"
+category = "ai"
+
+[[sources.queries]]
+table = "conversations"
+entry_type = "conversation"
+action_type = "CommunicateAction"
+object_type = "Conversation"
+sql = """
+SELECT
+    id as external_id,
+    COALESCE(title, 'Untitled') as title,
+    SUBSTR(COALESCE(NULLIF(transcript, ''), summary, ''), 1, 20000) as content,
+    created_at as occurred_at,
+    'https://chatgpt.com/c/' || id as url
+FROM conversations
+WHERE created_at IS NOT NULL
+"""
+
+[[sources.queries]]
+table = "codex_tasks"
+entry_type = "conversation"
+action_type = "CommunicateAction"
+object_type = "Conversation"
+sql = """
+SELECT
+    'codex:' || id as external_id,
+    'Codex: ' || COALESCE(title, 'Untitled task') as title,
+    SUBSTR(COALESCE(NULLIF(transcript, ''), summary, ''), 1, 20000) as content,
+    created_at as occurred_at,
+    'https://chatgpt.com/codex/tasks/' || id as url
+FROM codex_tasks
+"""
+
+[[sources.queries]]
+table = "group_chats"
+entry_type = "conversation"
+action_type = "CommunicateAction"
+object_type = "Conversation"
+sql = """
+SELECT
+    'group:' || id as external_id,
+    COALESCE(name, 'Group chat') as title,
+    SUBSTR(COALESCE(transcript, ''), 1, 20000) as content,
+    created_at as occurred_at,
+    NULL as url
+FROM group_chats
+WHERE created_at IS NOT NULL
+"""
+
+[[sources.queries]]
+table = "pages"
+entry_type = "document"
+action_type = "CreateAction"
+object_type = "DigitalDocument"
+sql = """
+SELECT
+    'page:' || id as external_id,
+    COALESCE(title, 'Untitled page') as title,
+    COALESCE(content, '') as content,
+    created_at as occurred_at,
+    NULL as url
+FROM pages
+WHERE created_at IS NOT NULL
+"""
+
+[[sources.queries]]
+table = "library_files"
+entry_type = "file"
+action_type = "CreateAction"
+object_type = "MediaObject"
+sql = """
+SELECT
+    'file:' || id as external_id,
+    file_name as title,
+    TRIM(COALESCE(artifact_type, category, '') || ' ' || COALESCE(mime_type, '')) as content,
+    created_at as occurred_at,
+    NULL as url
+FROM library_files
+WHERE created_at IS NOT NULL
+"""
+
 # ============================================================================
 # CURATION
 # ============================================================================
