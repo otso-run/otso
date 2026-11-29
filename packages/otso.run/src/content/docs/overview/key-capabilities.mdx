@@ -55,13 +55,13 @@ Running `otso` with no arguments opens one app with Sources, Sync now, Import, S
 
 <div class="otso-planned-grid">
 	<Planned title="Compose and publish">
-		Write notes, articles, photos and replies, publish to your own site over Micropub, and cross-post to Mastodon or Bluesky. `otso publish` is a placeholder.
+		Write notes, articles, photos and replies, publish and cross-post from the command line. `otso publish` is a placeholder; posting works from the Otso app, and the server side is below.
 	</Planned>
 	<Planned title="Search from the terminal">
 		`otso search` is a placeholder that points you to Otso Search.
 	</Planned>
-	<Planned title="Webmentions">
-		Send and receive replies, likes and reposts, and show them on your own site.
+	<Planned title="A publishing server you can host" status="in progress">
+		Plugins for your own website: Micropub with photo uploads, sign-in with a passkey (IndieAuth), Webmentions sent and received, copies to Mastodon and Bluesky with replies read back, WebSub, and an importer for what you post on those networks. They are built and tested and run from a checkout on Node or Cloudflare Workers. They aren't on npm and haven't been run on a live site from this repository. See [Run your own publishing server](/guides/publishing-server/).
 	</Planned>
 	<Planned title="Enrichment">
 		Readable copies of saved pages, alt text, tags and summaries.
@@ -75,7 +75,7 @@ Running `otso` with no arguments opens one app with Sources, Sync now, Import, S
 	<Planned title="Otso for iPhone and Android" status="in progress">
 		A Micropub client: sign in with your domain and post notes, photos, articles and more. It works when built from source, isn't in the App Store yet, and the Android app hasn't been run on a device. Pair it with `otso pair` to search your archive, see the same day in earlier years and check sources from the phone. See [iPhone and iPad](/reference/apps/ios/).
 	</Planned>
-	<Planned title="Plugins, SDK and desktop app">
-		A plugin interface, a TypeScript SDK, and a desktop shell.
+	<Planned title="Sources as plugins, SDK and desktop app">
+		Sources and search projections as plugins (today a source is a connector in the repo), a TypeScript SDK, and a desktop shell. The plugin host itself exists: see [Plugin Architecture](/reference/plugin-architecture/).
 	</Planned>
 </div>
