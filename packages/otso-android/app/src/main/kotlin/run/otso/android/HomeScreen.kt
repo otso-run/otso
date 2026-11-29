@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -93,7 +94,7 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(store: AppStore, openSettings: () -> Unit) {
+fun HomeScreen(store: AppStore, openSettings: () -> Unit, openArchive: (() -> Unit)? = null) {
     var search by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var askingForUrl by remember { mutableStateOf(false) }
@@ -135,6 +136,7 @@ fun HomeScreen(store: AppStore, openSettings: () -> Unit) {
                     actions = {
                         if (searching) IconButton(onClick = { searching = false; search = "" }) { Icon(Icons.Outlined.Close, "Close Search") }
                         else IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search") }
+                        openArchive?.let { IconButton(onClick = it, modifier = Modifier.testTag("archive")) { Icon(Icons.Outlined.Inventory2, "Archive") } }
                         IconButton(onClick = openSettings, modifier = Modifier.testTag("settings")) { Icon(Icons.Outlined.Settings, "Settings") }
                     },
                     scrollBehavior = scroll,
