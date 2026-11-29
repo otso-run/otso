@@ -242,6 +242,8 @@ describe('fastmail', () => {
     const { sources } = sandbox();
     const store: Record<string, any> = { e1: email('e1'), e2: email('e2', 'mb-junk') };
     let changes: any = null;
+    // Messages the paged query skips (as when mail is deleted mid-scan) but the server still has.
+    const hidden = new Set<string>();
     const calls = mockFetch([
       { match: /jmap\/session/, respond: () => ({ body: { apiUrl: 'https://api.fastmail.com/jmap/api/', username: 'me@example.com', primaryAccounts: { 'urn:ietf:params:jmap:mail': 'acc1' } } }) },
       {
@@ -251,15 +253,19 @@ describe('fastmail', () => {
           const out: any[] = [];
           for (const [name, args, id] of req.methodCalls) {
             if (name === 'Mailbox/get') out.push([name, { list: [{ id: 'mb-inbox', name: 'Inbox', role: 'inbox' }, { id: 'mb-junk', name: 'Junk Mail', role: 'junk' }] }, id]);
-            if (name === 'Email/query') out.push([name, { ids: Object.keys(store), total: Object.keys(store).length }, id]);
-            if (changes === 'expired' && name !== 'Mailbox/get' && name !== 'Email/query' && !(name === 'Email/get' && args['#ids'].name === 'Email/query')) {
+            if (name === 'Email/query') out.push([name, { ids: Object.keys(store).filter((i) => !hidden.has(i)), total: Object.keys(store).length }, id]);
+            if (changes === 'expired' && name !== 'Mailbox/get' && name !== 'Email/query' && !(name === 'Email/get' && (args.ids || args['#ids'].name === 'Email/query'))) {
               out.push(['error', { type: 'cannotCalculateChanges' }, id]);
               continue;
             }
             if (name === 'Email/changes') out.push([name, { oldState: args.sinceState, newState: 's2', hasMoreChanges: false, ...changes }, id]);
             if (name === 'Email/get') {
+              if (args.ids) {
+                out.push([name, { list: args.ids.filter((i: string) => store[i]).map((i: string) => ({ id: i })), notFound: args.ids.filter((i: string) => !store[i]) }, id]);
+                continue;
+              }
               const ref = args['#ids'];
-              const ids = ref.name === 'Email/query' ? Object.keys(store) : changes[ref.path.slice(1)];
+              const ids = ref.name === 'Email/query' ? Object.keys(store).filter((i) => !hidden.has(i)) : changes[ref.path.slice(1)];
               out.push([name, { state: 's1', list: ids.map((i: string) => store[i]).filter(Boolean) }, id]);
             }
           }
@@ -291,6 +297,16 @@ describe('fastmail', () => {
     await runSync('fastmail');
     rows = runTomlQueries('fastmail', sources);
     expect(rows.map((r: any) => r.title)).toEqual(['Edited']);
+
+    // A message the scan skipped but the server still has is kept.
+    store.e4 = email('e4');
+    changes = { created: ['e4'], updated: [], destroyed: [] };
+    await runSync('fastmail');
+    changes = 'expired';
+    hidden.add('e4');
+    await runSync('fastmail');
+    rows = runTomlQueries('fastmail', sources);
+    expect(rows.map((r: any) => r.title).sort()).toEqual(['Edited', 'Subject e4']);
   });
 });
 

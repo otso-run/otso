@@ -156,13 +156,12 @@ export function parseThread(data: any, file: string): Thread | null {
 
 export function messengerRows(t: Thread, me: string | null) {
   const others = t.participants.filter((p) => p !== me);
-  // The chat is identified by who is in it: the main export and the E2EE one
-  // name their folders differently but list the same people.
-  const chat = [...new Set(t.participants)].sort().join('\u0000') || t.title;
   return t.messages.map((m) => ({
-    // Keyed on the chat and the message itself, so the two exports line up.
-    // Attachment-only messages have no text, so they also key on what they carry.
-    source_id: `fbm-${shortHash(chat, m.at, m.sender, m.text || `${m.media.length}:${m.media.map((x) => x.split('/').pop()).join(',')}:${m.link ?? ''}`)}`,
+    // Keyed on the message itself (millisecond time, sender, text), which is
+    // the same in the main export and the E2EE one and doesn't change when a
+    // group gains or loses people. Attachment-only messages have no text, so
+    // they key on the files and link they carry instead.
+    source_id: `fbm-${shortHash(m.at, m.sender, m.text || `${m.media.length}:${m.media.map((x) => x.split('/').pop()).join(',')}:${m.link ?? ''}`)}`,
     type: m.sender === me ? 'SendAction' : 'ReceiveAction',
     source: 'facebook-messenger',
     additionalType: 'Message',

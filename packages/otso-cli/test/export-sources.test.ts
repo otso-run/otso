@@ -121,12 +121,11 @@ describe('facebook', () => {
     expect(res.stats.events).toEqual({ inserted: 1, updated: 1 });
   });
 
-  test('the same message at the same moment in two chats is kept twice', () => {
+  test('attachment-only messages are told apart, and keys survive a change in who is in the group', () => {
     const msg = { sender: 'Test User', text: '', at: 1700000000000, media: ['photos/a.jpg'], link: null, reactions: [] };
-    const a = messengerRows({ title: 'Sam', path: 'inbox/sam', participants: ['Sam Example', 'Test User'], messages: [msg] }, 'Test User');
-    const b = messengerRows({ title: 'Riley', path: 'inbox/riley', participants: ['Riley Other', 'Test User'], messages: [msg] }, 'Test User');
-    const c = messengerRows({ title: 'Sam', path: 'inbox/sam', participants: ['Sam Example', 'Test User'], messages: [{ ...msg, media: ['photos/b.jpg'] }] }, 'Test User');
-    expect(new Set([a[0].source_id, b[0].source_id, c[0].source_id]).size).toBe(3);
+    const thread = (participants: string[], m = msg) => messengerRows({ title: 'Group', path: 'inbox/group_1', participants, messages: [m] }, 'Test User')[0].source_id;
+    expect(thread(['Sam Example', 'Test User'])).not.toBe(thread(['Sam Example', 'Test User'], { ...msg, media: ['photos/b.jpg'] }));
+    expect(thread(['Sam Example', 'Test User'])).toBe(thread(['Sam Example', 'Riley Other', 'Test User']));
   });
 });
 
