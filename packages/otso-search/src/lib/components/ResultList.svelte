@@ -24,8 +24,15 @@
     heading: string | null;
   }
 
+  // The same record again, not merely the same title: messages in one
+  // conversation share a title and have no link, but say different things.
   const sameThing = (a: SearchResult, b: SearchResult) =>
-    a.source === b.source && a.title === b.title && (a.url ?? '') === (b.url ?? '') && !!a.title;
+    !!a.title &&
+    a.source === b.source &&
+    a.entry_type === b.entry_type &&
+    a.title === b.title &&
+    (a.url ?? '') === (b.url ?? '') &&
+    a.snippet === b.snippet;
 
   /**
    * Folds runs of identical results (the same page visited again, a song on
