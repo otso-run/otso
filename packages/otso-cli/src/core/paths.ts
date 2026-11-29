@@ -70,6 +70,8 @@ export interface Settings {
   gitAuthors?: string[];
   /** reMarkable desktop app data folder, if not the default. */
   remarkableDir?: string;
+  /** The address phones use to reach Otso Search on this Mac, for `otso pair` (e.g. a tailnet URL). */
+  searchUrl?: string;
 }
 
 export function readSettings(): Settings {

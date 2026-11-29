@@ -218,6 +218,9 @@ importers:
       smol-toml:
         specifier: ^1.3.1
         version: 1.4.2
+      uqr:
+        specifier: 0.1.2
+        version: 0.1.2
       zod:
         specifier: ^3.24.2
         version: 3.25.76
@@ -3791,6 +3794,9 @@ packages:
         optional: true
       uploadthing:
         optional: true
+
+  uqr@0.1.2:
+    resolution: {integrity: sha512-MJu7ypHq6QasgF5YRTjqscSzQp/W11zoUk6kvmlH+fmWEs63Y0Eib13hYFwAzagRJcVY8WVnlV+eBDUGMJ5IbA==}
 
   utif2@4.1.0:
     resolution: {integrity: sha512-+oknB9FHrJ7oW7A2WZYajOcv4FcDR4CfoGB0dPNfxbi4GO05RRnFmt5oa23+9w32EanrYcSJWspUiJkLMs+37w==}
@@ -8320,6 +8326,8 @@ snapshots:
       node-fetch-native: 1.6.7
       ofetch: 1.4.1
       ufo: 1.6.1
+
+  uqr@0.1.2: {}
 
   utif2@4.1.0:
     dependencies:
