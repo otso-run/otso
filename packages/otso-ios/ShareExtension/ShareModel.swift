@@ -45,6 +45,10 @@ final class ShareModel {
 
     var canPublish: Bool { account != nil && busy == nil && outcome == nil }
 
+    /// The draft's id until a failed capture is edited; then a new one, since the server keeps the first version of an id.
+    private var captureID: UUID?
+    private var captureSent: [String]?
+
     private var captureURL: URL? {
         guard draft.kind.hasLink else { return nil }
         return try? WebURL.parse(draft.target)
@@ -251,7 +255,10 @@ final class ShareModel {
         busy = .captured; defer { busy = nil }
         do {
             let url = captureURL
-            _ = try await client.capture(id: draft.id, text: draft.content, url: url, title: url == nil ? nil : draft.title)
+            let payload = [draft.content, url?.absoluteString ?? "", url == nil ? "" : draft.title]
+            if let captureSent, captureSent != payload { captureID = UUID() }
+            captureSent = payload
+            _ = try await client.capture(id: captureID ?? draft.id, text: draft.content, url: url, title: url == nil ? nil : draft.title)
             await done(.captured)
         } catch {
             fail(error.localizedDescription)
