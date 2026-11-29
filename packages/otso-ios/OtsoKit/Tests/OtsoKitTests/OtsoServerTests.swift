@@ -53,6 +53,14 @@ final class OtsoServerTests: XCTestCase {
         XCTAssertEqual(OtsoSnippet.parts(page.results[0].snippet), [.init(text: "<b> ", highlighted: false), .init(text: "tea", highlighted: true), .init(text: " & cake", highlighted: false)])
     }
 
+    func testSearchEncodesPlusSoServersDoNotReadASpace() async throws {
+        let client = OtsoServerClient(api: api, token: "otso_t", transport: { [self] req in
+            XCTAssertTrue(req.url!.absoluteString.contains("q=C%2B%2B"), req.url!.absoluteString)
+            return reply(req, #"{"query":"C++","results":[],"facets":[],"total":0,"nextOffset":null}"#)
+        })
+        _ = try await client.search("C++")
+    }
+
     func testOnThisDayUsesThePhonesDay() {
         let date = ISO8601DateFormatter().date(from: "2026-03-02T02:00:00Z")!
         let items = OtsoServerClient.dayQuery(date, timeZone: TimeZone(identifier: "America/New_York")!)

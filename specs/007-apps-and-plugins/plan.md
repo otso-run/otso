@@ -1,6 +1,6 @@
 # Apps and plugins
 
-Status: agreed 2026-11-29. The import of the mobile apps is in progress; everything else here is planned.
+Status: agreed 2026-11-29. The mobile apps are imported. The plugin core and the publishing plugins (Micropub, media, stores, the Markdown preset, token auth, delivery, Mastodon, Bluesky, WebSub) are in `packages/`; the table below says what is built.
 
 ## Summary
 
@@ -20,13 +20,14 @@ Otso has one plugin model across the CLI, servers and apps. The stable part is a
 | --- | --- | --- | --- |
 | Source | Pulls one service into its SQLite database | CLI, server | The connectors in `otso-cli/src/connectors` |
 | Projection | Turns source rows into events and search documents | indexer | `sources.toml` queries |
-| Store | Reads and writes posts or files (GitHub, file system, R2, S3) | server | Planned |
-| Platform | Gives other plugins blobs, state, leases and cron on one host (Cloudflare, Vercel, Netlify, Node) | server | Planned |
-| Preset | Maps mf2 JSON to files on disk | server | Planned |
-| Syndicator | Plans, then sends posts to a network, and reads replies back | server | Planned |
+| Store | Reads and writes posts or files (GitHub, file system, R2, S3) | server | `plugin-store-github`, `plugin-store-files` |
+| Platform | Gives other plugins blobs, state, leases and cron on one host (Cloudflare, Vercel, Netlify, Node) | server | Memory and Node in `otso-core`; others planned |
+| Preset | Maps mf2 JSON to files on disk | server | `plugin-preset-markdown` |
+| Endpoint | Serves a protocol over HTTP (Micropub, media) | server | `plugin-micropub` |
+| Syndicator | Plans, then sends posts to a network, and reads replies back | server | `plugin-syndicate-mastodon`, `plugin-syndicate-bluesky` send; reading replies back is planned |
 | Importer (PESOS) | Brings silo posts back as site posts | server | Planned |
-| Notifier | Acts on events (Webmention send, WebSub ping) | server | Planned |
-| Auth | Issues or checks tokens | server | Planned |
+| Notifier | Acts on events (Webmention send, WebSub ping) | server | `plugin-delivery`, `plugin-websub` |
+| Auth | Issues or checks tokens | server | `plugin-auth-introspection` checks; issuing is planned |
 | App feature | A module built into the apps, switched on when a site or Otso server advertises the matching contract | iOS, Android | Publish (Micropub) |
 
 - **Core, always in this repo:** the three contracts, `@otso/core` (plugin host, events, scheduler, settings and secrets, the mf2 post model), the indexer and search, `OtsoKit` (Swift) and `otso-android/core` (Kotlin), and first-party plugins.
