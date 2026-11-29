@@ -1,6 +1,6 @@
 ---
 title: iPhone and iPad
-description: The Otso app posts to your own website over Micropub. Search and archive features are planned.
+description: The Otso app posts to your own website over Micropub, and searches your Otso archive from the phone.
 sidebar:
   order: 4
   badge:
@@ -8,7 +8,7 @@ sidebar:
     variant: default
 banner:
   content: |
-    <strong>In progress.</strong> Publishing works when you build the app from source. It isn't in the App Store yet, and search and the archive features below are planned. <a href="/overview/key-capabilities/">See what works today</a>.
+    <strong>In progress.</strong> Publishing works when you build the app from source. It isn't in the App Store yet. Searching your archive from the phone is new and early. <a href="/overview/key-capabilities/">See what works today</a>.
 ---
 
 import Planned from '../../../../components/Planned.astro';
@@ -29,22 +29,34 @@ The Otso app is a Micropub client: sign in with your own website and post to it.
 
 To build it, open `packages/otso-ios/Otso.xcodeproj` in Xcode and run the `Otso` scheme. The [README](https://github.com/otso-run/otso/tree/main/packages/otso-ios#readme) covers signing, tests and the IndieAuth client page.
 
-## Connect to Otso
+## Your archive in the app <Status is="in progress" />
 
-The app will be able to connect to Otso Search as well as to your website. You pair it once by scanning a code from `otso pair` on the Mac that runs search. Each feature turns on only when the server it needs offers it.
+The app can connect to Otso Search on your Mac as well as to your website, or to Otso Search alone. Each feature turns on only when the server offers it.
+
+1. On the Mac that runs Otso Search, save the address your phone can reach it at, then pair:
+
+   ```sh
+   otso config set search-url https://my-mac.example.ts.net:5180
+   otso pair
+   ```
+
+2. Scan the code it shows with the phone's camera, or paste the link it prints in **Settings → Otso Server**, and confirm.
+
+`otso pair` makes a new token for the phone. Only a hash of it stays on the Mac, and the phone keeps it in the Keychain. Nothing goes through a cloud service: the phone talks straight to your Mac, so it needs to reach that address, for example over [Tailscale](https://tailscale.com/). `otso tokens` lists paired phones, and `otso tokens revoke <id>` removes one.
+
+- **Search** everything Otso has saved, with matches highlighted, and open any entry in full.
+- **On this day**: the same day in earlier years, across all your sources.
+- **Sources**: how much each source holds, its date range, when it last synced and whether that failed, and which sources have gone quiet.
+- **Archive** a source you've stopped using, if the phone was paired with the archive scope (the default).
+
+The app talks to the [Otso API](/reference/apis-endpoints/).
 
 <div class="otso-planned-grid">
-	<Planned title="Search">
-		Search every source from the phone, filter by source and date, open a result, and keep recent results offline.
+	<Planned title="Offline results and a widget">
+		Keep recent results on the phone, and a widget for the same day in past years.
 	</Planned>
-	<Planned title="Timeline and On this day">
-		One day across all your sources, with a widget for the same day in past years.
-	</Planned>
-	<Planned title="Sources and sync status">
-		When each source last synced, how much it holds, coverage gaps, and a notification when a source goes quiet.
-	</Planned>
-	<Planned title="Archive and schedule">
-		Archive a source, and choose what each Mac syncs and how often.
+	<Planned title="Schedule">
+		Choose what each Mac syncs and how often.
 	</Planned>
 	<Planned title="Run a sync">
 		Start a sync or an index run and watch its progress.
