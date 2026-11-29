@@ -355,6 +355,25 @@ importers:
         specifier: ^5.7.3
         version: 5.9.3
 
+  packages/plugin-chat:
+    dependencies:
+      '@otso/core':
+        specifier: workspace:*
+        version: link:../otso-core
+    devDependencies:
+      '@otso/plugin-auth-introspection':
+        specifier: workspace:*
+        version: link:../plugin-auth-introspection
+      '@otso/testkit':
+        specifier: workspace:*
+        version: link:../otso-testkit
+      '@types/bun':
+        specifier: ^1.4.5
+        version: 1.4.5
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+
   packages/plugin-delivery:
     dependencies:
       '@otso/core':

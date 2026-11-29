@@ -25,6 +25,7 @@ Otso's publishing plugins give a website the IndieWeb endpoints it needs, withou
 | Bring what you post on Mastodon and Bluesky back to your site | `@otso/plugin-import-social` |
 | Take email signups for a Buttondown newsletter from your own pages | `@otso/plugin-newsletter-buttondown` |
 | Let an AI client you approve write and edit posts (MCP) | `@otso/plugin-mcp` |
+| Give your own apps an assistant that answers with a model you choose and can write and edit posts | `@otso/plugin-chat` |
 
 Each package has a README in [`packages/`](https://github.com/otso-run/otso/tree/main/packages) with its settings.
 
@@ -110,5 +111,6 @@ await kit.scheduled();
 - Platforms other than Node and Cloudflare Workers.
 - Importing from a Mastodon or Bluesky account export.
 - Publishing from the command line: `otso publish` is still a placeholder.
+- A chat page or chat in the apps. The chat plugin is an endpoint to call; it keeps no conversations.
 
 How the pieces fit is in [Plugin Architecture](/reference/plugin-architecture/).
