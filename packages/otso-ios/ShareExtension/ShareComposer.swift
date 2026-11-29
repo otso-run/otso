@@ -1,6 +1,6 @@
 import SwiftUI
 import PhotosUI
-import QuillCore
+import OtsoKit
 
 /// A full post editor for whatever was shared: link, title, description, note, photos, tags and the site's options.
 struct ShareComposer: View {
@@ -26,7 +26,7 @@ struct ShareComposer: View {
                     }
                 }
                 if model.account == nil {
-                    Section { Label("Sign in to Quill to publish.", systemImage: "person.crop.circle.badge.exclamationmark").font(.footnote).foregroundStyle(.secondary) }
+                    Section { Label("Sign in to Otso to publish.", systemImage: "person.crop.circle.badge.exclamationmark").font(.footnote).foregroundStyle(.secondary) }
                 }
                 if model.loading {
                     Section { ProgressView().frame(maxWidth: .infinity) }

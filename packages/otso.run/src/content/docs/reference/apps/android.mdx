@@ -1,0 +1,22 @@
+---
+title: Android
+description: The Otso app for Android, a Micropub client built alongside the iPhone app.
+sidebar:
+  order: 5
+  badge:
+    text: In progress
+    variant: default
+banner:
+  content: |
+    <strong>In progress.</strong> The Android app builds in CI but hasn't been run on a device yet. <a href="/overview/key-capabilities/">See what works today</a>.
+---
+
+import Planned from '../../../../components/Planned.astro';
+
+The Android app is a Kotlin and Compose port of the [iPhone app](/reference/apps/ios/), with the same post types, drafts, share target and shortcuts. Its Micropub and IndieAuth code is in a separate `core` module with its own tests. The code is in [`packages/otso-android`](https://github.com/otso-run/otso/tree/main/packages/otso-android).
+
+Build it with `./gradlew :app:assembleDebug` in that folder, or download the debug APK from the Android workflow's latest run.
+
+<Planned title="Connect to Otso">
+	Search, timeline, sync status and capture, as planned for the iPhone app, once they work there.
+</Planned>

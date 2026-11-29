@@ -2,7 +2,7 @@ import UIKit
 import ImageIO
 import Observation
 import UniformTypeIdentifiers
-import QuillCore
+import OtsoKit
 
 /// The post being made from shared content, and the two ways out of the sheet: save it as a draft or publish it.
 @MainActor @Observable
@@ -203,8 +203,8 @@ final class ShareModel {
 
     func publish() async {
         guard busy == nil else { return }
-        guard let account, let client else { return fail("Sign in to Quill to publish.") }
-        guard account.permits("create") else { return fail("Your site didn’t allow posting. Sign in again in Quill.") }
+        guard let account, let client else { return fail("Sign in to Otso to publish.") }
+        guard account.permits("create") else { return fail("Your site didn’t allow posting. Sign in again in Otso.") }
         do { try Payload.validate(draft) } catch { return fail(error.localizedDescription) }
         failure = nil
         busy = .published; defer { busy = nil }
@@ -228,7 +228,7 @@ final class ShareModel {
             await done(.published)
         } catch {
             self.draft = draft
-            fail(error.localizedDescription + " It’s saved in Quill’s drafts.")
+            fail(error.localizedDescription + " It’s saved in Otso’s drafts.")
         }
     }
 

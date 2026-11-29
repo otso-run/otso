@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "QuillAndroid"
+rootProject.name = "OtsoAndroid"
 include(":core", ":app")

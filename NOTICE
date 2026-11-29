@@ -1,0 +1,18 @@
+Otso
+Copyright 2025-2026 Casey Gollan and contributors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+Mobile apps (packages/otso-ios, packages/otso-android)
+
+The Otso apps for iPhone, iPad and Android began as Quill Native, a native
+Micropub client, and were moved into this repository in November 2026.
+
+They are based on the features of Quill, Copyright 2013-2016 Aaron Parecki and
+contributors, licensed under the Apache License, Version 2.0.
+Original project: https://github.com/aaronpk/Quill
+
+The SwiftUI and Kotlin implementations are new. Micropub property conventions
+(including p3k-content-type) and the feature inventory were researched from the
+original project at commit 3cabff0c599439864fe82f6d923c11c7a69aa58b. No Quill
+source code, artwork or icon is included. The Apache License grants no rights to
+the Quill name.

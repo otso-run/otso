@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 import json
 from pathlib import Path
-LOG=Path('/private/tmp/quill-fixture-requests.jsonl')
+LOG=Path('/private/tmp/otso-fixture-requests.jsonl')
 POSTS=[
     {'type':['h-entry'],'properties':{'url':['http://localhost:8765/posts/heron'],'photo':[{'value':'http://localhost:8765/photo.jpg','alt':'A heron on the river'}],'published':['2026-11-15T09:00:00Z']}},
     {'type':['h-entry'],'properties':{'url':['http://localhost:8765/posts/coffee'],'content':['Trying the new café on Atlantic'],'category':['food'],'published':['2026-11-14T09:00:00Z']}},
@@ -22,7 +22,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         query=parse_qs(urlparse(self.path).query)
         if urlparse(self.path).path=='/photo.jpg':
-            body=(Path(__file__).resolve().parents[1]/'QuillNative/Assets.xcassets/AppIcon.appiconset/AppIcon.png').read_bytes()
+            body=(Path(__file__).resolve().parents[1]/'Otso/Assets.xcassets/AppIcon.appiconset/AppIcon.png').read_bytes()
             self.send_response(200); self.send_header('Content-Type','image/png'); self.end_headers(); self.wfile.write(body); return
         if query.get('q')==['config']:
             self.reply({'media-endpoint':'http://localhost:8765/media','syndicate-to':[{'uid':'social','name':'Social test'}],'channels':['notes','events'],'visibility':['public','unlisted','private'],'post-types':[{'type':kind,'name':kind.title()} for kind in ['note','photo','reply','article','bookmark','like','repost','event','review','itinerary','code','weight','exercise']]})
@@ -41,5 +41,5 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=='/media': self.reply({},201,{'Location':'http://localhost:8765/photo.jpg'})
         else: self.reply({},201,{'Location':'http://localhost:8765/posts/test'})
 if __name__=='__main__':
-    print('Quill fixture listening on http://localhost:8765',flush=True)
+    print('Otso fixture listening on http://localhost:8765',flush=True)
     ThreadingHTTPServer(('127.0.0.1',8765),Handler).serve_forever()

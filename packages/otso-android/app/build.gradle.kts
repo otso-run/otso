@@ -6,19 +6,19 @@ plugins {
 }
 
 android {
-    namespace = "com.quillnative.android"
+    namespace = "run.otso.android"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.quillnative.android"
+        applicationId = "run.otso.app"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
         versionName = "0.1"
         // IndieAuth client ID: the page that describes the app, as on iOS.
-        buildConfigField("String", "QUILL_CLIENT_ID", "\"${providers.gradleProperty("quillClientId").getOrElse("https://otso.run/app/")}\"")
+        buildConfigField("String", "OTSO_CLIENT_ID", "\"${providers.gradleProperty("otsoClientId").getOrElse("https://www.otso.run/app/")}\"")
         // GitHub OAuth app for Drafts on GitHub (device flow, no secret). Empty means token sign-in only.
-        buildConfigField("String", "QUILL_GITHUB_CLIENT_ID", "\"${providers.gradleProperty("quillGitHubClientId").getOrElse("")}\"")
+        buildConfigField("String", "OTSO_GITHUB_CLIENT_ID", "\"${providers.gradleProperty("otsoGitHubClientId").getOrElse("")}\"")
     }
 
     buildTypes {

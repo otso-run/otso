@@ -1,14 +1,10 @@
-# Quill Native for iOS
+# Otso for iPhone and iPad
 
 A Micropub client for iPhone and iPad. Sign in with your own website and post to it. Based on the features of [Aaron Parecki’s Quill](https://github.com/aaronpk/Quill). iOS 17 or later; Liquid Glass on iOS 26 and 27.
 
-## Screenshots
+This app started as Quill Native and moved into the Otso monorepo in November 2026. It is not in the App Store yet: build it from source.
 
-| | | | |
-|---|---|---|---|
-| <img src="../docs/screenshots/home-library.png" alt="Home list with drafts and synced posts" width="200"> | <img src="../docs/screenshots/composer-note.png" alt="Note composer with the keyboard up" width="200"> | <img src="../docs/screenshots/home-dark.png" alt="Home list in dark mode" width="200"> | <img src="../docs/screenshots/share-sheet.png" alt="Share extension editor over Safari" width="200"> |
-
-More on the [website](https://otso.run/app/).
+More on the [website](https://www.otso.run/reference/apps/ios/).
 
 ## Use
 
@@ -25,11 +21,11 @@ Enter your domain and tap **Sign In**. The app finds your site’s IndieAuth and
 
 Post types: note, photo, reply and RSVP, article, bookmark, like, repost, event, review, itinerary, code, weight, exercise.
 
-Also: a share extension that saves text, links and images as drafts; Shortcuts actions (**New Note**, **New Bookmark**, **Open Draft**); and links such as `quill-native://reply?reply=https%3A%2F%2Fexample.com%2Fpost`.
+Also: a share extension that saves text, links and images as drafts; Shortcuts actions (**New Note**, **New Bookmark**, **Open Draft**); and links such as `otso://reply?reply=https%3A%2F%2Fexample.com%2Fpost`.
 
 ## Build
 
-Everything here lives in `ios/`; run the commands below from that folder. Open `QuillNative.xcodeproj`, choose the `QuillNative` scheme, and run. The only package is Apple’s [swift-markdown](https://github.com/swiftlang/swift-markdown), which the article editor uses to style Markdown as you type.
+Everything here lives in `packages/otso-ios/`; run the commands below from that folder. Open `Otso.xcodeproj`, choose the `Otso` scheme, and run. The only package is Apple’s [swift-markdown](https://github.com/swiftlang/swift-markdown), which the article editor uses to style Markdown as you type.
 
 For a device, copy `Config/Signing.local.example.xcconfig` to `Config/Signing.local.xcconfig` and set your team ID. Use your own bundle IDs and App Group, and change `SharedStorage.group` and both entitlement files to match. Then:
 
@@ -41,33 +37,33 @@ After adding source files, regenerate the project with `python3 scripts/generate
 
 ## IndieAuth client ID
 
-IndieAuth identifies an app by a public URL that lists its redirect address. This app uses `https://otso.run/app/`, which is [`docs/index.html`](../docs/index.html) served by GitHub Pages (repository **Settings → Pages →** deploy from `main`, folder `/docs`).
+IndieAuth identifies an app by a public URL that lists its redirect address. This app uses `https://www.otso.run/app/`, which the otso.run site serves from [`packages/otso.run/src/content/docs/app.mdx`](../otso.run/src/content/docs/app.mdx).
 
-A fork should host its own copy and set `QUILL_CLIENT_ID` in `Config/Signing.local.xcconfig`:
+A fork should host its own copy and set `OTSO_CLIENT_ID` in `Config/Signing.local.xcconfig`:
 
 ```
-QUILL_CLIENT_ID = https:/$()/example.com/quill/
+OTSO_CLIENT_ID = https:/$()/example.com/otso/
 ```
 
-The page must contain `<link rel="redirect_uri" href="quill-native://oauth">`.
+The page must contain `<link rel="redirect_uri" href="otso://oauth">`.
 
 ## GitHub sign-in
 
-Drafts on GitHub signs in with GitHub’s [device flow](https://docs.github.com/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow), which needs only a public client ID and no secret. Create an OAuth app (GitHub **Settings → Developer settings → OAuth Apps**), tick **Enable Device Flow**, and set its client ID:
+Drafts on GitHub signs in with GitHub’s [device flow](https://docs.github.com/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow), which needs only a public client ID and no secret. Create an OAuth app (GitHub **Settings → Developer settings → OAuth Apps**), tick **Enable Device Flow**, and set its client ID in `Config/Signing.local.xcconfig`:
 
 ```
-QUILL_GITHUB_CLIENT_ID = Ov23li...
+OTSO_GITHUB_CLIENT_ID = Ov23li...
 ```
 
-Without one, the app offers only a personal access token. A fine-grained token with read and write access to **Contents** on one repository is the narrowest choice.
+The project doesn't ship a client ID yet. Without one, the app offers only a personal access token. A fine-grained token with read and write access to **Contents** on one repository is the narrowest choice.
 
 ## Test
 
 ```sh
-swift test --package-path QuillCore
+swift test --package-path OtsoKit
 ```
 
-UI tests run on the `QuillNative` scheme against a local fixture, which they sign in to automatically. Start it first:
+UI tests run on the `Otso` scheme against a local fixture, which they sign in to automatically. Start it first:
 
 ```sh
 python3 scripts/fixture_server.py
@@ -81,4 +77,4 @@ Tokens stay in the device Keychain. Drafts and their photos stay in the app’s 
 
 ## Credits
 
-Quill is by Aaron Parecki and contributors, Apache License 2.0. This is a new native implementation of compatible Micropub requests. See [`NOTICE`](../NOTICE) and [`LICENSE`](../LICENSE). Design notes are in [docs/design.md](../docs/design.md).
+Quill is by Aaron Parecki and contributors, Apache License 2.0. This is a new native implementation of compatible Micropub requests, and contains no Quill code or artwork. See [`NOTICE`](../../NOTICE) and [`LICENSE`](../../LICENSE). Design notes are in [DESIGN.md](DESIGN.md).
