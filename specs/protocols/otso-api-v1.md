@@ -57,13 +57,15 @@ An **entry** is one item in the archive:
   "title": "Notes on sourdough hydration",
   "snippet": "tags: <mark>sourdough</mark> hydration",
   "date": "2012-01-30T10:38:08.000Z",
-  "url": "https://example.org/notes"
+  "url": "https://example.org/notes",
+  "image": null
 }
 ```
 
 - `id` is stable until the index is rebuilt with `otso index --fresh`.
 - `snippet` is HTML-escaped text (`&amp;`, `&lt;`, `&gt;`) in which matched words are wrapped in `<mark>…</mark>`. Those are the only tags.
 - `date` is ISO 8601 in UTC, or `null` for an undated entry. `url` is `null` when the entry has no link.
+- `image` is the path of the entry's picture on this server, for Apple Photos and Google Photos entries (`/api/v1/photos/googlephotos/gphoto-…`), and `null` for everything else. Fetch it with the same token; see `GET /api/v1/photos/{source}/{id}`.
 
 ## Routes
 
@@ -75,7 +77,7 @@ What the server offers and what the token may do.
 {
   "version": 1,
   "server": "otso-search",
-  "features": ["search", "documents", "timeline", "on-this-day", "day", "sources", "archive", "capture", "capture-media", "sync", "schedule", "mcp"],
+  "features": ["search", "documents", "timeline", "on-this-day", "day", "sources", "archive", "capture", "capture-media", "sync", "schedule", "mcp", "photos"],
   "token": { "id": "cb786f29", "name": "Phone", "scopes": ["read", "archive", "capture", "sync"] }
 }
 ```
@@ -102,6 +104,8 @@ Apps show a feature only when it is listed here. New features are added to the l
 ### `GET /api/v1/documents/{id}`
 
 One entry in full: the entry fields without `snippet`, plus `content` (plain text) and `metadata` (source-specific details such as author or tags; `{}` when there are none).
+
+A photo entry also has `alsoIn`: the same photo in the other photo source (the same file name taken at the same second), as `{ "source": "googlephotos", "url": "https://photos.google.com/photo/…", "image": "/api/v1/photos/…" }`, or `null`. An Apple Photos entry has no `url` of its own, so `alsoIn.url` is the way to open it in Google Photos.
 
 ### `GET /api/v1/timeline`
 
@@ -195,6 +199,10 @@ Another type answers `415` with code `unsupported_media`, and a bigger file `413
 Needs the `read` scope. Answers the photo or recording saved with that capture, with its content type, or `404`.
 
 The server writes the capture to `<sources-dir>/capture/chronicle/chronicle.db` and leaves a change marker, so the Mac that holds the index adds it within about a minute (with `otso schedule install-watch`), or at the next `otso index`. It is not in search results until then.
+
+### `GET /api/v1/photos/{source}/{id}`
+
+Needs the `read` scope. Answers a photo entry's picture as a JPEG; use the entry's `image` path rather than building it. `?size=thumb` (the default) is at most 360 pixels on the long edge, `?size=large` at most 1600. A video answers a still. `404` when the server has no picture for it, for example when the Photos library can't be read or the Takeout zips aren't reachable. Responses can be cached for 30 days.
 
 ### `GET /api/v1/sync` and `POST /api/v1/sync`
 

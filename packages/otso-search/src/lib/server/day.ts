@@ -49,7 +49,7 @@ export async function readDay(
     query<Parameters<typeof toEntry>[0][]>(
       `SELECT search_entries.content_rowid AS id, search_entries.source, search_entries.entry_type,
               search_entries.title, substr(search_entries.content, 1, 200) AS snippet,
-              search_entries.ts, search_entries.url
+              search_entries.ts, search_entries.url, search_entries.external_id
        FROM (SELECT rowid AS r, ts FROM search_entry_map WHERE ts >= ? AND ts < ? ORDER BY ts ASC LIMIT ?) page
        CROSS JOIN search_entries ON search_entries.rowid = page.r
        ORDER BY page.ts ASC`,

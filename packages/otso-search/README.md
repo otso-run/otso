@@ -131,6 +131,21 @@ SQL
 
 A browser reload reads the running snapshot. Repeat the reindex, conversion, and launch steps when newer normalized data is ready.
 
+## Photos
+
+Apple Photos and Google Photos records show the photo itself: a thumbnail in each result row and a bigger one in the preview. Pictures are made the first time they're shown and kept under `<data-dir>/photos`, so nothing is copied up front.
+
+- **Apple Photos** uses the small JPEGs Photos already keeps inside the library, as they are. Set `applePhotosLibrary` in `~/.otso/config/settings.json` if the library isn't the system one in `~/Pictures`. The library is protected by macOS, so the program that runs Otso Search (`node`) needs Full Disk Access in System Settings > Privacy & Security. Without it, Apple Photos records show no picture.
+- **Google Photos** reads the photos straight out of the Google Takeout zips, wherever they are kept, without unpacking them. Set `googlePhotosTakeout` to the folder holding the zips (or a list of folders):
+
+  ```json
+  { "googlePhotosTakeout": ["/Volumes/<share>/takeout-2026"] }
+  ```
+
+  The first Google photo asked for starts an index of the zips in the background: it reads each zip's table of contents and every photo's JSON sidecar, which takes a while over a network share, and photos appear as their zips are done. Later runs read only zips it hasn't seen. Videos show a still from their first second.
+
+Each picture is served at `/api/photo/<source>/<id>?size=thumb` (360 pixels on the long edge) or `?size=large` (1600). Records from Google Photos open in Google Photos.
+
 ## Coverage
 
 [/coverage](http://127.0.0.1:5173/coverage) shows every source as one lane on a shared time axis, so you can see where each archive starts, where it has holes and when it last got anything new. Brighter cells hold more records. Red marks a gap of at least the chosen length (a week, a month, three months or a year) between two records, and a dashed amber line marks a source that has had nothing since its last record. Drag across the lanes or the axis to zoom, or pick a range. Select a source's name to list its longest gaps; selecting one zooms to it, and **Browse in search** opens search filtered to that source. Records without a timestamp can't be placed and are counted separately.
