@@ -179,7 +179,7 @@ describe('remarkable', () => {
       [`${id(2)}.content`]: JSON.stringify({ fileType: 'pdf', pageCount: 12, tags: [{ name: 'research' }] }),
       [`${id(2)}.highlights/page-1.json`]: JSON.stringify({ highlights: [[{ text: 'an important sentence', start: 0, length: 21 }]] }),
       [`${id(3)}.metadata`]: JSON.stringify({ type: 'DocumentType', visibleName: 'Thrown away', parent: 'trash', lastModified: '1714560000000' }),
-      [`${id(4)}.metadata`]: JSON.stringify({ type: 'DocumentType', visibleName: 'Sketches', parent: '', lastModified: '1714560000000' }),
+      [`${id(4)}.metadata`]: JSON.stringify({ type: 'DocumentType', visibleName: 'Sketches', parent: '', createdTime: '0', lastModified: '1714560000000' }),
       [`${id(4)}.content`]: JSON.stringify({ fileType: 'notebook', pageCount: 3 }),
     });
     await runSync('remarkable');
@@ -188,5 +188,7 @@ describe('remarkable', () => {
     const paper = rows.find((r: any) => r.title === 'A Paper');
     expect(paper.content).toBe('Reading\n\nresearch\nan important sentence');
     expect(paper.occurred_at).toBe('2024-05-01T10:40:00Z');
+    // A created time of 0 is not a date: the last change stands in for it
+    expect(rows.find((r: any) => r.title === 'Sketches').occurred_at).toBe('2024-05-01T10:40:00Z');
   });
 });

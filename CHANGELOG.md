@@ -102,6 +102,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Fixed
 
+- Notes are no longer dated from a creation time that isn't there. A reMarkable document with no created time was dated January 1, 2000, and a Markdown or Obsidian note whose file lost its creation time in a copy or sync was dated in 1970. Both now use the time of the last change. Run `otso sync obsidian --full` to redate notes already imported; reMarkable corrects itself on its next sync. [#128](https://github.com/otso-run/otso/pull/128)
 - Otso Search names its sources and categories more clearly. Podcasts and Audible count as listening rather than reading. Google Calendar, Google Contacts and Google Search no longer share a name with Calendar, Contacts and Google. A source kept per Mac shows the model (Safari · MacBook Pro) instead of a hostname that got cut off, and the coverage page's category rows use full names such as AI chats and Events. [#121](https://github.com/otso-run/otso/pull/121)
 - Sorting an Otso Search by newest or oldest is quick for common words too. On a large archive it could take several seconds. [#120](https://github.com/otso-run/otso/pull/120)
 - Searching Otso Search for something with punctuation in it, such as `example.com`, `don't` or an email address, returns results instead of an error. Text in double quotes now matches the exact phrase. [#115](https://github.com/otso-run/otso/pull/115)
