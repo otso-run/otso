@@ -370,7 +370,9 @@ fun CaptureDialog(store: AppStore, onDismiss: () -> Unit) {
     var link by rememberSaveable { mutableStateOf("") }
     var title by rememberSaveable { mutableStateOf("") }
     // One id per capture, so tapping Save again after a dropped connection never saves twice.
-    val id = rememberSaveable { UUID.randomUUID().toString() }
+    // Edited after a failed try, it gets a new id: the server keeps the first version of an id, and the edits would be lost.
+    var id by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
+    var sent by remember { mutableStateOf<List<String>?>(null) }
     var saving by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val url = WebUrl.parseOrNull(link.trim())
@@ -393,6 +395,9 @@ fun CaptureDialog(store: AppStore, onDismiss: () -> Unit) {
         confirmButton = {
             TextButton(enabled = canSave, modifier = Modifier.testTag("capture.save"), onClick = {
                 val client = store.otso.client ?: run { problem = "Pair with your Mac in Settings → Otso Server first."; return@TextButton }
+                val payload = listOf(text, url ?: "", if (url == null) "" else title)
+                if (sent != null && sent != payload) id = UUID.randomUUID().toString()
+                sent = payload
                 saving = true
                 scope.launch {
                     try {
