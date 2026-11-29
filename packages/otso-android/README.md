@@ -27,7 +27,7 @@ Open this folder in Android Studio, or from the command line with JDK 17 and the
 
 CI runs both on every pull request that touches `packages/otso-android/` and uploads the debug APK.
 
-The IndieAuth client ID defaults to the same page as iOS, and there is no default GitHub OAuth client ID. Override them with `-PotsoClientId=…` and `-PotsoGitHubClientId=…` (an empty GitHub ID leaves token sign-in only).
+The IndieAuth client ID defaults to the same page as iOS, and the GitHub OAuth client ID defaults to Otso's own app. Override them with `-PotsoClientId=…` and `-PotsoGitHubClientId=…` (an empty GitHub ID leaves token sign-in only).
 
 ## Differences from iOS
 

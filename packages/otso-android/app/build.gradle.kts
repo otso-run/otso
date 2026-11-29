@@ -17,8 +17,8 @@ android {
         versionName = "0.1"
         // IndieAuth client ID: the page that describes the app, as on iOS.
         buildConfigField("String", "OTSO_CLIENT_ID", "\"${providers.gradleProperty("otsoClientId").getOrElse("https://www.otso.run/app/")}\"")
-        // GitHub OAuth app for Drafts on GitHub (device flow, no secret). Empty means token sign-in only.
-        buildConfigField("String", "OTSO_GITHUB_CLIENT_ID", "\"${providers.gradleProperty("otsoGitHubClientId").getOrElse("")}\"")
+        // Otso's GitHub OAuth app for Drafts on GitHub (device flow, no secret). Pass -PotsoGitHubClientId= (empty) for token sign-in only.
+        buildConfigField("String", "OTSO_GITHUB_CLIENT_ID", "\"${providers.gradleProperty("otsoGitHubClientId").getOrElse("Ov23liFMoaYNJoaP3dUF")}\"")
     }
 
     buildTypes {
