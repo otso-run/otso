@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { execa } from 'execa';
 import { runIngest } from '../src/core/runner.js';
 import { parseActivityHtml, parseTakeoutTime } from '../src/connectors/takeout/activity-html.js';
-import { fixText } from '../src/connectors/facebook.js';
+import { fixText, messengerRows } from '../src/connectors/facebook.js';
 import { runTomlQueries, sandbox, writeFiles } from './helpers.js';
 
 // Every export below is synthetic: made-up names, messages and values.
@@ -63,6 +63,17 @@ describe('location history', () => {
     expect(day.title).toBe('Location history 2024-04-01');
     expect(day.content).toStartWith('6 points between 40.700,-74.000 and 40.709,-74.000');
   });
+
+  test('day bounds compare coordinates as numbers', async () => {
+    const { sources } = sandbox();
+    const locations = [
+      { latitudeE7: 99000000, longitudeE7: 50000000, timestamp: '2024-04-02T08:00:00Z' },
+      { latitudeE7: 101000000, longitudeE7: 100000000, timestamp: '2024-04-02T12:00:00Z' },
+    ];
+    await runIngest('google-takeout', [folder({ 'Takeout/Location History (Timeline)/Records.json': JSON.stringify({ locations }) })]);
+    const [day] = runTomlQueries('google-location', sources);
+    expect(day.content).toStartWith('2 points between 9.900,5.000 and 10.100,10.000');
+  });
 });
 
 describe('facebook', () => {
@@ -108,6 +119,14 @@ describe('facebook', () => {
     });
     const [res] = await runIngest('facebook-messenger', [e2ee]);
     expect(res.stats.events).toEqual({ inserted: 1, updated: 1 });
+  });
+
+  test('the same message at the same moment in two chats is kept twice', () => {
+    const msg = { sender: 'Test User', text: '', at: 1700000000000, media: ['photos/a.jpg'], link: null, reactions: [] };
+    const a = messengerRows({ title: 'Sam', path: 'inbox/sam', participants: ['Sam Example', 'Test User'], messages: [msg] }, 'Test User');
+    const b = messengerRows({ title: 'Riley', path: 'inbox/riley', participants: ['Riley Other', 'Test User'], messages: [msg] }, 'Test User');
+    const c = messengerRows({ title: 'Sam', path: 'inbox/sam', participants: ['Sam Example', 'Test User'], messages: [{ ...msg, media: ['photos/b.jpg'] }] }, 'Test User');
+    expect(new Set([a[0].source_id, b[0].source_id, c[0].source_id]).size).toBe(3);
   });
 });
 

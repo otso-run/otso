@@ -2,6 +2,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Database } from 'bun:sqlite';
 import type { TableDef } from '../core/chronicle.js';
+import { getDeviceName } from '../core/device.js';
 import { expandHome } from '../core/paths.js';
 import { fromAppleTime, iso } from '../core/time.js';
 import { contactRow, parseVcf } from './takeout/contacts.js';
@@ -153,10 +154,17 @@ export const appleContacts: Connector = {
     }
     const stats: RunStats = {};
     addStats(stats, 'contacts', store.upsert(APPLE_CONTACTS_TABLE, people.values()));
+    // Each Mac remembers which people its own Contacts app had, so a person
+    // gone from this Mac's app is removed unless another Mac still has them.
     // Rows that came from a vCard file (not in any address book) are kept.
-    const fromApp = (store.getState('app_keys') ?? '').split(',').filter(Boolean);
-    const removed = store.deleteKeys(APPLE_CONTACTS_TABLE, fromApp.filter((k) => !people.has(k)));
-    store.setState('app_keys', [...people.keys()].join(','));
+    const mine = `app_keys:${await getDeviceName()}`;
+    const keys = (v: string | null) => (v ?? '').split(',').filter(Boolean);
+    const elsewhere = new Set(
+      (store.db.query("SELECT key, value FROM _otso_sync WHERE key LIKE 'app_keys:%' AND key != ?").all(mine) as { value: string }[]).flatMap((x) => keys(x.value)),
+    );
+    const before = keys(store.getState(mine));
+    const removed = store.deleteKeys(APPLE_CONTACTS_TABLE, before.filter((k) => !people.has(k) && !elsewhere.has(k)));
+    store.setState(mine, [...people.keys()].join(','));
     log(`${people.size.toLocaleString()} people in ${books.length} account${books.length === 1 ? '' : 's'}${removed ? `, ${removed} deleted ones removed` : ''}`);
     return stats;
   },

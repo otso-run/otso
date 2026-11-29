@@ -45,20 +45,30 @@ function client(creds: { accessToken: string; host?: string }) {
 }
 
 /** Page through a list endpoint: offset += records returned, until meta.total. */
-async function listAll(get: (path: string) => Promise<any>, path: string, key: string): Promise<{ items: any[]; users: Map<number, string> }> {
+async function listAll(get: (path: string) => Promise<any>, path: string, key: string): Promise<{ items: any[]; users: Map<number, string>; topics: Map<number, any> }> {
   const items: any[] = [];
   const users = new Map<number, string>();
+  // Discussions carry their activity time on the sideloaded topic, not on themselves.
+  const topics = new Map<number, any>();
   for (let offset = 0; ; ) {
     const sep = path.includes('?') ? '&' : '?';
     const res = await get(`${path}${sep}limit=${PAGE}&offset=${offset}`);
     const page: any[] = res?.[key] ?? [];
     for (const u of res?.users ?? []) users.set(u.id, u.name ?? u.username);
+    for (const t of res?.topics ?? []) topics.set(t.id, t);
     items.push(...page);
     offset += page.length;
     const total = res?.meta?.total;
     if (!page.length || (typeof total === 'number' ? offset >= total : page.length < PAGE)) break;
   }
-  return { items, users };
+  return { items, users, topics };
+}
+
+/** Copy the topic's activity time (and item count) onto its discussion. */
+export function withTopic(d: any, topics: Map<number, any>) {
+  const t = d.topic_id != null ? topics.get(d.topic_id) : null;
+  if (!t) return d;
+  return { ...d, last_activity_at: d.last_activity_at ?? t.last_activity_at, items_count: d.items_count ?? t.items_count };
 }
 
 export function discussionRow(d: any, group: any, text: string, users: Map<number, string>, host: string) {
@@ -147,8 +157,8 @@ export const loomio: Connector = {
     let polls = 0;
 
     for (const group of groups) {
-      const { items, users } = await listAll(api.get, `/discussions?group_id=${group.id}&status=all`, 'discussions');
-      for (const d of items) {
+      const { items: raw, users, topics } = await listAll(api.get, `/discussions?group_id=${group.id}&status=all`, 'discussions');
+      for (const d of raw.map((x) => withTopic(x, topics))) {
         discussions++;
         const key = `loomio-discussion-${d.id}`;
         if (known.get(key) === iso(d.last_activity_at ?? d.updated_at)) continue;
@@ -157,7 +167,7 @@ export const loomio: Connector = {
         addStats(stats, 'events', store.upsert(EVENTS_TABLE, [discussionRow(d, group, text, users, host)]));
       }
       try {
-        const p = await listAll(api.get, `/polls?group_id=${group.id}`, 'polls');
+        const p = await listAll(api.get, `/polls?group_id=${group.id}&status=all`, 'polls');
         addStats(stats, 'events', store.upsert(EVENTS_TABLE, p.items.map((x) => pollRow(x, group, new Map([...users, ...p.users]), host))));
         polls += p.items.length;
       } catch (err) {

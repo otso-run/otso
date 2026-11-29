@@ -79,7 +79,9 @@ describe('loomio', () => {
         match: /\/discussions\?group_id=1/,
         respond: () => ({
           body: {
-            discussions: [{ id: 10, key: 'abc123', title: 'New bylaws', description: 'Draft attached', created_at: '2024-01-05T09:00:00Z', last_activity_at: activity, author_id: 5, topic_id: 99 }],
+            discussions: [{ id: 10, key: 'abc123', title: 'New bylaws', description: 'Draft attached', created_at: '2024-01-05T09:00:00Z', updated_at: '2024-01-05T09:00:00Z', author_id: 5, topic_id: 99 }],
+            // Loomio puts the activity time on the sideloaded topic.
+            topics: [{ id: 99, last_activity_at: activity, items_count: 3 }],
             users: [{ id: 5, name: 'Alex Example' }],
             meta: { total: 1 },
           },
@@ -96,6 +98,7 @@ describe('loomio', () => {
     expect(d.url).toBe('https://www.loomio.com/d/abc123');
     expect(d.content).toContain('Looks good to me.');
     expect(rows.find((r: any) => r.external_id === 'loomio-poll-20').title).toBe('Adopt the bylaws?');
+    expect(calls.find((c) => c.includes('/polls?'))).toContain('status=all');
 
     calls.length = 0;
     await runSync('loomio');
@@ -249,6 +252,10 @@ describe('fastmail', () => {
           for (const [name, args, id] of req.methodCalls) {
             if (name === 'Mailbox/get') out.push([name, { list: [{ id: 'mb-inbox', name: 'Inbox', role: 'inbox' }, { id: 'mb-junk', name: 'Junk Mail', role: 'junk' }] }, id]);
             if (name === 'Email/query') out.push([name, { ids: Object.keys(store), total: Object.keys(store).length }, id]);
+            if (changes === 'expired' && name !== 'Mailbox/get' && name !== 'Email/query' && !(name === 'Email/get' && args['#ids'].name === 'Email/query')) {
+              out.push(['error', { type: 'cannotCalculateChanges' }, id]);
+              continue;
+            }
             if (name === 'Email/changes') out.push([name, { oldState: args.sinceState, newState: 's2', hasMoreChanges: false, ...changes }, id]);
             if (name === 'Email/get') {
               const ref = args['#ids'];
@@ -277,6 +284,13 @@ describe('fastmail', () => {
     expect(bodies.length).toBe(2); // mailboxes + one changes round
     rows = runTomlQueries('fastmail', sources);
     expect(rows.map((r: any) => r.title).sort()).toEqual(['Edited', 'Subject e3']);
+
+    // The saved state expired and e3 was deleted meanwhile: the full pass drops it.
+    delete store.e3;
+    changes = 'expired';
+    await runSync('fastmail');
+    rows = runTomlQueries('fastmail', sources);
+    expect(rows.map((r: any) => r.title)).toEqual(['Edited']);
   });
 });
 

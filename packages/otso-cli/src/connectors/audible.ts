@@ -1,7 +1,7 @@
 import { createHash, createSign, randomBytes, randomUUID } from 'node:crypto';
 import { EVENTS_TABLE, type TableDef } from '../core/chronicle.js';
 import { getJson, HttpError } from '../core/http.js';
-import { oauthBrowser } from '../core/oauth.js';
+import { OAUTH_PORT, oauthBrowser } from '../core/oauth.js';
 import { iso } from '../core/time.js';
 import type { Connector, RunStats } from './types.js';
 import { addStats } from './util.js';
@@ -105,9 +105,57 @@ export function codeFromUrl(pasted: string): string {
   return code;
 }
 
-/** How the pasted address is read; tests swap it. */
+/**
+ * Amazon only sends the sign-in back to its own landing page, so the address
+ * has to be pasted. Rather than read the terminal (which the guided TUI owns),
+ * serve a small page on 127.0.0.1 with the sign-in link and a box to paste
+ * the landing address into. Works the same from `otso auth` and the TUI.
+ */
+export async function pasteLandingUrl(loginUrl: string, opts: { port?: number; timeoutMs?: number; openBrowser?: (url: string) => Promise<unknown>; log?: (m: string) => void } = {}): Promise<string> {
+  const port = opts.port ?? OAUTH_PORT;
+  const token = randomUUID();
+  const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const html = (body: string) => new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>otso: connect Audible</title><body style="font:16px system-ui;max-width:40em;margin:2em auto;padding:0 1em">${body}</body>`, { headers: { 'content-type': 'text/html' } });
+  let settle!: { resolve: (v: string) => void; reject: (e: Error) => void };
+  const done = new Promise<string>((resolve, reject) => (settle = { resolve, reject }));
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port,
+    async fetch(req) {
+      const u = new URL(req.url);
+      if (u.pathname === '/audible' && req.method === 'GET') {
+        return html(`<h1>Connect Audible</h1><p>1. <a href="${esc(loginUrl)}" target="_blank" rel="noreferrer">Sign in to Amazon</a> (opens a new tab).</p><p>2. You'll land on a blank or "page not found" Amazon page. Copy its whole address and paste it here.</p><form method="post" action="/audible"><input type="hidden" name="t" value="${token}"><textarea name="url" rows="4" style="width:100%" required></textarea><p><button>Connect</button></p></form>`);
+      }
+      if (u.pathname === '/audible' && req.method === 'POST') {
+        const form = await req.formData();
+        if (form.get('t') !== token) return html('<p>This page is out of date. Run the sign-in again.</p>');
+        const pasted = String(form.get('url') ?? '').trim();
+        try {
+          codeFromUrl(pasted);
+        } catch (err) {
+          return html(`<p>${esc((err as Error).message)}</p><p><a href="/audible">Try again</a></p>`);
+        }
+        settle.resolve(pasted);
+        return html('<p>Connected. You can close this tab.</p>');
+      }
+      return new Response('Not found', { status: 404 });
+    },
+  });
+  const timer = setTimeout(() => settle.reject(new Error('Timed out waiting for the Amazon sign-in')), opts.timeoutMs ?? 15 * 60_000);
+  try {
+    const page = `http://127.0.0.1:${port}/audible`;
+    opts.log?.(`Opening ${page} to sign in to Amazon (keep otso running)…`);
+    await (opts.openBrowser ?? oauthBrowser.open)(page).catch(() => {});
+    return await done;
+  } finally {
+    clearTimeout(timer);
+    server.stop(true);
+  }
+}
+
+/** How the landing address is collected; tests swap it. */
 export const audibleLogin = {
-  askUrl: async (question: string): Promise<string> => (await import('../commands/prompt.js')).ask(question),
+  askUrl: (loginUrl: string): Promise<string> => pasteLandingUrl(loginUrl),
 };
 
 /** Sign a request the way the apps do: RSA-SHA256 over method, path, time, body and the device token. */
@@ -180,8 +228,8 @@ export const audible: Connector = {
     browserSignIn: true,
     instructions: [
       'Audible has no public API, so otso signs in the way the Audible phone app does and adds itself to your Amazon devices.',
-      'Enter your marketplace (us, uk, ca, de, fr, it, es, au, in or jp). Your browser opens an Amazon sign-in page.',
-      'After signing in, the browser lands on a blank or "page not found" Amazon page. Copy its whole address and paste it here.',
+      'Enter your marketplace (us, uk, ca, de, fr, it, es, au, in or jp). Your browser opens a page from otso with the Amazon sign-in link.',
+      'A page from otso opens with the sign-in link. After signing in you land on a blank or "page not found" Amazon page: paste its whole address into the otso page.',
       'You can remove the device later under Amazon > Manage Your Content and Devices > Devices.',
     ],
     fields: [{ name: 'marketplace', label: 'Marketplace', placeholder: 'us' }],
@@ -190,9 +238,7 @@ export const audible: Connector = {
       creds.marketplace = m.country;
       if (!creds.adpToken || !creds.devicePrivateKey) {
         const login = loginRequest(m);
-        console.log(`Opening Amazon sign-in. If it doesn't open, visit:\n${login.url}\n`);
-        await oauthBrowser.open(login.url).catch(() => {});
-        const code = codeFromUrl(await audibleLogin.askUrl('Address after signing in: '));
+        const code = codeFromUrl(await audibleLogin.askUrl(login.url));
         const res = await getJson<any>(`https://api.amazon.${m.domain}/auth/register`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

@@ -2015,8 +2015,8 @@ sql = """
 SELECT
     'locday-' || substr(startTime, 1, 10) as external_id,
     'Location history ' || substr(startTime, 1, 10) as title,
-    count(*) || ' points between ' || printf('%.3f', min(lat)) || ',' || printf('%.3f', min(lng)) ||
-      ' and ' || printf('%.3f', max(lat)) || ',' || printf('%.3f', max(lng)) as content,
+    count(*) || ' points between ' || printf('%.3f', min(CAST(lat AS REAL))) || ',' || printf('%.3f', min(CAST(lng AS REAL))) ||
+      ' and ' || printf('%.3f', max(CAST(lat AS REAL))) || ',' || printf('%.3f', max(CAST(lng AS REAL))) as content,
     min(startTime) as occurred_at,
     NULL as url,
     json_object('points', count(*), 'lat', avg(lat), 'lng', avg(lng)) as metadata

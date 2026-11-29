@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { createVerify, generateKeyPairSync } from 'node:crypto';
-import { audibleLogin, codeFromUrl, loginRequest, MARKETS, signHeaders } from '../src/connectors/audible.js';
+import { audibleLogin, codeFromUrl, loginRequest, MARKETS, pasteLandingUrl, signHeaders } from '../src/connectors/audible.js';
 import { identityCookie } from '../src/connectors/bandcamp.js';
 import { loadCredentials } from '../src/core/credentials.js';
 import { authenticate, runSync } from '../src/core/runner.js';
@@ -53,6 +53,22 @@ describe('audible', () => {
     expect(u.searchParams.get('openid.oa2.code_challenge_method')).toBe('S256');
     expect(codeFromUrl('https://www.amazon.com/ap/maplanding?openid.oa2.authorization_code=ANcode&x=1')).toBe('ANcode');
     expect(() => codeFromUrl('https://www.amazon.com/ap/maplanding')).toThrow(/No authorization code/);
+  });
+
+  test('the landing address is pasted into a local page, not the terminal', async () => {
+    globalThis.fetch = realFetch;
+    const got = await pasteLandingUrl('https://www.amazon.com/ap/signin?x=1', {
+      port: 18765,
+      openBrowser: async (page) => {
+        const html = await (await fetch(page)).text();
+        expect(html).toContain('https://www.amazon.com/ap/signin?x=1');
+        const t = html.match(/name="t" value="([^"]+)"/)![1];
+        const post = (url: string) => fetch(page, { method: 'POST', body: new URLSearchParams({ t, url }) }).then((r) => r.text());
+        expect(await post('https://www.amazon.com/ap/maplanding')).toContain('No authorization code');
+        expect(await post('https://www.amazon.com/ap/maplanding?openid.oa2.authorization_code=ANpasted')).toContain('Connected');
+      },
+    });
+    expect(codeFromUrl(got)).toBe('ANpasted');
   });
 
   test('requests are signed over method, path, time, body and token', () => {
