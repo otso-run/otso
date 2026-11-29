@@ -59,6 +59,14 @@ class OtsoServerTest {
         )
     }
 
+    @Test fun searchEncodesPlus() {
+        val client = OtsoServerClient(api, "otso_t", Transport {
+            assertTrue(it.url, it.url.contains("q=C%2B%2B"))
+            ok(it, """{"query":"C++","results":[],"facets":[],"total":0,"nextOffset":null}""")
+        })
+        blocking { client.search("C++") }
+    }
+
     @Test fun onThisDayUsesThePhonesDay() {
         val (day, offset) = OtsoServerClient.dayQuery(Instant.parse("2026-03-02T02:00:00Z"), ZoneId.of("America/New_York"))
         assertEquals("2026-03-01", day)

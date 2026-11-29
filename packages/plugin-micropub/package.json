@@ -1,0 +1,27 @@
+{
+  "name": "@otso/plugin-micropub",
+  "version": "0.1.0",
+  "description": "Otso Micropub endpoint and media endpoint",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@otso/core": "workspace:*",
+    "@otso/plugin-preset-markdown": "workspace:*",
+    "marked": "^16.4.1"
+  },
+  "devDependencies": {
+    "@otso/plugin-store-github": "workspace:*",
+    "@otso/testkit": "workspace:*",
+    "@types/bun": "^1.4.5",
+    "typescript": "^5.7.3",
+    "@otso/plugin-auth-introspection": "workspace:*",
+    "@otso/plugin-store-files": "workspace:*"
+  }
+}

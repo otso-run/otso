@@ -253,7 +253,11 @@ public struct OtsoServerClient {
 
     private func request(path: String, _ items: [URLQueryItem] = []) -> URLRequest {
         var c = URLComponents(url: path.isEmpty ? api : api.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
-        if !items.isEmpty { c.queryItems = items }
+        if !items.isEmpty {
+            c.queryItems = items
+            // URLComponents leaves "+" alone, but servers read it as a space: a search for C++ would become "C".
+            c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
         var r = URLRequest(url: c.url!)
         r.timeoutInterval = 30
         r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
