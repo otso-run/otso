@@ -10,7 +10,12 @@ struct ArchiveView: View {
     var searchField = true
     /// The Search tab: saved searches and results, without the Vault's home.
     var searchOnly = false
-    @State private var query = ""
+    @State private var ownQuery = ""
+    /// The Search tab's words live in the store, where its field is; the Vault keeps its own.
+    private var query: String {
+        get { searchOnly ? store.searchQuery : ownQuery }
+        nonmutating set { if searchOnly { store.searchQuery = newValue } else { ownQuery = newValue } }
+    }
     @State private var page: OtsoSearchPage?
     @State private var results: [OtsoEntry] = []
     @State private var searching = false
@@ -75,7 +80,7 @@ struct ArchiveView: View {
         }
         .overlay { overlay }
         .navigationTitle(searchOnly ? "Search" : "Vault")
-        .modifier(SearchField(enabled: searchField, text: $query))
+        .modifier(SearchField(enabled: searchField && !searchOnly, text: Binding(get: { query }, set: { query = $0 })))
         .toolbar {
             // On an iPhone with iOS 26, Capture is in the glass bar above the tabs instead.
             if server.canCapture, !searchOnly, !showsActionBar(sizeClass) {

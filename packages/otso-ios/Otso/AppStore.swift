@@ -29,6 +29,8 @@ final class AppStore {
     var tab: AppTab = .vault
     /// The capture sheet for the Vault, from its action bar or toolbar.
     var capturing = false
+    /// What the Search tab is looking for; the field belongs to the tab, the results to its archive view.
+    var searchQuery = ""
     /// Asks for the address of a post to edit, from New Post's menu.
     var askingToEditURL = false
     /// Opens the next composer straight into recording.

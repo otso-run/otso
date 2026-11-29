@@ -31,7 +31,9 @@ struct MainTabs: View {
                     NavigationStack { PublishTab(zoom: zoom) }
                 }
                 Tab(value: AppTab.search, role: .search) {
+                    // The search tab's field has to be on its navigation stack to sit at the bottom.
                     NavigationStack { SearchTab() }
+                        .searchable(text: $store.searchQuery, prompt: "Search everything")
                 }
             }
             .tabViewStyle(.sidebarAdaptable)

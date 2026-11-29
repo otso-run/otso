@@ -96,7 +96,8 @@ struct HomeView: View {
         }
         .navigationTitle(store.account?.me.host ?? "Posts")
         .syncStatus(store.syncProgress)
-        .searchable(text: $search)
+        // Inside a tab, keep the field under the title: the bottom of the screen is the tab bar's.
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always))
         .refreshable { store.reloadDrafts(); await store.refresh(asking: true) }
         .alert("Sync Your Posts?", isPresented: Binding(get: { store.askingToSync }, set: { store.askingToSync = $0 })) {
             Button("Not Now", role: .cancel) { if store.syncEnabled == nil { store.setSync(false) } }
