@@ -1,3 +1,4 @@
+import Database from 'better-sqlite3';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -44,9 +45,39 @@ async function listing(dir: string): Promise<Map<string, string[]>> {
 
 const UUID = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/i;
 
+/**
+ * The importer keys Apple Photos records on the iCloud asset id
+ * (ZCLOUDASSETGUID), which is the same on every device, while the files in
+ * a library are named by that library's own ZUUID. This maps one to the
+ * other from the library's database, read again every few minutes.
+ */
+let cloudMap: { library: string; at: number; byCloud: Map<string, string> } | null = null;
+function localUuid(library: string, id: string): string {
+  if (!cloudMap || cloudMap.library !== library || Date.now() - cloudMap.at > LISTING_TTL) {
+    const byCloud = new Map<string, string>();
+    try {
+      const db = new Database(join(library, 'database', 'Photos.sqlite'), { readonly: true, fileMustExist: true });
+      try {
+        const rows = db
+          .prepare('SELECT ZUUID AS uuid, ZCLOUDASSETGUID AS cloud FROM ZASSET WHERE ZCLOUDASSETGUID IS NOT NULL')
+          .all() as { uuid: string; cloud: string }[];
+        for (const r of rows) byCloud.set(r.cloud.toUpperCase(), r.uuid.toUpperCase());
+      } finally {
+        db.close();
+      }
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'EPERM' || code === 'EACCES') throw Object.assign(err as Error, { code: 'EPERM' });
+      console.warn(`[photos] can't read the Photos database: ${(err as Error).message}`);
+    }
+    cloudMap = { library, at: Date.now(), byCloud };
+  }
+  return cloudMap.byCloud.get(id) ?? id;
+}
+
 export async function findApplePhoto(library: string, uuid: string): Promise<AppleFiles | null> {
   if (!UUID.test(uuid)) return null;
-  const id = uuid.toUpperCase();
+  const id = localUuid(library, uuid.toUpperCase());
   const letter = id[0];
   const dirs = [join(library, 'resources', 'derivatives', letter), join(library, 'resources', 'derivatives', 'masters', letter)];
   const renders: AppleFiles['renders'] = [];
