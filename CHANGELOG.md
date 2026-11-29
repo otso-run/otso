@@ -8,6 +8,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Added
 
+- A newsletter plugin for Buttondown: a signup form on your own pages posts to your site, which passes the address to Buttondown with your API key kept on the server. Readers get a confirmation email before they are subscribed, the form works without JavaScript, and a hidden field turns away bots. [#101](https://github.com/otso-run/otso/pull/101)
 - Bluesky can be connected by signing in, like Mastodon: press Connect beside Bluesky on your account page and approve on your account's server. No app password has to be pasted into settings, the site asks only to create posts and upload images, and Disconnect revokes it. An app password still works, and is the fallback when you set both. [#100](https://github.com/otso-run/otso/pull/100)
 - Mastodon can be connected by signing in: with the IndieAuth server plugin, your account page lists Mastodon under Connected accounts, and Connect sends you to your instance to approve. No access token has to be pasted into settings, the importer plugin can use the same connection, and Disconnect revokes it on the instance. An access token still works, and is the fallback when you set both. [#97](https://github.com/otso-run/otso/pull/97)
 - The site shows capturing notes and links from the apps as working, on the iPhone and Android pages, the homepage, Key capabilities and the API reference. [#98](https://github.com/otso-run/otso/pull/98)

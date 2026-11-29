@@ -510,6 +510,22 @@ importers:
         specifier: ^5.7.3
         version: 5.9.3
 
+  packages/plugin-newsletter-buttondown:
+    dependencies:
+      '@otso/core':
+        specifier: workspace:*
+        version: link:../otso-core
+    devDependencies:
+      '@otso/testkit':
+        specifier: workspace:*
+        version: link:../otso-testkit
+      '@types/bun':
+        specifier: ^1.4.5
+        version: 1.4.5
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+
   packages/plugin-platform-cloudflare:
     dependencies:
       '@otso/core':
