@@ -153,29 +153,29 @@ Otso uses the open protocols of the [IndieWeb](https://indieweb.org/), so your a
 
 ## Where Otso is going
 
-Everything in this section is an idea or a prototype. None of it works today, and the pages that describe it are marked **Planned** in the sidebar.
+Everything in this section is an idea or a prototype, except what is marked in progress. The pages that describe it are marked **Planned** or **In progress** in the sidebar.
 
 <div class="otso-planned-grid">
 	<Planned title="Capture from the app">
 		Share links, quotes, photos and voice notes from the phone into your archive, to keep without publishing.
 	</Planned>
-	<Planned title="POSSE: cross-post with a link back">
-		Post on your own site first, then send a copy to Mastodon and Bluesky that links home, and keep the threads together.
+	<Planned title="POSSE: cross-post with a link back" status="in progress">
+		Post on your own site first, then send a copy to Mastodon and Bluesky that links home, and keep the threads together. Built as plugins for a site you host; not yet in the command line.
 	</Planned>
 	<Planned title="Search from the terminal">
 		`otso search` exists as a placeholder. For now, search runs in the browser.
 	</Planned>
-	<Planned title="Webmention and WebSub">
-		Send and receive replies, likes and reposts, show the conversation on your own site, and tell feed readers the moment you post.
+	<Planned title="Webmention and WebSub" status="in progress">
+		Send and receive replies, likes and reposts, show the conversation on your own site, and tell feed readers the moment you post. Built as plugins for a site you host.
 	</Planned>
-	<Planned title="A publishing server you can host">
-		Micropub, a media endpoint and IndieAuth with passkeys, as plugins that run on Cloudflare, Vercel, Netlify or your own server, storing posts in Git.
+	<Planned title="A publishing server you can host" status="in progress">
+		Micropub, a media endpoint and IndieAuth with passkeys, as plugins that store posts in Git or a folder. They run from a checkout on Cloudflare Workers or your own server, and aren't packaged yet; Vercel and Netlify are planned. See [Run your own publishing server](/guides/publishing-server/).
 	</Planned>
 	<Planned title="Enrichment">
 		Clean reading views for saved links, alt text for images, tags and summaries, each with a record of what produced it.
 	</Planned>
-	<Planned title="Plugins">
-		One manifest and a small set of plugin kinds, so sources, stores, syndicators and importers can be added without changing Otso. Today a source is a connector in the repo. See [Plugin Architecture](/reference/plugin-architecture/).
+	<Planned title="Plugins" status="in progress">
+		One manifest and a small set of plugin kinds, so sources, stores, syndicators and importers can be added without changing Otso. The plugin host and the publishing plugins exist; a source is still a connector in the repo. See [Plugin Architecture](/reference/plugin-architecture/).
 	</Planned>
 	<Planned title="Desktop app and site generator">
 		A drag-and-drop desktop shell, and a personal site rendered from your archive with Microformats.

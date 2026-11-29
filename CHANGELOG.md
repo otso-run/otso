@@ -55,6 +55,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Changed
 
+- otso.run has a guide to running your own publishing server with the new plugins, and its feature lists now show the publishing plugins as in progress instead of planned. [#94](https://github.com/otso-run/otso/pull/94)
 - The otso.run homepage now shows the Otso app posting to your own website, and which IndieWeb standards Otso uses today (PESOS imports) and in the app (IndieAuth, Micropub, Microformats). POSSE, Webmention and WebSub, a self-hosted publishing server and app search are listed as planned. On phones, the homepage's side-by-side sections now stack. [#81](https://github.com/otso-run/otso/pull/81)
 - The Otso apps for iPhone, iPad and Android use the Otso spiral as their app icon, replacing Quill Native's feather. [#80](https://github.com/otso-run/otso/pull/80)
 - Otso is now licensed under the Apache License 2.0, and a `NOTICE` file credits Quill, whose features the apps are based on. The Plugin Architecture page describes the planned plugin manifest and plugin kinds, and Publish via Micropub now walks through posting from the app. [#79](https://github.com/otso-run/otso/pull/79)
