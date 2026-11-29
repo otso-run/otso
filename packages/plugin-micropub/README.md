@@ -19,6 +19,8 @@ It needs three other plugins, found through slots: an auth plugin (who may post)
 
 A create answers `202` with the post's address: the file is saved, and the site's own build publishes it. After each save the plugin emits `post.saved`.
 
+With `@otso/plugin-mcp` in the same kit, the endpoint is also offered to AI clients as five tools (config, list, read, create, update). Each call is a Micropub request with the caller's own token.
+
 ```sh
 bun test
 ```

@@ -53,7 +53,9 @@ Everything is one small document in the platform's `auth` blob store, changed wi
 
 ## Not here
 
-Signing in to a preview deployment through the production site, and offering default scopes for a named resource from settings (`createIndieAuthHandler` takes `resourceScopes` if you mount it yourself).
+Signing in to a preview deployment through the production site.
+
+A plugin can name a resource clients sign in for, through the `protected-resources` slot; a client that names it and asks for no scopes is offered that resource's. `@otso/plugin-mcp` does this for its endpoint.
 
 ## Tests
 
