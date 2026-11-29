@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { randomUUID } from 'crypto';
-import { existsSync } from 'fs';
+import { existsSync, mkdirSync, renameSync, writeFileSync } from 'fs';
 import { mkdir, rename, writeFile } from 'fs/promises';
 import { hostname } from 'os';
 import { dirname, join } from 'path';
@@ -188,13 +188,15 @@ export async function saveCapture(capture: Capture, device: string, media?: Capt
     const existing = db.prepare('SELECT * FROM events WHERE source_id = ?').get(key) as Record<string, string | null> | undefined;
     if (existing) return { capture: rowToCapture(existing), created: false };
     // The file goes next to the database, under capture/media/, before the row that points at it.
+    // From the check above to the insert below nothing awaits, so two tries with one id can't
+    // both get here: the second sees the first one's row.
     let contentUrl: string | null = null;
     if (media) {
       contentUrl = `media/${capture.id}.${media.ext}`;
       const file = join(dirname(path), '..', contentUrl);
-      await mkdir(dirname(file), { recursive: true });
-      await writeFile(`${file}.tmp-${process.pid}`, media.bytes);
-      await rename(`${file}.tmp-${process.pid}`, file);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(`${file}.tmp-${process.pid}`, media.bytes);
+      renameSync(`${file}.tmp-${process.pid}`, file);
     }
     const row: Record<string, string | null> = {
       source_id: key,

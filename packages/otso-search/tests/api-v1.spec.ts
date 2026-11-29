@@ -140,6 +140,11 @@ test.describe('Otso API v1', () => {
     expect(voice.status()).toBe(201);
     expect((await voice.json()).capture).toMatchObject({ type: 'voice-note', text: null, media: { kind: 'audio' } });
 
+    // Two tries with one id at once save it once
+    const twice = randomBytes(8).toString('hex');
+    const tries = await Promise.all([1, 2].map(() => request.post('/api/v1/capture', { headers: auth(all), multipart: { id: twice, file: { name: 'a.png', mimeType: 'image/png', buffer: png } } })));
+    expect(tries.map((r) => r.status()).sort()).toEqual([200, 201]);
+
     const pdf = await request.post('/api/v1/capture', { headers: auth(all), multipart: { file: { name: 'a.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF') } } });
     expect(pdf.status()).toBe(415);
     const missing = await request.get('/api/v1/capture/0000000000000000/media', { headers: auth(readOnly) });
