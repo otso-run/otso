@@ -60,7 +60,7 @@ An **entry** is one item in the archive:
 ```
 
 - `id` is stable until the index is rebuilt with `otso index --fresh`.
-- `snippet` is escaped text in which matched words are wrapped in `<mark>`; no other markup appears.
+- `snippet` is HTML-escaped text (`&amp;`, `&lt;`, `&gt;`) in which matched words are wrapped in `<mark>…</mark>`. Those are the only tags.
 - `date` is ISO 8601 in UTC, or `null` for an undated entry. `url` is `null` when the entry has no link.
 
 ## Routes

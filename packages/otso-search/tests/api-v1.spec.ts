@@ -61,6 +61,7 @@ test.describe('Otso API v1', () => {
     expect(first.results).toHaveLength(5);
     expect(first.results[0]).toMatchObject({ id: expect.any(Number), source: expect.any(String), type: expect.any(String) });
     expect(first.nextOffset).toBe(5);
+    for (const r of first.results) expect(r.snippet.replace(/<\/?mark>/g, '')).not.toMatch(/[<>]/);
     const second = await (await request.get('/api/v1/search?q=sourdough&limit=5&offset=5', { headers: auth(readOnly) })).json();
     expect(second.results[0].id).not.toBe(first.results[0].id);
     const doc = await (await request.get(`/api/v1/documents/${first.results[0].id}`, { headers: auth(readOnly) })).json();

@@ -12,6 +12,20 @@ export interface Entry {
   url: string | null;
 }
 
+const escapeText = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * The backend's snippet is raw text with matches wrapped in <mark>. The API
+ * escapes everything else, so a client can trust that <mark> and </mark> are
+ * the only tags and unescape &amp; &lt; &gt; for the rest.
+ */
+export function cleanSnippet(raw: string): string {
+  return raw
+    .split(/(<\/?mark>)/)
+    .map((part) => (part === '<mark>' || part === '</mark>' ? part : escapeText(part)))
+    .join('');
+}
+
 export function toEntry(row: {
   id: number;
   source: string;
@@ -26,7 +40,7 @@ export function toEntry(row: {
     source: row.source,
     type: row.entry_type,
     title: row.title ?? '',
-    snippet: row.snippet ?? '',
+    snippet: cleanSnippet(row.snippet ?? ''),
     date: isoDate(row.ts),
     url: row.url || null
   };
