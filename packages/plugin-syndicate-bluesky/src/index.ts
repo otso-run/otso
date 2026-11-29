@@ -1,49 +1,32 @@
 /**
- * Posts to one Bluesky (AT Protocol) account with an app password, made in the Bluesky app
- * under Settings, Privacy and security, App passwords.
+ * Posts to one Bluesky (AT Protocol) account. You connect it by signing in from your account
+ * page, or give it an app password made in the Bluesky app under Settings, Privacy and
+ * security, App passwords, or both: the app password is then the fallback when the
+ * connection stops working.
  *
  * Each post is written with `putRecord` under a record key worked out from the post itself,
  * so a retry rewrites the same record and can never post twice.
  */
 import {
-	DeliveryError, SYNDICATION_TARGETS, SYNDICATORS, checkDeliveryResponse, definePlugin, mediaForPart, partKey, publicUrl, syndicationThread,
-	type PhotoLimits, type PreparedPhoto, type PublicFetcher, type SentPart, type SyndicationPost, type Syndicator, type ThreadProgress
+	CONNECTIONS, DeliveryError, SYNDICATION_TARGETS, SYNDICATORS, checkDeliveryResponse, definePlugin, mediaForPart, partKey, publicUrl, safePublicFetch, syndicationThread,
+	type Connection, type PhotoLimits, type PreparedPhoto, type PublicFetcher, type SentPart, type SyndicationPost, type Syndicator, type ThreadProgress
 } from '@otso/core';
+import {
+	CLIENT_METADATA_PATH, HANDLE, OAuthUnavailable, blueskyAgent, blueskyOAuthConfig, clientMetadata, connectionStatus, disconnect, fallbackAgent, finishConnect, notePosted, startConnect,
+	type BlueskyAccount, type BlueskyAgent
+} from './oauth';
+
+export {
+	BLUESKY_SCOPE, OAuthUnavailable, blueskyAgent, blueskyOAuthConfig, clientMetadata, connectionStatus, disconnect, finishConnect, passwordAgent, startConnect,
+	type BlueskyAccount, type BlueskyAgent, type BlueskyConnection, type BlueskyOAuthConfig
+} from './oauth';
 
 /** app.bsky.embed.images: four images, each at most 1,000,000 bytes, alt text of 2,000 graphemes. */
 export const BLUESKY_PHOTOS: PhotoLimits = { count: 4, alt: 2000, bytes: 1_000_000, types: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] };
 export const BLUESKY_LIMITS = { characters: 300, bytes: 3000 };
-const HANDLE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
 
 function origin(value: string): string {
 	const url = publicUrl(value); if (url.pathname !== '/' || url.search || url.hash) throw new DeliveryError('Provider must be an HTTPS origin', false); return url.origin;
-}
-
-/** Sends one request to the account's server, authorized for this account. */
-export interface BlueskyAgent {
-	did: string;
-	/** Shown in post URLs; the DID when the handle is not verified. */
-	handle: string;
-	/** The origin requests go to. */
-	service: string;
-	fetch(url: string, init: RequestInit & { method: string }): Promise<Response>;
-}
-
-/** The app-password agent: `com.atproto.server.createSession` on the configured service. */
-export async function passwordAgent(service: string, identifier: string, password: string, fetcher: PublicFetcher): Promise<BlueskyAgent> {
-	const base = origin(service);
-	const response = await fetcher(base + '/xrpc/com.atproto.server.createSession', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identifier, password }) });
-	checkDeliveryResponse(response);
-	let session: Record<string, unknown>;
-	try { session = await response.json() as Record<string, unknown>; } catch { throw new DeliveryError('Invalid provider response', true); }
-	if (typeof session.did !== 'string' || !/^did:(plc:[a-z0-9]+|web:[A-Za-z0-9.:%_-]+)$/.test(session.did) || typeof session.accessJwt !== 'string') throw new DeliveryError('Invalid Bluesky session', true);
-	const token = session.accessJwt;
-	// Readers expect handle URLs; the DID form is the fallback when the handle is unverified.
-	const handle = typeof session.handle === 'string' && session.handle !== 'handle.invalid' && HANDLE.test(session.handle) ? session.handle : session.did;
-	return {
-		did: session.did, handle, service: base,
-		fetch: (url, init) => fetcher(url, { ...init, redirect: 'manual', headers: { ...Object.fromEntries(new Headers(init.headers)), authorization: `Bearer ${token}` } })
-	};
 }
 
 /** Upload photos as Bluesky blobs and describe them as an images embed. */
@@ -130,37 +113,52 @@ async function sendBlueskyPost(agent:BlueskyAgent,post:SyndicationPost,texts:str
  * Send a post, or a thread as one reply chain. With progress, every sent post is saved before
  * the next goes out, and a retry continues after the last saved one.
  */
-export async function sendToBluesky(account: { service: string; identifier: string; password: string }, post: SyndicationPost, fetcher: PublicFetcher, progress?: ThreadProgress): Promise<string> {
+export async function sendToBluesky(account: BlueskyAccount, post: SyndicationPost, fetcher: PublicFetcher, progress?: ThreadProgress): Promise<string> {
 	if (!post.idempotencyKey || !Number.isFinite(Date.parse(post.published))) throw new DeliveryError('Invalid publication metadata', false);
 	const texts = syndicationThread(post, BLUESKY_LIMITS);
 	const parts: SentPart[] = [...(progress?.parts ?? [])].slice(0, texts.length);
-	const agent = await passwordAgent(account.service, account.identifier, account.password, fetcher);
+	let agent: BlueskyAgent = await blueskyAgent(account, fetcher);
 	const resolved = new Map<string, string>();
 	const published = Date.parse(post.published);
 	for (let index = parts.length; index < texts.length; index++) {
-		parts.push(await sendBlueskyPost(agent, post, texts, index, parts, published, fetcher, resolved));
+		try { parts.push(await sendBlueskyPost(agent, post, texts, index, parts, published, fetcher, resolved)); }
+		catch (error) {
+			// Refused mid-send: the record key is worked out from the post, so the app password rewrites the same record.
+			if (!(error instanceof OAuthUnavailable) || agent.auth !== 'oauth') throw error;
+			agent = await fallbackAgent(account, fetcher, error.message);
+			index--; continue;
+		}
 		if (texts.length > 1) await progress?.save(parts);
 	}
+	await notePosted(account, agent).catch(() => undefined);
 	return parts[0].url;
 }
 
-export interface BlueskySettings { service: string; identifier: string; password: string }
+export interface BlueskySettings { service: string; identifier: string; password?: string; signIn: boolean }
 
 export const blueskySyndicator = definePlugin<BlueskySettings>({
 	manifest: {
-		id: 'syndicate-bluesky', kind: 'syndicator', version: '0.1.0', name: 'Bluesky',
+		id: 'syndicate-bluesky', kind: 'syndicator', version: '0.2.0', name: 'Bluesky',
 		description: 'Posts to a Bluesky account with a link back, links and mentions, photos with alt text, and threads.',
 		// The account's server comes from settings, and may be self-hosted.
-		capabilities: ['net:*', 'secrets:read'],
+		capabilities: ['blob:state', 'net:*', 'secrets:read'],
 		settings: {
-			service: { type: 'url', title: 'Account server', default: 'https://bsky.social', description: 'Change this only when the account lives on another AT Protocol server.' },
+			service: { type: 'url', title: 'Account server', default: 'https://bsky.social', description: 'Change this only when the account lives on another AT Protocol server and you use an app password.' },
 			identifier: { type: 'string', title: 'Handle', description: 'The account\'s handle, such as you.example.com.' },
-			password: { type: 'secret', title: 'App password', description: 'From Settings, Privacy and security, App passwords. Never the account password.' }
+			signIn: { type: 'boolean', title: 'Connect by signing in', default: true, description: 'Offers a Connect button on your account page, which needs the IndieAuth server plugin. Turn off to use only the app password.' },
+			password: { type: 'secret', title: 'App password', optional: true, description: 'From Settings, Privacy and security, App passwords. Never the account password. Not needed once you have connected by signing in; kept as the fallback if you set both.' }
 		},
-		provides: { syndicateTo: ['bluesky'], slots: ['syndicators', 'syndication-targets'] }
+		provides: { syndicateTo: ['bluesky'], slots: ['syndicators', 'syndication-targets', 'connections'], routes: [CLIENT_METADATA_PATH] }
 	},
 	setup(kit) {
-		const account = { service: origin(kit.settings.service), identifier: kit.settings.identifier, password: kit.settings.password };
+		const identifier = kit.settings.identifier.trim().replace(/^@/, '');
+		if (!identifier.startsWith('did:') && !HANDLE.test(identifier)) throw new Error('syndicate-bluesky identifier must be a handle, such as you.example.com');
+		const password = kit.settings.password?.trim() || undefined;
+		if (!kit.settings.signIn && !password) throw new Error('syndicate-bluesky needs an app password when signing in is turned off');
+		const oauth = kit.settings.signIn ? blueskyOAuthConfig(kit.me, kit.blob('state'), identifier) : undefined;
+		const account: BlueskyAccount = { service: origin(kit.settings.service), identifier, ...(password ? { password } : {}), ...(oauth ? { oauth } : {}) };
+		// Every request of the sign-in is checked against private address ranges, and goes through the kit.
+		const fetcher: PublicFetcher = (url, init) => safePublicFetch(url, init, ((input: RequestInfo | URL, options?: RequestInit) => kit.fetch(String(input), options)) as typeof fetch);
 		const syndicator: Syndicator = {
 			id: 'bluesky', name: 'Bluesky', photos: BLUESKY_PHOTOS,
 			origins: () => ['https://bsky.app'],
@@ -168,6 +166,29 @@ export const blueskySyndicator = definePlugin<BlueskySettings>({
 		};
 		kit.provide(SYNDICATORS, syndicator);
 		kit.provide(SYNDICATION_TARGETS, { id: 'bluesky', name: 'Bluesky', limits: { characters: BLUESKY_LIMITS.characters, 'link-length': 'actual' } });
+		if (oauth) {
+			// The authorization server reads this to learn who the client is; its URL is the client id.
+			kit.route('GET', CLIENT_METADATA_PATH, async () => Response.json(await clientMetadata(oauth), { headers: { 'cache-control': 'public, max-age=600', 'access-control-allow-origin': '*' } }));
+			const shown = async <T>(work: () => Promise<T>): Promise<T> => {
+				try { return await work(); } catch (cause) { throw cause instanceof OAuthUnavailable ? new DeliveryError(cause.message, false) : cause; }
+			};
+			const connection: Connection = {
+				id: 'bluesky', name: 'Bluesky',
+				async status() {
+					const status = await connectionStatus(oauth, !!password);
+					return {
+						connected: status.connected, ...(status.handle ? { account: status.handle, accountUrl: `https://bsky.app/profile/${status.handle}` } : {}),
+						...(status.connectedAt ? { connectedAt: status.connectedAt } : {}), ...(status.lastPostAt ? { lastUsedAt: status.lastPostAt } : {}),
+						...(status.broken ? { problem: status.broken.reason } : {}),
+						...(status.fallback ? { note: 'The app password from settings was used instead.' } : !status.connected && password ? { note: 'Posts are sent with the app password from settings.' } : {})
+					};
+				},
+				connect: binding => shown(() => startConnect(oauth, binding, fetcher)),
+				finish: (query, binding) => shown(async () => { await finishConnect(oauth, query, binding, fetcher); }),
+				disconnect: () => disconnect(oauth, fetcher)
+			};
+			kit.provide(CONNECTIONS, connection);
+		}
 	}
 });
 export default blueskySyndicator;
