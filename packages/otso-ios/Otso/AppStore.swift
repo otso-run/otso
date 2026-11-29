@@ -32,6 +32,8 @@ final class AppStore {
     let auth = AuthService()
     /// The copy of drafts kept in a GitHub repository, when the person turns it on.
     let github = GitHubBackup()
+    /// The Otso server on the person's Mac, when paired with `otso pair`.
+    let otso = OtsoServerStore()
 
     static let composeSource = "compose"
 
@@ -52,6 +54,7 @@ final class AppStore {
             try? Keychain.save("fixture-token", for: me.absoluteString)
             syncEnabled = !ProcessInfo.processInfo.arguments.contains("--sync-off")
         }
+        if ProcessInfo.processInfo.arguments.contains("--otso-fixture") { otso.useFixture() }
         #endif
         // Libraries downloaded before syncing was a choice stay on.
         if syncEnabled == nil, account != nil, libraryStore?.load().synced != nil { setSync(true, starting: false) }
@@ -409,6 +412,7 @@ final class AppStore {
     // MARK: Routing
 
     func handle(_ url: URL) {
+        if url.host == "pair" { otso.receive(url); return }
         if url.host == "settings" { showSettings = account != nil; return }
         if url.host == "voice" { composeVoiceNote(); return }
         reloadDrafts()
