@@ -42,7 +42,7 @@ struct OtsoServerSettingsView: View {
                     Text("Pairing Link")
                 } footer: {
                     Text(Device.isMac
-                         ? "Run otso pair in Terminal on the Mac that runs Otso Search. If that’s this Mac, Command-click the otso:// link it prints. Otherwise paste the link here."
+                         ? "If Otso Search runs on this Mac, run otso pair --open in Terminal. Otherwise run otso pair on the Mac that runs it and paste the link it prints here."
                          : "Run otso pair on the Mac that runs Otso Search, then scan its code with the Camera, or paste the link it prints here.")
                 }
             }

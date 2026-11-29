@@ -41,7 +41,7 @@ The same target runs on the Mac through Mac Catalyst (macOS 14 or later), with t
 ./scripts/run_on_mac.sh
 ```
 
-On the Mac the app is sandboxed (`Config/*-mac.entitlements`), and there is no camera button in the composer or QR code to scan. To pair with Otso Search, run `otso pair` in Terminal and Command-click the `otso://pair` link it prints, which opens the app. On another Mac, paste the link in **Settings → Otso Server**.
+On the Mac the app is sandboxed (`Config/*-mac.entitlements`), and there is no camera button in the composer or QR code to scan. To pair with Otso Search on the same Mac, run `otso pair --open` in Terminal, which opens the app to connect. With Otso Search on another Mac, run `otso pair` there and paste the link in **Settings → Otso Server**.
 
 After adding source files, regenerate the project with `python3 scripts/generate_project.py`.
 

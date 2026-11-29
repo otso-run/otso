@@ -36,7 +36,7 @@ struct SyncSection: View {
                 Text("Sync")
             } footer: {
                 if let problem { Text(problem).foregroundStyle(.red) }
-                else if !canSync { Text(Device.isMac ? "Run otso pair again and open the new link to sync from this Mac." : "Run otso pair on your Mac and scan the new code to sync from this \(Device.name).") }
+                else if !canSync { Text(Device.isMac ? "Pair again (otso pair --open on this Mac) to sync from this Mac." : "Run otso pair on your Mac and scan the new code to sync from this \(Device.name).") }
                 else { Text("Runs otso sync on your Mac for the sources chosen there.") }
             }
             .task { await load() }
