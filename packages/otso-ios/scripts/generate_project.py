@@ -16,7 +16,7 @@ def configlist(key,settings):
         if key=='project': configuration['baseConfigurationReference']=ident('signingconfig')
         cs.append(add(key+name,'XCBuildConfiguration',**configuration))
     return add(key+'list','XCConfigurationList',buildConfigurations=cs,defaultConfigurationIsVisible=0,defaultConfigurationName='Release')
-projectsettings={'IPHONEOS_DEPLOYMENT_TARGET':'17.0','SDKROOT':'iphoneos','SWIFT_VERSION':'5.0','CLANG_ENABLE_MODULES':'YES','ENABLE_USER_SCRIPT_SANDBOXING':'YES','CODE_SIGN_STYLE':'Automatic','REGISTER_APP_GROUPS':'YES','TARGETED_DEVICE_FAMILY':'1,2'}
+projectsettings={'IPHONEOS_DEPLOYMENT_TARGET':'17.0','SDKROOT':'iphoneos','SWIFT_VERSION':'5.0','CLANG_ENABLE_MODULES':'YES','ENABLE_USER_SCRIPT_SANDBOXING':'YES','CODE_SIGN_STYLE':'Automatic','REGISTER_APP_GROUPS':'YES','TARGETED_DEVICE_FAMILY':'1,2,6','SUPPORTS_MACCATALYST':'YES','SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD':'NO','MACOSX_DEPLOYMENT_TARGET':'14.0'}
 signingref=add('signingconfig','PBXFileReference',lastKnownFileType='text.xcconfig',path='Config/Signing.xcconfig',sourceTree='SOURCE_ROOT')
 projconfig=configlist('project',projectsettings)
 products=[]; filerefs=[signingref]; targetids={}; phases={}
@@ -49,7 +49,7 @@ for name in ('Otso','OtsoShare','OtsoWidget','OtsoUITests'):
     if name=='OtsoUITests': settings.update({'GENERATE_INFOPLIST_FILE':'YES','TEST_TARGET_NAME':'Otso'})
     else:
         plist,ent={'Otso':('App-Info','App'),'OtsoShare':('Share-Info','Share'),'OtsoWidget':('Widget-Info','Widget')}[name]
-        settings.update({'INFOPLIST_FILE':f'Config/{plist}.plist','CODE_SIGN_ENTITLEMENTS':f'Config/{ent}.entitlements'})
+        settings.update({'INFOPLIST_FILE':f'Config/{plist}.plist','CODE_SIGN_ENTITLEMENTS':f'Config/{ent}.entitlements','CODE_SIGN_ENTITLEMENTS[sdk=macosx*]':f'Config/{ent}-mac.entitlements'})
     if name=='Otso': settings.update({'ASSETCATALOG_COMPILER_APPICON_NAME':'AppIcon'})
     if name in ('OtsoShare','OtsoWidget'): settings.update({'APPLICATION_EXTENSION_API_ONLY':'YES','SKIP_INSTALL':'YES','LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks'})
     targetids[name]=add(name+'target','PBXNativeTarget',buildConfigurationList=configlist(name,settings),buildPhases=[sources,frameworks,resources],buildRules=[],dependencies=[],name=name,packageProductDependencies=deps,productName=name,productReference=product,productType={'Otso':'com.apple.product-type.application','OtsoShare':'com.apple.product-type.app-extension','OtsoWidget':'com.apple.product-type.app-extension','OtsoUITests':'com.apple.product-type.bundle.ui-testing'}[name])

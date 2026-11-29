@@ -57,7 +57,7 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("settings.otsoServer")
             } footer: {
-                Text("Search everything Otso has saved on your Mac, from this phone.")
+                Text(Device.isMac ? "Search everything Otso has saved, on this Mac or another one." : "Search everything Otso has saved on your Mac, from this \(Device.name).")
             }
             Section {
                 Link("Source Code", destination: URL(string: "https://github.com/otso-run/otso")!)
@@ -78,7 +78,7 @@ struct SettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         // On the form rather than the switch, so turning the switch off reliably presents it.
         .confirmationDialog("Stop Syncing", isPresented: $confirmingStopSync, titleVisibility: .visible) {
-            Button("Delete Posts from iPhone", role: .destructive) { store.setSync(false) }
+            Button("Delete Posts from \(Device.name)", role: .destructive) { store.setSync(false) }
         } message: {
             Text("Posts on your site aren’t affected.")
         }
@@ -92,7 +92,7 @@ struct SettingsView: View {
     }
 
     private var syncSummary: String {
-        let count = "\(store.library.posts.count.formatted()) posts on this iPhone"
+        let count = "\(store.library.posts.count.formatted()) posts on this \(Device.name)"
         if store.syncing { return count + " · Syncing" }
         guard let synced = store.library.synced else { return count }
         return count + " · Updated " + synced.formatted(.relative(presentation: .named))

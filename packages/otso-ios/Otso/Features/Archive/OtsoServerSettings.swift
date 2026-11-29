@@ -25,7 +25,7 @@ struct OtsoServerSettingsView: View {
                         .confirmationDialog("Disconnect from Otso?", isPresented: $confirmingDisconnect, titleVisibility: .visible) {
                             Button("Disconnect", role: .destructive) { store.otso.disconnect() }
                         } message: {
-                            Text("To remove this phone on the Mac too, run otso tokens revoke.")
+                            Text("To remove this \(Device.name) from the server too, run otso tokens revoke.")
                         }
                 }
             } else {
@@ -41,7 +41,9 @@ struct OtsoServerSettingsView: View {
                 } header: {
                     Text("Pairing Link")
                 } footer: {
-                    Text("Run otso pair on the Mac that runs Otso Search, then scan its code with the Camera, or paste the link it prints here.")
+                    Text(Device.isMac
+                         ? "Run otso pair in Terminal on the Mac that runs Otso Search. If that’s this Mac, Command-click the otso:// link it prints. Otherwise paste the link here."
+                         : "Run otso pair on the Mac that runs Otso Search, then scan its code with the Camera, or paste the link it prints here.")
                 }
             }
         }
@@ -61,7 +63,7 @@ struct PairingSheet: View {
         VStack(spacing: 18) {
             Image(systemName: "externaldrive.connected.to.line.below").font(.system(size: 44)).foregroundStyle(.tint)
             Text("Connect to Otso?").font(.title2.weight(.semibold))
-            Text("This phone will be able to search your archive on \(pairing.server.host ?? pairing.server.absoluteString).")
+            Text("This \(Device.name) will be able to search your archive on \(pairing.server.host ?? pairing.server.absoluteString).")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
             if pairing.isInsecure {
