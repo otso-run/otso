@@ -52,6 +52,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -203,6 +204,24 @@ private fun ShareSheet(store: AppStore, initial: Draft?, onFinish: () -> Unit) {
         try { store.save(d); kept = true; done = true; haptics.performHapticFeedback(HapticFeedbackType.Confirm); close() }
         catch (e: Exception) { fail(e.message ?: "Couldn’t save this draft.") }
         finally { busy = null }
+    }
+    fun capture() {
+        val d = draft ?: return
+        val client = store.otso.client ?: run { fail("Pair with your Mac in Otso → Settings → Otso Server first."); return }
+        val url = if (d.kind.hasTarget) WebUrl.parseOrNull(d.target) else null
+        failure = null
+        busy = "capture"
+        scope.launch {
+            try {
+                // Photos stay behind: capture takes text and links.
+                client.capture(d.id, d.content, url, if (url == null) null else d.title)
+                done = true
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                close()
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                fail(e.message ?: "Couldn’t keep this in your archive.")
+            } finally { busy = null }
+        }
     }
     fun publish() {
         val d = draft ?: return
@@ -358,6 +377,13 @@ private fun ShareSheet(store: AppStore, initial: Draft?, onFinish: () -> Unit) {
                         done -> Icon(Icons.Outlined.Check, "Posted")
                         else -> Text("Post", fontWeight = FontWeight.SemiBold)
                     }
+                }
+            }
+            if (store.otso.isConnected) {
+                val canCapture = (d.kind.hasTarget && WebUrl.parseOrNull(d.target) != null) || d.content.isNotBlank()
+                TextButton(onClick = ::capture, enabled = busy == null && !done && canCapture,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp).testTag("share.capture")) {
+                    if (busy == "capture") CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Keep in Archive")
                 }
             }
         }
