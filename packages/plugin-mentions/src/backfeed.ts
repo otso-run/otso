@@ -1,5 +1,5 @@
 import type { BlobStore } from '@otso/core';
-import { blueskyHtml } from './bluesky-richtext';
+import { blueskyHtml } from '@otso/core';
 import type { MentionsConfig, OwnAccounts } from './config';
 import { nativeId, targetPath, type StoredMention } from './model';
 
