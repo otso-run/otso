@@ -1,6 +1,6 @@
 ---
 title: Plugin Architecture
-description: Plugin manifest, lifecycle, and examples.
+description: The plugin kinds, the manifest every plugin declares, and how the apps use plugins without loading code.
 sidebar:
   order: 3
   badge:
@@ -8,39 +8,55 @@ sidebar:
     variant: default
 banner:
   content: |
-    <strong>Planned.</strong> This page describes a design that isn't built yet, and its commands don't exist. <a href="/overview/key-capabilities/">See what works today</a>.
+    <strong>Planned.</strong> This page describes a design that isn't built yet. Today a source is a connector in the repo. <a href="/overview/key-capabilities/">See what works today</a>.
 ---
 
-Otso plugins extend imports, publishers, and enrichers. A plugin is a Node module exporting a manifest and hooks.
+Otso's parts talk to each other over documented protocols, and a plugin is anything that implements one. The core stays in the Otso repository; plugins can live anywhere. The full plan is in [`specs/007-apps-and-plugins`](https://github.com/otso-run/otso/tree/main/specs/007-apps-and-plugins/plan.md).
 
-## Discovery and manifest
+## Three contracts
 
-Plugins are discovered via `package.json` using the `"otso"` field or by loading from the local `plugins/` directory.
+1. **Micropub and IndieAuth, plus extensions**, between the apps and a website. Extensions are written up in [`specs/protocols`](https://github.com/otso-run/otso/tree/main/specs/protocols), starting with syndication threads.
+2. **The Otso API**, between the apps and an Otso server: search, timeline, documents, coverage and archived sources today, then sync status and settings. It will be versioned as `/api/v1`.
+3. **The plugin manifest**, one JSON shape for every plugin in any language.
 
-Example manifest:
+## Manifest
 
-```ts
-export const manifest = {
-  name: 'example',
-  version: '1.0.0',
-  hooks: ['import', 'publish']
-};
+```json
+{
+  "id": "syndicate-bluesky",
+  "kind": "syndicator",
+  "version": "1.0.0",
+  "capabilities": ["net:bsky.social", "secrets:read", "posts:read"],
+  "settings": {
+    "handle": { "type": "string", "title": "Bluesky handle" }
+  },
+  "provides": { "syndicateTo": ["bluesky"] }
+}
 ```
 
-## Minimal plugin interface
+The command line, the servers and the apps read the same manifest, so each can show a plugin's settings without knowing the plugin. `capabilities` lists what the plugin may touch, so a host can refuse a plugin that asks for more than it needs.
 
-```ts
-import type { ImportHook } from 'otso';
+A TypeScript plugin exports `definePlugin({ manifest, ... })` and is loaded by name from your config. Contract tests ship as `@otso/testkit`, so a plugin outside the repo can prove it behaves like a built-in one.
 
-export const importHook: ImportHook = async (ctx) => {
-  // fetch data and yield events
-};
-```
+## Plugin kinds
 
-Hook functions receive a context with logging, storage, and config helpers.
+| Kind | What it does |
+| --- | --- |
+| Source | Pulls one service into its own SQLite database. Today's connectors become sources. |
+| Projection | Turns source rows into events and search documents. Today these are `sources.toml` queries. |
+| Store | Reads and writes posts and files: GitHub, a folder, R2, S3. |
+| Platform | Gives other plugins storage, state, locks and cron on one host: Cloudflare, Vercel, Netlify, Node. |
+| Preset | Maps a Microformats post to files for a site generator. |
+| Syndicator | Sends posts to a network with a link back, and reads replies back. |
+| Importer | Brings posts from a network back to your site (PESOS). |
+| Notifier | Acts on events: send Webmentions, ping WebSub. |
+| Auth | Issues or checks tokens. |
+| App feature | A module built into the apps. |
 
-## Examples and testing
+## Plugins in the apps
 
-- Use `pnpm link` during development.
-- Provide fixtures for APIs and run `pnpm test` inside your plugin repo.
-- See `@otso/import-github` for a real world example.
+App stores don't allow apps to download and run code, so the apps have no plugins to install. Each app feature is built in, and turns on when the website or Otso server you connect advertises it: Micropub `q=config` for publishing features, and the Otso API for search and archive features.
+
+## What stays out of plugins
+
+Your domain, handles, time zone, accounts and client IDs are settings in your own config, never code in a plugin or in the repo.

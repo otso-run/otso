@@ -1,6 +1,6 @@
 ---
-title: iOS
-description: Fast Micropub client for quick capture and offline posting.
+title: iPhone and iPad
+description: The Otso app posts to your own website over Micropub. Search and archive features are planned.
 sidebar:
   order: 4
   badge:
@@ -8,20 +8,51 @@ sidebar:
     variant: default
 banner:
   content: |
-    <strong>In progress.</strong> A composer prototype exists in the repo, but the app can't sign in or post yet. <a href="/overview/key-capabilities/">See what works today</a>.
+    <strong>In progress.</strong> Publishing works when you build the app from source. It isn't in the App Store yet, and search and the archive features below are planned. <a href="/overview/key-capabilities/">See what works today</a>.
 ---
 
-The Otso iOS interface focuses on one-thumb publishing. It stores drafts locally, syncs in the background, and supports the full Micropub post kinds.
+import Planned from '../../../../components/Planned.astro';
+import Status from '../../../../components/Status.astro';
 
-- IndieAuth login with multi-account support.
-- Compose notes, articles, photos, replies, reposts, likes, bookmarks, check-ins, and RSVPs.
-- Local-first engine with SQLite drafts and an outbox queue for retryable sync.
-- Built with Swift and modern SwiftUI patterns.
+The Otso app is a Micropub client: sign in with your own website and post to it. It started as Quill Native, a native app based on the features of Aaron Parecki's [Quill](https://github.com/aaronpk/Quill), and moved into the Otso repository in November 2026. The code is in [`packages/otso-ios`](https://github.com/otso-run/otso/tree/main/packages/otso-ios).
 
-## Share Sheet extension
+## Publishing <Status is="in progress" />
 
-A Share Sheet extension lets any app hand content to Otso. From Safari, Photos, or a reader, choose Otso to queue a draft instantly.
+- Sign in with your domain over IndieAuth, or paste an access token.
+- Notes, photos, replies and RSVPs, articles, bookmarks, likes, reposts, events, reviews, itineraries, code, weight and exercise.
+- Drafts stay on the device. Closing a post keeps it as a draft.
+- **Posts** lists everything on your site with Micropub `q=source` and keeps it on the device for search. Updates send only what changed.
+- A Markdown option that sends `p3k-content-type: text/markdown`, as Quill does.
+- A share extension that saves text, links and images as drafts, and Shortcuts actions for a new note, a new bookmark and opening a draft.
+- An optional backup of drafts to a GitHub repository you choose.
+- iOS 17 or later.
 
-- Accepts text, URLs, images, or files.
-- Prompts for post kind before queuing the item.
-- Works with Shortcuts and App Intents for quick capture flows.
+To build it, open `packages/otso-ios/Otso.xcodeproj` in Xcode and run the `Otso` scheme. The [README](https://github.com/otso-run/otso/tree/main/packages/otso-ios#readme) covers signing, tests and the IndieAuth client page.
+
+## Connect to Otso
+
+The app will be able to connect to Otso Search as well as to your website. You pair it once by scanning a code from `otso pair` on the Mac that runs search. Each feature turns on only when the server it needs offers it.
+
+<div class="otso-planned-grid">
+	<Planned title="Search">
+		Search every source from the phone, filter by source and date, open a result, and keep recent results offline.
+	</Planned>
+	<Planned title="Timeline and On this day">
+		One day across all your sources, with a widget for the same day in past years.
+	</Planned>
+	<Planned title="Sources and sync status">
+		When each source last synced, how much it holds, coverage gaps, and a notification when a source goes quiet.
+	</Planned>
+	<Planned title="Archive and schedule">
+		Archive a source, and choose what each Mac syncs and how often.
+	</Planned>
+	<Planned title="Run a sync">
+		Start a sync or an index run and watch its progress.
+	</Planned>
+	<Planned title="Capture">
+		Share links, quotes, photos and voice notes into an Otso inbox, to keep without publishing.
+	</Planned>
+	<Planned title="Your phone as a source">
+		Health data, places you visited and photo metadata, each opted in separately.
+	</Planned>
+</div>

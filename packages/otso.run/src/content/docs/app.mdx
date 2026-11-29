@@ -1,0 +1,16 @@
+---
+title: Otso app
+description: The page that identifies the Otso apps to IndieAuth servers when you sign in to your website.
+head:
+  - tag: link
+    attrs:
+      rel: redirect_uri
+      href: otso://oauth
+pagefind: false
+---
+
+When the Otso app for iPhone, iPad or Android signs in to your website, your site's IndieAuth server looks up this page to learn which app is asking and where to send you back afterwards. Nothing here needs to be done by you.
+
+<p class="h-app"><a class="u-url p-name" href="https://www.otso.run/app/">Otso</a> is a Micropub client for posting to your own website. Read about the <a href="/reference/apps/ios/">iPhone and iPad app</a> and the <a href="/reference/apps/android/">Android app</a>.</p>
+
+The apps are based on the features of [Quill](https://github.com/aaronpk/Quill) by Aaron Parecki and contributors. They are a new implementation and contain no Quill code or artwork.
