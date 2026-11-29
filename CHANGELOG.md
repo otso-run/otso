@@ -8,6 +8,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Added
 
+- An IndieAuth server plugin, so you can sign in to apps (the Otso apps included) with your own site: you sign in with a passkey, approve each app and what it may do, and can remove an app or a passkey at any time. It works with the Micropub plugin with nothing else to run, and keeps tokens only as hashes. [#92](https://github.com/otso-run/otso/pull/92)
 - An importer plugin brings what you post, like and repost on Mastodon and Bluesky back to your own site as posts. Nothing comes in twice, a post your site sent out is never imported as a new one, the same words on both networks become one post, and only public activity is kept. Imported photos are copied to your media store. [#91](https://github.com/otso-run/otso/pull/91)
 - The site documents pairing the apps with Otso Search and shows the archive features as working, on the iPhone and Android pages, the homepage and Key capabilities. [#90](https://github.com/otso-run/otso/pull/90)
 - Otso's publishing plugins can run on Cloudflare Workers: a platform package keeps what plugins store in an R2 bucket, shrinks oversized photos with Cloudflare Images, and runs scheduled work from a cron trigger. A preview deployment never posts or sends anything unless you set it to production. [#89](https://github.com/otso-run/otso/pull/89)

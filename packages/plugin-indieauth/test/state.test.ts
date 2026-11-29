@@ -618,7 +618,7 @@ test("alarms follow earliest expiration and stop after final expiring row is cle
 test("a code's token comes with a refresh token that renews it once, and revoking either ends both", async () => {
   const { state, owner, advance } = await enrolled();
   const verifier = "A".repeat(43);
-  const request = { clientId: "https://claude.example/client.json", redirectUri: "https://claude.example/callback", scope: ["read", "draft"], codeChallenge: await hash(verifier) };
+  const request = { clientId: "https://assistant.example/client.json", redirectUri: "https://assistant.example/callback", scope: ["read", "draft"], codeChallenge: await hash(verifier) };
   const grant = async () => {
     const { id } = await state.invoke("createRequest", request);
     const { code } = await state.invoke("approveRequest", { id, session: owner.sessionToken, csrf: owner.csrf, scope: ["read"] });
