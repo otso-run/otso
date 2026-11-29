@@ -85,10 +85,13 @@ async function explainMiss(library: string, dirs: string[]) {
   const parts: string[] = [];
   for (const dir of [library, join(library, 'resources'), join(library, 'resources', 'derivatives'), ...dirs]) {
     try {
-      parts.push(`${dir.slice(library.length) || '/'}: ${(await readdir(dir)).length}`);
+      const names = await readdir(dir);
+      // One name shows how files are named (a UUID and a suffix), nothing personal
+      const sample = names.find((n) => /^[0-9A-F-]{36}/i.test(n));
+      parts.push(`${dir.slice(library.length) || '/'}: ${names.length}${sample ? ` (e.g. ${sample})` : ''}`);
     } catch (err) {
       parts.push(`${dir.slice(library.length) || '/'}: ${(err as NodeJS.ErrnoException).code}`);
     }
   }
-  console.warn(`[photos] an Apple Photos asset wasn't found; library ${parts.join(', ')}`);
+  console.warn(`[photos] Apple Photos asset ${dirs[0].slice(-1)}… wasn't found; library ${parts.join(', ')}`);
 }
