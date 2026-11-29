@@ -220,7 +220,7 @@ How often the Mac that runs the server syncs on its own, through the launchd age
 
 ## MCP
 
-`/mcp` (outside `/api/v1`) is an [MCP](https://modelcontextprotocol.io/) server over Streamable HTTP, listed in `features` as `mcp`. It takes the same tokens: a client sends `Authorization: Bearer <token>`, and each of its tools is one request to the routes above, made with that token. The `read` scope gives search, documents, a day, on this day, the timeline and sources; `capture` adds a tool that saves a note or a link. The tools are in `packages/plugin-archive`.
+`/mcp` (outside `/api/v1`) is an [MCP](https://modelcontextprotocol.io/) server over Streamable HTTP, listed in `features` as `mcp`. It takes the same tokens: a client sends `Authorization: Bearer <token>`, and each of its tools is one request to the routes above, made with that token. `otso mcp token` makes a token for an AI client and prints its setup, and `otso mcp` serves the same tools on stdin and stdout for clients that start a command. The `read` scope gives search, documents, a day, on this day, the timeline and sources; `capture` adds a tool that saves a note or a link. The tools are in `packages/plugin-archive`.
 
 ## Versioning
 
