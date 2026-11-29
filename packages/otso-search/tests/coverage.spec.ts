@@ -1,9 +1,18 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { decodeLane, trimStrays } from '../src/lib/data/coverage';
 
 // Coverage view. Needs an index; the synthetic one has gaps built in:
 //   node scripts/seed-synthetic.cjs /tmp/otso-demo
 //   OTSO_DATA_DIR=/tmp/otso-demo npx playwright test coverage
+/** How many lanes with records have nothing drawn on them */
+const blankCanvases = (page: Page) => () =>
+  page.locator('.lanes canvas').evaluateAll(
+    (canvases) =>
+      (canvases as HTMLCanvasElement[]).filter(
+        (c) => !c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.some((v) => v)
+      ).length
+  );
+
 test.describe('Coverage view', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/coverage');
@@ -89,6 +98,12 @@ test.describe('Coverage view', () => {
     const members = await page.locator('.lanes > .lane.group .members').allTextContents();
     const total = members.reduce((n, m) => n + Number(m), 0);
     await expect(page.locator('.lanes > .lane.member')).toHaveCount(total);
+    await expect.poll(blankCanvases(page)).toBe(0);
+
+    // Lanes that only just appeared are drawn too, grouped or not
+    await page.getByRole('button', { name: 'By category' }).click();
+    await expect(page.locator('.lanes > .lane.group')).toHaveCount(0);
+    await expect.poll(blankCanvases(page)).toBe(0);
   });
 
   test('archives a source into its own group and back', async ({ page }) => {
