@@ -56,6 +56,7 @@ extension Notification.Name { static let otsoRoute = Notification.Name("OtsoRout
 struct RootView: View {
     @Environment(AppStore.self) private var store
     @Namespace private var zoom
+    @State private var editURL = ""
 
     var body: some View {
         @Bindable var store = store
@@ -70,6 +71,14 @@ struct RootView: View {
             }
             .sheet(isPresented: $store.showSettings) {
                 NavigationStack { SettingsView() }.environment(store)
+            }
+            .alert("Edit Post", isPresented: Binding(get: { store.askingToEditURL }, set: { store.askingToEditURL = $0 })) {
+                TextField("URL", text: $editURL)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("Cancel", role: .cancel) { editURL = "" }
+                Button("Edit") { let url = editURL; editURL = ""; Task { await store.edit(url) } }
             }
             .alert(store.error ?? "", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
                 Button("OK", role: .cancel) {}

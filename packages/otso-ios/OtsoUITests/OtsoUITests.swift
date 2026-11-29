@@ -438,7 +438,8 @@ extension OtsoUITests {
         guard app.staticTexts["safari"].waitForExistence(timeout: 8) else { throw XCTSkip("Start scripts/fixture_server.py for the archive test.") }
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Full Disk Access")).firstMatch.exists)
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        openTab("Search", in: app)
+        // iOS 18 and later have a Search tab; on iOS 17 the Vault keeps its own field.
+        if #available(iOS 18.0, *) { openTab("Search", in: app) }
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap(); field.typeText("dough")

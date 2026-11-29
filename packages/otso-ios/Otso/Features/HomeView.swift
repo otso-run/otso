@@ -7,7 +7,6 @@ struct HomeView: View {
     let zoom: Namespace.ID
     @State private var search = ""
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var editURL = ""
     @State private var deleting: Post?
     @State private var syndicating: Post?
 
@@ -106,14 +105,6 @@ struct HomeView: View {
             Text("Keep a copy on this iPhone to browse, search and edit your posts.")
         }
         .toolbar { toolbar }
-        .alert("Edit Post", isPresented: Binding(get: { store.askingToEditURL }, set: { store.askingToEditURL = $0 })) {
-            TextField("URL", text: $editURL)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            Button("Cancel", role: .cancel) { editURL = "" }
-            Button("Edit") { let url = editURL; editURL = ""; Task { await store.edit(url) } }
-        }
         .confirmationDialog("Delete Post", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { post in
             Button("Delete", role: .destructive) { Task { await store.delete(post) } }
         } message: { post in
