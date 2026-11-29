@@ -1,9 +1,9 @@
 ---
 title: Otso
-description: A local-first archive of your digital life. Sync your accounts, apps and exports into SQLite on your own disks, see what's missing, and search all of it.
+description: A local-first archive of your digital life, built on IndieWeb standards. Sync your accounts, apps and exports into SQLite on your own disks, search all of it, and post to your own website.
 template: splash
 hero:
-  tagline: Keep your own copy of everything you've made, saved and done online. Otso syncs it to your disks, shows you where the gaps are, and searches all of it locally.
+  tagline: Keep your own copy of everything you've made, saved and done online, and post to your own website. Otso syncs it to your disks, shows you where the gaps are, and searches all of it locally.
   image:
     file: ../../assets/otso.png
   actions:
@@ -20,6 +20,7 @@ import { Card, CardGrid } from '@astrojs/starlight/components';
 import CoverageDemo from '../../components/CoverageDemo.astro';
 import TerminalDemo from '../../components/TerminalDemo.astro';
 import MacsDiagram from '../../components/MacsDiagram.astro';
+import PhoneDemo from '../../components/PhoneDemo.astro';
 import SourceGrid from '../../components/SourceGrid.astro';
 import Planned from '../../components/Planned.astro';
 import Status from '../../components/Status.astro';
@@ -106,6 +107,47 @@ Run `otso` and everything is in one place: choose which sources this Mac syncs, 
 	</Card>
 </CardGrid>
 
+<p class="otso-kicker">Early versions <Status is="in progress" /></p>
+
+## Post to your own website from your phone
+
+<div class="otso-split flip">
+<div>
+
+The Otso app for iPhone, iPad and Android is a Micropub client. Sign in with your domain, and it posts straight to your site, whatever runs it: WordPress with the IndieWeb plugins, Micro.blog, or your own server.
+
+- Notes, photos, articles, replies, RSVPs, bookmarks, likes, reposts, events, reviews and more.
+- Drafts stay on the phone until you post. Share from any app to start one.
+- Lists every post on your site, and edits send only what changed.
+- Write in Markdown if your site takes it.
+
+It works today when you build it from source. It isn't in the App Store yet, and the Android app hasn't been run on a device.
+
+[The iPhone app](/reference/apps/ios/) · [Publish via Micropub](/guides/publish-micropub/)
+
+</div>
+<PhoneDemo />
+</div>
+
+## Built on IndieWeb standards
+
+Otso uses the open protocols of the [IndieWeb](https://indieweb.org/), so your archive and your website work with other people's tools, not only Otso's.
+
+<CardGrid>
+	<Card title="PESOS: bring your posts home" icon="download">
+		<Status is="shipped" /> Your posts from Mastodon, Bluesky, Micro.blog, Twitter and other networks sync into your own archive, with their replies, boosts and likes. Search them next to everything else.
+	</Card>
+	<Card title="Sign in with your domain" icon="seti:lock">
+		<Status is="in progress" /> The app signs in to your website with IndieAuth, so there's no Otso account. Your site decides who can post.
+	</Card>
+	<Card title="Micropub" icon="pencil">
+		<Status is="in progress" /> The app writes posts in the standard Micropub format, so any Micropub server can take them, and reads them back to list and edit.
+	</Card>
+	<Card title="Microformats" icon="document">
+		<Status is="in progress" /> Posts carry Microformats 2 properties end to end, the same shape your site's h-entry markup uses.
+	</Card>
+</CardGrid>
+
 <p class="otso-kicker">Not built yet <Status is="planned" /></p>
 
 ## Where Otso is going
@@ -113,23 +155,26 @@ Run `otso` and everything is in one place: choose which sources this Mac syncs, 
 Everything in this section is an idea or a prototype. None of it works today, and the pages that describe it are marked **Planned** in the sidebar.
 
 <div class="otso-planned-grid">
-	<Planned title="Publish from your archive">
-		Write a post and send it to your own site over Micropub, then cross-post to Mastodon and Bluesky with a link back.
+	<Planned title="Your archive in the app">
+		Pair the app with the Mac that runs Otso Search to search everything, see a day across all your sources, check sync status and capture links into your archive.
 	</Planned>
-	<Planned title="Otso for iPhone and Android" status="in progress">
-		A Micropub client that posts to your own site, working when built from source but not yet in the App Store. Search, timeline and sync status in the app are planned.
+	<Planned title="POSSE: cross-post with a link back">
+		Post on your own site first, then send a copy to Mastodon and Bluesky that links home, and keep the threads together.
 	</Planned>
 	<Planned title="Search from the terminal">
 		`otso search` exists as a placeholder. For now, search runs in the browser.
 	</Planned>
-	<Planned title="Webmentions">
-		Send and receive replies, likes and reposts, and show the conversation on your own site.
+	<Planned title="Webmention and WebSub">
+		Send and receive replies, likes and reposts, show the conversation on your own site, and tell feed readers the moment you post.
+	</Planned>
+	<Planned title="A publishing server you can host">
+		Micropub, a media endpoint and IndieAuth with passkeys, as plugins that run on Cloudflare, Vercel, Netlify or your own server, storing posts in Git.
 	</Planned>
 	<Planned title="Enrichment">
 		Clean reading views for saved links, alt text for images, tags and summaries, each with a record of what produced it.
 	</Planned>
-	<Planned title="Plugins and an SDK">
-		A stable way to add sources, publishers and storage without changing Otso itself. Today a source is a connector in the repo.
+	<Planned title="Plugins">
+		One manifest and a small set of plugin kinds, so sources, stores, syndicators and importers can be added without changing Otso. Today a source is a connector in the repo. See [Plugin Architecture](/reference/plugin-architecture/).
 	</Planned>
 	<Planned title="Desktop app and site generator">
 		A drag-and-drop desktop shell, and a personal site rendered from your archive with Microformats.

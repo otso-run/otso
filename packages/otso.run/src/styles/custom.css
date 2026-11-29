@@ -162,7 +162,8 @@ body:has(.sl-banner) main .sl-markdown-content :is(.expressive-code, pre, table,
 }
 
 @media (max-width: 50rem) {
-        .otso-split {
+        .otso-split,
+        .otso-split.flip {
                 grid-template-columns: minmax(0, 1fr);
         }
         .otso-split.flip > :first-child {
