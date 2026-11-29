@@ -8,7 +8,7 @@ sidebar:
 import SourceGrid from '../../../../components/SourceGrid.astro';
 import { shipped, notYet, HOW } from '../../../../data/sources';
 
-Otso brings in 36 sources today. Each one writes to its own SQLite database, and each has queries in [`sources.toml`](/reference/sources-toml/) that turn its rows into search entries.
+Otso brings in {shipped.length} sources today. Each one writes to its own SQLite database, and each has queries in [`sources.toml`](/reference/sources-toml/) that turn its rows into search entries.
 
 <SourceGrid />
 
@@ -33,6 +33,8 @@ Otso brings in 36 sources today. Each one writes to its own SQLite database, and
 Accounts need `otso auth <source>` once before the first sync. Spotify works both ways: `otso ingest spotify` reads the full listening-history export, and `otso sync spotify` keeps recent plays coming in afterwards.
 
 Safari, Messages, Notes, Photos, Calendar and Reminders need Full Disk Access for the terminal you run `otso` from.
+
+Oura signs in through your own registered Oura app (personal tokens were retired in December 2025).
 
 ### Inside a Google Takeout
 

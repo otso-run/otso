@@ -45,6 +45,7 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
   'google-activity': { label: 'Google Activity', cat: 'browse', icon: '🔍' },
   'atlas': { label: 'Atlas', cat: 'browse', icon: '🗺' },
   'timing': { label: 'Timing', cat: 'browse', icon: '⏱' },
+  'rescuetime': { label: 'RescueTime', cat: 'browse', icon: '⏲' },
 
   // Bookmark (Saved/Starred)
   'pinboard': { label: 'Pinboard', cat: 'bookmark', icon: '📌' },
@@ -67,6 +68,7 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
   'bluesky': { label: 'Bluesky', cat: 'social', icon: '🦋' },
   'mastodon': { label: 'Mastodon', cat: 'social', icon: '🐘' },
   'linkedin': { label: 'LinkedIn', cat: 'social', icon: '🔗' },
+  'microblog': { label: 'Micro.blog', cat: 'social', icon: '✶' },
 
   // Message (Email/Chat/DMs)
   'imessage': { label: 'Messages', cat: 'message', icon: '💬' },
@@ -79,6 +81,8 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
   'google-contacts': { label: 'Contacts', cat: 'message', icon: '👤' },
   'fastmail': { label: 'Fastmail', cat: 'message', icon: '✉' },
   'email': { label: 'Email', cat: 'message', icon: '✉' },
+  'zulip': { label: 'Zulip', cat: 'message', icon: 'Z' },
+  'loomio': { label: 'Loomio', cat: 'message', icon: '🗳' },
 
   // AI (AI Assistants)
   'claude': { label: 'Claude', cat: 'ai', icon: '◑' },
@@ -131,6 +135,7 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
 
   // Health (Health & Fitness)
   'applehealth': { label: 'Apple Health', cat: 'health', icon: '❤️' },
+  'oura': { label: 'Oura', cat: 'health', icon: '◯' },
   '23andme': { label: '23andMe', cat: 'health', icon: '🧬' },
 };
 
