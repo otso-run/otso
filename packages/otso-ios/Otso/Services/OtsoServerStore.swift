@@ -19,7 +19,11 @@ final class OtsoServerStore {
     var problem: String?
 
     var isConnected: Bool { link != nil }
-    var host: String? { link.map { $0.server.host.map { h in $0.server.port.map { "\(h):\($0)" } ?? h } ?? $0.server.absoluteString } }
+    var host: String? {
+        guard let server = link?.server else { return nil }
+        guard let host = server.host else { return server.absoluteString }
+        return server.port.map { "\(host):\($0)" } ?? host
+    }
 
     var client: OtsoServerClient? {
         guard let link, let token = try? Keychain.token(for: Self.account(link.server)) else { return nil }

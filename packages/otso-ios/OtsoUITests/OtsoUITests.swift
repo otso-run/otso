@@ -430,17 +430,16 @@ extension OtsoUITests {
         archive.tap()
         let sources = app.buttons["archive.sources"]
         XCTAssertTrue(sources.waitForExistence(timeout: 5))
+        sources.tap()
+        guard app.staticTexts["safari"].waitForExistence(timeout: 8) else { throw XCTSkip("Start scripts/fixture_server.py for the archive test.") }
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Full Disk Access")).firstMatch.exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap(); field.typeText("dough")
         let result = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Bread hydration")).firstMatch
-        guard result.waitForExistence(timeout: 8) else { throw XCTSkip("Start scripts/fixture_server.py for the archive test.") }
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
         result.tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Sample entry")).firstMatch.waitForExistence(timeout: 5))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.buttons["Cancel"].firstMatch.tap()
-        XCTAssertTrue(sources.waitForExistence(timeout: 5))
-        sources.tap()
-        XCTAssertTrue(app.staticTexts["safari"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Full Disk Access")).firstMatch.exists)
     }
 }
