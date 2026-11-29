@@ -5,13 +5,9 @@ import OtsoKit
 /// The optional second connection beside the website: an Otso server on the person's Mac, paired with `otso pair`.
 @MainActor @Observable
 final class OtsoServerStore {
-    struct Link: Codable, Equatable {
-        var server: URL
-        var api: URL
-        var name: String?
-    }
+    typealias Link = OtsoServerLink
 
-    private(set) var link: Link? = SharedStorage.read(Link.self, key: "otsoServer")
+    private(set) var link: Link? = OtsoServerLink.saved()
     private(set) var info: OtsoServerInfo?
     /// A pairing link waiting for the person to confirm it.
     var pending: OtsoPairing?
@@ -25,12 +21,9 @@ final class OtsoServerStore {
         return server.port.map { "\(host):\($0)" } ?? host
     }
 
-    var client: OtsoServerClient? {
-        guard let link, let token = try? Keychain.token(for: Self.account(link.server)) else { return nil }
-        return OtsoServerClient(api: link.api, token: token)
-    }
+    var client: OtsoServerClient? { link?.client }
 
-    private static func account(_ server: URL) -> String { "otso-server:" + server.absoluteString }
+    private static func account(_ server: URL) -> String { OtsoServerLink.account(server) }
 
     /// Opens an otso://pair link: it is shown for confirmation, never used silently.
     func receive(_ url: URL) {
@@ -52,7 +45,7 @@ final class OtsoServerStore {
             if let old = link, old.server != pairing.server { try? Keychain.delete(Self.account(old.server)) }
             try Keychain.save(pairing.token, for: Self.account(pairing.server))
             let link = Link(server: pairing.server, api: api, name: pairing.name)
-            try SharedStorage.write(link, key: "otsoServer")
+            try SharedStorage.write(link, key: OtsoServerLink.storageKey)
             self.link = link
             self.info = info
             pending = nil
@@ -71,7 +64,7 @@ final class OtsoServerStore {
 
     func disconnect() {
         if let link { try? Keychain.delete(Self.account(link.server)) }
-        SharedStorage.defaults.removeObject(forKey: "otsoServer")
+        SharedStorage.defaults.removeObject(forKey: OtsoServerLink.storageKey)
         link = nil; info = nil
     }
 
@@ -85,5 +78,8 @@ final class OtsoServerStore {
     #endif
 
     /// A feature is offered when the server lists it. Before the first answer, assume the v1 basics.
+    /// Capture needs the server to say so, since older servers don't take it.
+    var canCapture: Bool { info?.canCapture ?? false }
+
     func offers(_ feature: String) -> Bool { info?.has(feature) ?? ["search", "documents", "on-this-day", "sources"].contains(feature) }
 }

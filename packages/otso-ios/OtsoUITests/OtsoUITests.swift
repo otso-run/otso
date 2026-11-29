@@ -442,4 +442,22 @@ extension OtsoUITests {
         result.tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Sample entry")).firstMatch.waitForExistence(timeout: 5))
     }
+
+    func testCaptureFromArchive() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--fixture", "--otso-fixture"]
+        app.launch()
+        let archive = app.buttons["archive"]
+        XCTAssertTrue(archive.waitForExistence(timeout: 5))
+        archive.tap()
+        let capture = app.buttons["archive.capture"]
+        guard capture.waitForExistence(timeout: 8) else { throw XCTSkip("Start scripts/fixture_server.py for the capture test.") }
+        capture.tap()
+        let text = app.textViews["capture.text"].exists ? app.textViews["capture.text"] : app.textFields["capture.text"]
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        text.tap(); text.typeText("Try 75% hydration next time")
+        app.buttons["capture.save"].tap()
+        XCTAssertTrue(capture.waitForExistence(timeout: 8), "The sheet closes after saving")
+        XCTAssertFalse(app.buttons["capture.save"].exists)
+    }
 }
