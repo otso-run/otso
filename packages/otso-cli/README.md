@@ -13,8 +13,8 @@ A bare `otso` in a terminal opens the otso app. Its home screen leads to **Sourc
 | Kind | Sources | What you do |
 | --- | --- | --- |
 | API | Are.na, Readwise, Pinboard, Last.fm, GitHub, Oura, Loomio, Lunch Money, RescueTime, Zulip, Micro.blog, Fastmail (JMAP) | `otso auth <source>` once (the token is verified, then saved to `~/.otso/config`), then `otso sync <source>` whenever you like |
-| Export | Spotify, Claude, ChatGPT, LinkedIn, Twitter/X, Google Takeout, Gmail (plus Pinboard JSON and Last.fm CSV) | `otso ingest <source>` shows how to request the archive and opens the page; when it arrives, `otso ingest <source> ~/Downloads/<file>` |
-| Local | Safari, Helium, Messages, Apple Notes, Apple Photos, Apple Podcasts, Things 3, Timing | `otso sync <source>` reads a temporary copy of the app's database. Safari, Messages, Notes and Photos need Full Disk Access for your terminal |
+| Export | Spotify, Claude, ChatGPT, LinkedIn, Twitter/X, Google Takeout, Gmail (plus Pinboard JSON, Last.fm CSV, vCard files and reMarkable folders) | `otso ingest <source>` shows how to request the archive and opens the page; when it arrives, `otso ingest <source> ~/Downloads/<file>` |
+| Local | Safari, Helium, Messages, Apple Notes, Apple Photos, Apple Podcasts, Things 3, Timing, Contacts, coding agents (Claude Code, Codex, Gemini CLI), Git, reMarkable | `otso sync <source>` reads a temporary copy of the app's database. Safari, Messages, Notes and Photos need Full Disk Access for your terminal |
 
 `otso import` opens the guided setup on its own; it's also the app's Import section.
 
