@@ -3,6 +3,7 @@
   import { getActionVerb } from '$lib/data/actions';
   import { safeHref } from '$lib/safe-html';
   import { dayOnly, fullWhen, isoDay } from '$lib/format';
+  import { photoSrc } from '$lib/photos';
 
   interface Props {
     /** The record to show, or null for none. */
@@ -20,6 +21,7 @@
   let error = $state<string | null>(null);
   let showAll = $state(false);
   let copied = $state('');
+  let photoFailed = $state(false);
 
   // Long records (a whole article, a long chat) open at this much text
   const PREVIEW_CHARS = 6000;
@@ -30,6 +32,7 @@
     const id = documentId;
     showAll = false;
     copied = '';
+    photoFailed = false;
     if (id === null) {
       record = null;
       error = null;
@@ -67,6 +70,9 @@
 
   const text = (v: unknown) => (typeof v === 'string' ? v : '');
 
+  /** Where "Open original" goes, for sources where it's worth naming. */
+  const OPEN_LABELS: Record<string, string> = { googlephotos: 'Open in Google Photos' };
+
   let view = $derived.by(() => {
     if (!record) return null;
     const source = text(record.source);
@@ -83,6 +89,9 @@
       title,
       content: content === title ? '' : content,
       url: safeHref(text(record.url)),
+      openLabel: OPEN_LABELS[source] ?? 'Open original',
+      photo: photoSrc(record, 'large'),
+      thumb: photoSrc(record, 'thumb'),
       details: detailsOf(record.metadata)
     };
   });
@@ -149,6 +158,19 @@
       {#if view.when}<span class="when">{view.when}</span>{/if}
     </div>
 
+    {#if view.photo && !photoFailed}
+      <a class="photo" href={view.photo} target="_blank" rel="noopener" title="Open the full picture">
+        <!-- The thumbnail is usually cached from the list already, so it shows at once under the bigger one -->
+        <img
+          src={view.photo}
+          alt={view.title}
+          decoding="async"
+          style:background-image={view.thumb ? `url("${view.thumb}")` : undefined}
+          onerror={() => (photoFailed = true)}
+        />
+      </a>
+    {/if}
+
     {#if view.title}<h2>{view.title}</h2>{/if}
 
     {#if repeats && repeats.count > 1}
@@ -175,7 +197,7 @@
 
     <div class="actions">
       {#if view.url}
-        <a class="open-link" href={view.url} target="_blank" rel="noopener noreferrer">Open original ↗</a>
+        <a class="open-link" href={view.url} target="_blank" rel="noopener noreferrer">{view.openLabel} ↗</a>
         <button onclick={() => copy('link')}>{copied === 'link' ? 'Copied' : 'Copy link'}</button>
       {/if}
       {#if view.content || view.title}
@@ -232,6 +254,23 @@
 
   .when {
     margin-left: auto;
+  }
+
+  .photo {
+    display: block;
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--hover);
+  }
+
+  .photo img {
+    display: block;
+    width: 100%;
+    max-height: 70vh;
+    object-fit: contain;
+    background-size: contain;
+    background-position: center;
+    background-repeat: no-repeat;
   }
 
   h2 {

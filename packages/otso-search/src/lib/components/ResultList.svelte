@@ -9,6 +9,8 @@
     snippet: string;
     ts: number;
     url: string | null;
+    /** The source's own id; photos are fetched by it. */
+    external_id?: string | null;
     rank: number;
   }
 
@@ -67,6 +69,7 @@
   import { CATEGORIES, getSourceInfo } from '$lib/data/sources';
   import { highlighted, safeHref } from '$lib/safe-html';
   import { shortWhen } from '$lib/format';
+  import { photoSrc } from '$lib/photos';
 
   interface Props {
     rows: ListRow[];
@@ -111,6 +114,10 @@
   function titleOf(result: SearchResult): string {
     return result.title?.trim() ? highlighted(result.title) : '';
   }
+
+  // Thumbnails that failed to load (not found, no access) collapse instead of
+  // leaving a broken image in the row
+  let missing = $state(new Set<string>());
 </script>
 
 <div class="list" bind:this={container}>
@@ -118,6 +125,7 @@
     {@const result = row.result}
     {@const info = getSourceInfo(result.source)}
     {@const title = titleOf(result)}
+    {@const thumb = photoSrc(result)}
     {#if row.heading}
       <h2 class="heading">{row.heading}</h2>
     {/if}
@@ -126,6 +134,7 @@
     <div
       class="row"
       class:selected={showSelection && index === selectedIdx}
+      class:has-thumb={!!thumb && !missing.has(thumb)}
       data-index={index}
       onclick={() => onRowClick?.(index)}
     >
@@ -133,6 +142,16 @@
         <span class="dot" style:background={CATEGORIES[info.cat]?.color ?? '#737373'}></span>
         <span class="source-name">{info.label}</span>
       </span>
+      {#if thumb && !missing.has(thumb)}
+        <img
+          class="thumb"
+          src={thumb}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onerror={() => (missing = new Set(missing).add(thumb))}
+        />
+      {/if}
       <span class="col-title" class:untitled={!title}>
         {#if title}{@html title}{:else}{@html highlighted(result.snippet) || 'Untitled'}{/if}
         {#if row.count > 1}<span class="count">×{row.count}</span>{/if}
@@ -187,6 +206,24 @@
     cursor: pointer;
     content-visibility: auto;
     contain-intrinsic-size: auto 58px;
+  }
+
+  /* A photo gets a square thumbnail between the source and the title */
+  .row.has-thumb {
+    grid-template-columns: 112px 44px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "source thumb title date"
+      "source thumb snippet date";
+  }
+
+  .thumb {
+    grid-area: thumb;
+    align-self: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 6px;
+    object-fit: cover;
+    background: var(--hover);
   }
 
   .row:hover {
@@ -326,6 +363,18 @@
 
     .row:active {
       background: var(--hover);
+    }
+
+    .row.has-thumb {
+      grid-template-columns: 48px auto minmax(0, 1fr) auto;
+      grid-template-areas:
+        "thumb title title date"
+        "thumb source snippet snippet";
+    }
+
+    .thumb {
+      width: 48px;
+      height: 48px;
     }
 
     .col-title {
