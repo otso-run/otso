@@ -52,6 +52,14 @@ struct SettingsView: View {
                 }
             }
             Section {
+                NavigationLink { OtsoServerSettingsView() } label: {
+                    LabeledContent("Otso Server", value: store.otso.host ?? "Off")
+                }
+                .accessibilityIdentifier("settings.otsoServer")
+            } footer: {
+                Text("Search everything Otso has saved on your Mac, from this phone.")
+            }
+            Section {
                 Link("Source Code", destination: URL(string: "https://github.com/otso-run/otso")!)
                 Link("Based on Quill", destination: URL(string: "https://github.com/aaronpk/Quill")!)
             } footer: {
