@@ -28,14 +28,16 @@ import androidx.compose.ui.Modifier
 import run.otso.core.Draft
 
 /** Screens pushed over the post list. */
-enum class Screen { SETTINGS, POST_TYPES, ADVANCED, GITHUB, REPOSITORIES }
+enum class Screen { ARCHIVE, SOURCES, DOCUMENT, SETTINGS, OTSO_SERVER, POST_TYPES, ADVANCED, GITHUB, REPOSITORIES }
 
 @Composable
 fun Root(store: AppStore, activity: MainActivity) {
-    val signedIn = store.account != null
+    // A paired Otso server is enough to use the app: the archive on its own, without a website.
+    val signedIn = store.account != null || store.otso.isConnected
     Crossfade(signedIn, label = "account") { on ->
         if (!on) SignInScreen(store, activity) else Main(store, activity)
     }
+    PairingDialogs(store)
     store.error?.let { message ->
         AlertDialog(
             onDismissRequest = { store.error = null },
@@ -65,7 +67,12 @@ private fun Main(store: AppStore, activity: MainActivity) {
                 val push: (Screen) -> Unit = { stack.add(it) }
                 val pop: () -> Unit = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
                 when (screen) {
-                    null -> HomeScreen(store, openSettings = { stack.add(Screen.SETTINGS) })
+                    null -> if (store.account == null) ArchiveScreen(store, push, pop = null)
+                        else HomeScreen(store, openSettings = { stack.add(Screen.SETTINGS) }, openArchive = if (store.otso.isConnected) ({ stack.add(Screen.ARCHIVE) }) else null)
+                    Screen.ARCHIVE -> ArchiveScreen(store, push, pop)
+                    Screen.SOURCES -> SourcesScreen(store, pop)
+                    Screen.DOCUMENT -> DocumentScreen(store, pop)
+                    Screen.OTSO_SERVER -> OtsoServerScreen(store, pop)
                     Screen.SETTINGS -> SettingsScreen(store, push, pop)
                     Screen.POST_TYPES -> PostTypesScreen(store, pop)
                     Screen.ADVANCED -> AdvancedScreen(store, pop)

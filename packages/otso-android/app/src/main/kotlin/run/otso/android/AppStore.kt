@@ -75,6 +75,8 @@ class AppStore(context: Context) {
         private set
 
     val github = GitHubBackup(storage, scope) { drafts }
+    /** The Otso server on the person's Mac, when paired with `otso pair`. */
+    val otso = OtsoServerState(storage)
 
     private var syncJob: Job? = null
     private var pendingAuth: IndieAuthRequest? = null
@@ -405,6 +407,7 @@ class AppStore(context: Context) {
         val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return Route.NONE
         when (uri.host) {
             "oauth" -> return Route.OAUTH
+            "pair" -> { otso.receive(url); return Route.NONE }
             "settings" -> return if (account != null) Route.SETTINGS else Route.NONE
             "voice" -> { composeVoiceNote(); return Route.NONE }
         }
