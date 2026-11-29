@@ -5,7 +5,7 @@
 - `packages/otso-ios`: the Otso app for iPhone and iPad (SwiftUI, `Otso.xcodeproj`, share extension, `OtsoUITests`) and the `OtsoKit` Swift package with its tests. The Xcode project is generated: run `python3 scripts/generate_project.py` there after adding or moving source files.
 - `packages/otso-android`: the Otso app for Android (Kotlin and Compose), with the Micropub and IndieAuth code in the `core` module.
 - `packages/otso-cli`, `packages/otso-indexer`, `packages/otso-search`: the CLI and its connectors, the Rust indexer, and the search server and API.
-- `packages/otso-core`, `packages/otso-testkit`, `packages/plugin-*`: the plugin host (`@otso/core`), contract tests for plugin authors, and the first-party plugins (Micropub, stores, presets, auth). The manifest contract is `specs/protocols/plugin-manifest.md`. Run `bun test` and `npx tsc --noEmit` in a package; CI runs both (`.github/workflows/plugins.yml`).
+- `packages/otso-core`, `packages/otso-testkit`, `packages/plugin-*`: the plugin host (`@otso/core`), contract tests for plugin authors, and the first-party plugins (Micropub, stores, presets, auth, delivery, syndicators, mentions). The manifest contract is `specs/protocols/plugin-manifest.md`. Run `bun test` and `npx tsc --noEmit` in a package; CI runs both (`.github/workflows/plugins.yml`).
 - `ai/` captures agent playbooks; `specs/` holds product briefs and research. Workspace-wide settings live at the root (`pnpm-workspace.yaml`, `vercel.json`, `commitlint.config.cjs`).
 
 ## Build, Test, and Development Commands
