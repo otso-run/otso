@@ -90,7 +90,7 @@ test.describe('Search UI', () => {
     }
   });
 
-  test('should open document modal when clicking result', async ({ page }) => {
+  test('should show the record when clicking a result', async ({ page }) => {
     // Search for something
     const searchInput = page.locator('input[type="search"]');
     await searchInput.fill('test');
@@ -106,9 +106,8 @@ test.describe('Search UI', () => {
     if (await firstResult.isVisible()) {
       await firstResult.click();
 
-      // Modal should appear
-      const modal = page.locator('[role="dialog"], .modal, dialog');
-      await expect(modal.first()).toBeVisible({ timeout: 5000 });
+      // The record opens beside the list
+      await expect(page.locator('.preview h2')).toBeVisible({ timeout: 5000 });
     }
   });
 
@@ -187,10 +186,12 @@ test.describe('Search state', () => {
     await page.locator('input[type="search"]').fill('sourdough');
     await done;
     done = searched(page, 'sources=');
+    await page.getByRole('button', { name: 'Sources' }).click();
     await page.locator('aside label').first().click();
     await done;
+    await page.keyboard.press('Escape');
     done = searched(page, 'sort=newest');
-    await page.locator('.sort select').selectOption('newest');
+    await page.getByRole('button', { name: 'Newest' }).click();
     await done;
     await expect(page).toHaveURL(/q=sourdough/);
     await expect(page).toHaveURL(/sources=/);
@@ -210,25 +211,56 @@ test.describe('Search state', () => {
     await page.goto('/');
     await page.waitForResponse(r => r.url().includes('/api/stats'));
     let done = searched(page, 'sources=');
+    await page.getByRole('button', { name: 'Sources' }).click();
     await page.locator('aside label').first().click();
     await done;
+    await page.keyboard.press('Escape');
     done = searched(page, 'q=notes');
     await page.locator('input[type="search"]').fill('notes');
     expect((await done).url()).toContain('sources=');
     await expect(page.locator('aside label.selected')).toHaveCount(1);
   });
 
-  test('Enter opens the highlighted result', async ({ page }) => {
+  test('the highlighted result is readable beside the list', async ({ page }) => {
     await page.goto('/?q=sourdough');
-    await expect(page.locator('.row').first()).toBeVisible();
+    const preview = page.locator('.preview');
+    const titleOf = async (n: number) => (await page.locator('.row').nth(n).locator('.col-title').innerText()).replace(/\s*×\d+$/, '');
+    await expect(preview.locator('h2')).toHaveText(await titleOf(0));
+
+    // Arrow keys move the highlight, and the panel follows
     await page.keyboard.press('ArrowDown');
     await expect(page.locator('.row').nth(1)).toHaveClass(/selected/);
+    await expect(preview.locator('h2')).toHaveText(await titleOf(1));
+
+    // So does a click, and the words searched for are marked in the text
+    await page.locator('.row').nth(3).click();
+    await expect(preview.locator('h2')).toHaveText(await titleOf(3));
+    await expect(preview.getByText('Raw record')).toBeVisible();
+  });
+
+  test('a narrow window opens the result over the page', async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 800 });
+    await page.goto('/?q=sourdough');
+    await expect(page.locator('.row').first()).toBeVisible();
+    await expect(page.locator('.preview')).toHaveCount(0);
+    await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
-    await expect(page.locator('[role="dialog"]')).toBeVisible();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.locator('h2')).toBeVisible();
     // Escape closes the record and leaves the search alone
     await page.keyboard.press('Escape');
-    await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+    await expect(dialog).toHaveCount(0);
     await expect(page.locator('input[type="search"]')).toHaveValue('sourdough');
+  });
+
+  test('results in date order sit under date headings, and repeats fold into one row', async ({ page }) => {
+    await page.goto('/?q=sourdough');
+    await expect(page.locator('.row').first()).toBeVisible();
+    await expect(page.locator('.list .heading')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Newest' }).click();
+    await expect(page.locator('.list .heading').first()).toBeVisible();
+    await page.goto('/?sources=linkedin&q=' + encodeURIComponent('"alex example"'));
+    await expect(page.locator('.row .count').first()).toHaveText(/×\d+/);
   });
 
   test('a date range in the address bar narrows the search', async ({ page }) => {

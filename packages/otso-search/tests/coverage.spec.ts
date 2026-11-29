@@ -59,7 +59,7 @@ test.describe('Coverage view', () => {
     const lane = page.locator('.lanes > .lane:not(.group)').first();
     await lane.locator('.lane-label').click();
     await lane.getByRole('link', { name: /Browse in search/ }).click();
-    await expect(page).toHaveURL(/\/\?source=/);
+    await expect(page).toHaveURL(/\/\?sources?=/);
     await expect(page.locator('.facets label.selected')).toHaveCount(1);
   });
 
