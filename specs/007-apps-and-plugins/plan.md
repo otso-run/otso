@@ -27,7 +27,7 @@ Otso has one plugin model across the CLI, servers and apps. The stable part is a
 | Syndicator | Plans, then sends posts to a network, and reads replies back | server | `plugin-syndicate-mastodon`, `plugin-syndicate-bluesky` send; `plugin-mentions` reads replies, likes and reposts back |
 | Importer (PESOS) | Brings silo posts back as site posts | server | `plugin-import-social` (Mastodon and Bluesky posts, likes and reposts); importing from account exports is planned |
 | Notifier | Acts on events (Webmention send, WebSub ping) | server | `plugin-delivery`, `plugin-websub` |
-| Auth | Issues or checks tokens | server | `plugin-auth-introspection` checks; issuing is planned |
+| Auth | Issues or checks tokens | server | `plugin-indieauth` issues and checks (passkeys); `plugin-auth-introspection` checks against a server elsewhere |
 | App feature | A module built into the apps, switched on when a site or Otso server advertises the matching contract | iOS, Android | Publish (Micropub) |
 
 - **Core, always in this repo:** the three contracts, `@otso/core` (plugin host, events, scheduler, settings and secrets, the mf2 post model), the indexer and search, `OtsoKit` (Swift) and `otso-android/core` (Kotlin), and first-party plugins.
