@@ -1909,3 +1909,123 @@ SELECT
     json_object('fileType', json_extract(object, '$.fileType'), 'pages', json_extract(object, '$.pages')) as metadata
 FROM events
 """
+
+# ============================================================================
+# MORE EXPORTS
+# ============================================================================
+
+# Raw Location History points from Takeout (Records.json / Timeline.json), one entry per day.
+[[sources]]
+name = "google-location"
+enabled = true
+db_path = "google-takeout/chronicle/chronicle.db"
+category = "location"
+
+[[sources.queries]]
+table = "google_location"
+entry_type = "location"
+action_type = "TravelAction"
+object_type = "Place"
+sql = """
+SELECT
+    'locday-' || substr(startTime, 1, 10) as external_id,
+    'Location history ' || substr(startTime, 1, 10) as title,
+    count(*) || ' points between ' || printf('%.3f', min(lat)) || ',' || printf('%.3f', min(lng)) ||
+      ' and ' || printf('%.3f', max(lat)) || ',' || printf('%.3f', max(lng)) as content,
+    min(startTime) as occurred_at,
+    NULL as url,
+    json_object('points', count(*), 'lat', avg(lat), 'lng', avg(lng)) as metadata
+FROM google_location
+GROUP BY substr(startTime, 1, 10)
+"""
+
+# Facebook posts (timeline and groups), comments and reactions.
+[[sources]]
+name = "facebook"
+enabled = true
+db_path = "facebook/chronicle/chronicle.db"
+category = "social"
+
+[[sources.queries]]
+table = "events"
+entry_type = "post"
+action_type = "CreateAction"
+object_type = "SocialMediaPosting"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(COALESCE(text, '') || ' ' || COALESCE((SELECT group_concat(l.value, ' ') FROM json_each(json_extract(object, '$.links')) l), '')) as content,
+    startTime as occurred_at,
+    json_extract(object, '$.url') as url,
+    json_object('kind', additionalType) as metadata
+FROM events
+"""
+
+# Messenger chats from the Facebook export and the encrypted-chats download.
+[[sources]]
+name = "facebook-messenger"
+enabled = true
+db_path = "facebook-messenger/chronicle/chronicle.db"
+category = "comms"
+
+[[sources.queries]]
+table = "events"
+entry_type = "message"
+action_type = "SendAction"
+object_type = "Message"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(COALESCE(json_extract(agent, '$.name'), '') || ': ' || COALESCE(text, '') || ' ' || COALESCE(json_extract(object, '$.url'), '')) as content,
+    startTime as occurred_at,
+    NULL as url,
+    json_object('from', json_extract(agent, '$.name'), 'thread', json_extract(object, '$.thread')) as metadata
+FROM events
+"""
+
+# Apple privacy export: Game Center, purchase history and Apple ID sign-ins.
+[[sources]]
+name = "apple-privacy"
+enabled = true
+db_path = "apple-privacy/chronicle/chronicle.db"
+category = "finance"
+
+[[sources.queries]]
+table = "events"
+entry_type = "activity"
+action_type = "BuyAction"
+object_type = "Thing"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(additionalType || ' ' || COALESCE(text, '') || ' ' || COALESCE(json_extract(object, '$.price'), '')) as content,
+    startTime as occurred_at,
+    NULL as url,
+    json_object('kind', json_extract(object, '$.kind'), 'price', json_extract(object, '$.price')) as metadata
+FROM events
+"""
+
+# 23andMe: one summary entry; the variants are in the genome table for your own queries.
+[[sources]]
+name = "23andme"
+enabled = true
+db_path = "23andme/chronicle/chronicle.db"
+category = "health"
+
+[[sources.queries]]
+table = "events"
+entry_type = "document"
+action_type = "CreateAction"
+object_type = "Dataset"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    COALESCE(text, '') as content,
+    startTime as occurred_at,
+    NULL as url
+FROM events
+"""

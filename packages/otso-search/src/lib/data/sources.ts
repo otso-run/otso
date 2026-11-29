@@ -70,11 +70,13 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
   'bluesky': { label: 'Bluesky', cat: 'social', icon: '🦋' },
   'mastodon': { label: 'Mastodon', cat: 'social', icon: '🐘' },
   'linkedin': { label: 'LinkedIn', cat: 'social', icon: '🔗' },
+  'facebook': { label: 'Facebook', cat: 'social', icon: 'f' },
   'microblog': { label: 'Micro.blog', cat: 'social', icon: '✶' },
 
   // Message (Email/Chat/DMs)
   'imessage': { label: 'Messages', cat: 'message', icon: '💬' },
   'messages': { label: 'Messages', cat: 'message', icon: '💬' },
+  'facebook-messenger': { label: 'Messenger', cat: 'message', icon: '💭' },
   'slack': { label: 'Slack', cat: 'message', icon: '#' },
   'google-chat': { label: 'Google Chat', cat: 'message', icon: '💬' },
   'google-voice': { label: 'Google Voice', cat: 'message', icon: '☎' },
@@ -128,11 +130,13 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
 
   // Spend (Financial)
   'copilot': { label: 'Copilot', cat: 'spend', icon: '💰' },
+  'apple-privacy': { label: 'Apple', cat: 'spend', icon: '' },
   'amazon': { label: 'Amazon', cat: 'spend', icon: '📦' },
   'lunchmoney': { label: 'Lunch Money', cat: 'spend', icon: '🥗' },
 
   // Travel (Location)
   'foursquare': { label: 'Foursquare', cat: 'travel', icon: '📍' },
+  'google-location': { label: 'Location History', cat: 'travel', icon: '⌖' },
   'googlemaps': { label: 'Google Maps', cat: 'travel', icon: '🗺' },
   'google-maps': { label: 'Google Maps', cat: 'travel', icon: '🗺' },
 
