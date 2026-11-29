@@ -36,7 +36,7 @@ Add a second passkey from another device soon after. There is no password and no
 
 ## Connected accounts
 
-A plugin can offer an account to connect by signing in on the other service, through the `connections` slot in `@otso/core`. The account page lists each one with Connect and Disconnect. Starting needs your session, your site's `Origin` and the CSRF token, and sets a short-lived cookie so only the browser that started can finish. `@otso/plugin-syndicate-mastodon` is the first to use it.
+A plugin can offer an account to connect by signing in on the other service, through the `connections` slot in `@otso/core`. The account page lists each one with Connect and Disconnect. Starting needs your session, your site's `Origin` and the CSRF token, and sets a short-lived cookie so only the browser that started can finish. `@otso/plugin-syndicate-mastodon` and `@otso/plugin-syndicate-bluesky` use it.
 
 ## How it is careful
 

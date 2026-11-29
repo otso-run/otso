@@ -48,7 +48,7 @@ A TypeScript plugin exports `definePlugin({ manifest, ... })` and is loaded by n
 | Platform | Gives other plugins storage, state, locks and cron on one host: Cloudflare, Vercel, Netlify, Node. | Node and in-memory, in `@otso/core`; Cloudflare Workers (R2, Images, cron) in `@otso/plugin-platform-cloudflare` |
 | Preset | Maps a Microformats post to files for a site generator. | `@otso/plugin-preset-markdown` |
 | Endpoint | Serves a protocol over HTTP. | `@otso/plugin-micropub` (Micropub and its media endpoint), `@otso/plugin-mentions` (your Webmentions, and replies, likes and reposts from Mastodon and Bluesky) |
-| Syndicator | Sends posts to a network with a link back, and reads replies back. | `@otso/plugin-syndicate-mastodon` and `@otso/plugin-syndicate-bluesky` send posts, photos and threads; Mastodon connects by signing in from the account page; `@otso/plugin-mentions` reads replies back |
+| Syndicator | Sends posts to a network with a link back, and reads replies back. | `@otso/plugin-syndicate-mastodon` and `@otso/plugin-syndicate-bluesky` send posts, photos and threads; both connect by signing in from the account page; `@otso/plugin-mentions` reads replies back |
 | Importer | Brings posts from a network back to your site (PESOS). | `@otso/plugin-import-social` brings in Mastodon and Bluesky posts, likes and reposts; importing from account exports is planned |
 | Notifier | Acts on events: send Webmentions, ping WebSub. | `@otso/plugin-delivery` (Webmentions and the delivery queue), `@otso/plugin-websub` |
 | Auth | Issues or checks tokens. | `@otso/plugin-indieauth` is an IndieAuth server you sign in to with a passkey; `@otso/plugin-auth-introspection` checks tokens with a server you run elsewhere |

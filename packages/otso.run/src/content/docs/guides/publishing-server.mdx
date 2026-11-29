@@ -101,11 +101,10 @@ await kit.scheduled();
 2. Open `/account`, enter the token and add a passkey. Add a second one from another device.
 3. Remove `setupToken`. From then on the passkey is the only way in.
 4. In the Otso app, or any Micropub app, enter your site's address. Your site asks you to allow it.
-5. To post to Mastodon, press Connect beside Mastodon on `/account` and approve on your instance. An access token in settings works too, and is the fallback if you set both.
+5. To post to Mastodon or Bluesky, press Connect beside it on `/account` and approve on the other side. An access token (Mastodon) or app password (Bluesky) in settings works too, and is the fallback if you set both.
 
 ## What is not built
 
-- Signing in to Bluesky from the account page. For now Bluesky takes an app password, as a setting.
 - Platforms other than Node and Cloudflare Workers.
 - Importing from a Mastodon or Bluesky account export, and newsletters.
 - Publishing from the command line: `otso publish` is still a placeholder.
