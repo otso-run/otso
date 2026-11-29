@@ -21,7 +21,8 @@
   let error = $state<string | null>(null);
   let showAll = $state(false);
   let copied = $state('');
-  let photoFailed = $state(false);
+  /** Which picture is showing: the record's own, its copy in the other library, or none. */
+  let photoStage = $state<'own' | 'twin' | 'none'>('own');
 
   // Long records (a whole article, a long chat) open at this much text
   const PREVIEW_CHARS = 6000;
@@ -32,7 +33,7 @@
     const id = documentId;
     showAll = false;
     copied = '';
-    photoFailed = false;
+    photoStage = 'own';
     if (id === null) {
       record = null;
       error = null;
@@ -70,6 +71,15 @@
 
   const text = (v: unknown) => (typeof v === 'string' ? v : '');
 
+  /** The same photo in the other photo library, from the document API. */
+  function twinOf(v: unknown): { source: string; external_id: string; url: string | null } | null {
+    if (!v || typeof v !== 'object') return null;
+    const t = v as Record<string, unknown>;
+    return typeof t.source === 'string' && typeof t.external_id === 'string'
+      ? { source: t.source, external_id: t.external_id, url: typeof t.url === 'string' ? t.url : null }
+      : null;
+  }
+
   /** Where "Open original" goes, for sources where it's worth naming. */
   const OPEN_LABELS: Record<string, string> = { googlephotos: 'Open in Google Photos' };
 
@@ -80,6 +90,8 @@
     const ts = typeof record.ts === 'number' ? record.ts : 0;
     const title = text(record.title).trim();
     const content = text(record.content).trim();
+    const twin = twinOf(record.photo_twin);
+    const twinUrl = safeHref(twin?.url ?? '');
     return {
       label: info.label,
       color: CATEGORIES[info.cat]?.color ?? '#737373',
@@ -88,10 +100,12 @@
       day: ts > 0 ? isoDay(new Date(ts * 1000)) : '',
       title,
       content: content === title ? '' : content,
-      url: safeHref(text(record.url)),
-      openLabel: OPEN_LABELS[source] ?? 'Open original',
-      photo: photoSrc(record, 'large'),
-      thumb: photoSrc(record, 'thumb'),
+      url: safeHref(text(record.url)) ?? twinUrl,
+      openLabel: OPEN_LABELS[safeHref(text(record.url)) ? source : (twin?.source ?? source)] ?? 'Open original',
+      // A photo the server can't read (Apple Photos without Full Disk Access,
+      // a Google photo missing from the zips) falls back to its other copy
+      photo: photoStage === 'twin' && twin ? photoSrc(twin, 'large') : photoSrc(record, 'large'),
+      thumb: photoStage === 'twin' && twin ? photoSrc(twin, 'thumb') : photoSrc(record, 'thumb'),
       details: detailsOf(record.metadata)
     };
   });
@@ -158,7 +172,7 @@
       {#if view.when}<span class="when">{view.when}</span>{/if}
     </div>
 
-    {#if view.photo && !photoFailed}
+    {#if view.photo && photoStage !== 'none'}
       <a class="photo" href={view.photo} target="_blank" rel="noopener" title="Open the full picture">
         <!-- The thumbnail is usually cached from the list already, so it shows at once under the bigger one -->
         <img
@@ -166,7 +180,7 @@
           alt={view.title}
           decoding="async"
           style:background-image={view.thumb ? `url("${view.thumb}")` : undefined}
-          onerror={() => (photoFailed = true)}
+          onerror={() => (photoStage = photoStage === 'own' && twinOf(record?.photo_twin) ? 'twin' : 'none')}
         />
       </a>
     {/if}
