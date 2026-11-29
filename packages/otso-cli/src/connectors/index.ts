@@ -22,6 +22,7 @@ import { bandcamp } from './bandcamp.js';
 import { audible } from './audible.js';
 import { spotify } from './spotify.js';
 import { claude } from './claude.js';
+import { chatgpt } from './chatgpt.js';
 import { linkedin } from './linkedin.js';
 import { twitter } from './twitter.js';
 import { googleTakeout } from './google-takeout.js';
@@ -71,6 +72,7 @@ export const CONNECTORS: Connector[] = [
   // Archive exports
   spotify,
   claude,
+  chatgpt,
   linkedin,
   twitter,
   googleTakeout,
