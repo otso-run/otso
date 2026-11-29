@@ -418,3 +418,29 @@ final class OtsoUITests: XCTestCase {
         let screenshot = XCTAttachment(screenshot: app.screenshot()); screenshot.name = "Live post"; screenshot.lifetime = .keepAlways; add(screenshot)
     }
 }
+
+extension OtsoUITests {
+    /// Needs `python3 scripts/fixture_server.py`, which also serves a made-up Otso archive.
+    func testArchiveSearchesAndListsSources() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--fixture", "--otso-fixture"]
+        app.launch()
+        let archive = app.buttons["archive"]
+        XCTAssertTrue(archive.waitForExistence(timeout: 5))
+        archive.tap()
+        let sources = app.buttons["archive.sources"]
+        XCTAssertTrue(sources.waitForExistence(timeout: 5))
+        let field = app.searchFields.firstMatch
+        field.tap(); field.typeText("dough")
+        let result = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Bread hydration")).firstMatch
+        guard result.waitForExistence(timeout: 8) else { throw XCTSkip("Start scripts/fixture_server.py for the archive test.") }
+        result.tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Sample entry")).firstMatch.waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(sources.waitForExistence(timeout: 5))
+        sources.tap()
+        XCTAssertTrue(app.staticTexts["safari"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Full Disk Access")).firstMatch.exists)
+    }
+}

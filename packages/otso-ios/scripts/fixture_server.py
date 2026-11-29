@@ -12,6 +12,17 @@ POSTS=[
     {'type':['h-entry'],'properties':{'url':['http://localhost:8765/posts/like'],'like-of':['https://example.com/article'],'published':['2026-11-12T09:00:00Z']}},
     {'type':['h-event'],'properties':{'url':['http://localhost:8765/posts/party'],'name':['Party'],'start':['2026-12-01T19:00:00-05:00'],'published':['2026-11-11T09:00:00Z']}},
 ]
+# A made-up archive for the Otso API (/api/v1), for the archive screens. Sample data only.
+ENTRIES=[
+    {'id':1,'source':'notes','type':'note','title':'Sourdough starter, day 4','snippet':'Fed the <mark>starter</mark> at 9 and it doubled by noon','date':'2021-11-29T15:00:00.000Z','url':None},
+    {'id':2,'source':'safari','type':'visit','title':'Bread hydration calculator','snippet':'baker’s percentages for a 75% <mark>dough</mark>','date':'2019-11-29T20:12:00.000Z','url':'https://example.com/hydration'},
+    {'id':3,'source':'photos','type':'photo','title':'Prospect Park, first snow','snippet':'','date':'2019-11-29T17:40:00.000Z','url':None},
+]
+SOURCES=[
+    {'name':'notes','total':4210,'undated':0,'firstDate':'2012-02-01','lastDate':'2026-11-28','archived':False,'lastSync':{'at':'2026-11-29T03:00:00Z','ok':True,'device':'studio-mac'}},
+    {'name':'safari','total':48211,'undated':12,'firstDate':'2014-12-03','lastDate':'2026-11-28','archived':False,'lastSync':{'at':'2026-11-29T03:00:00Z','ok':False,'error':'Full Disk Access is off','device':'studio-mac'}},
+    {'name':'old-blog','total':312,'undated':0,'firstDate':'2008-05-01','lastDate':'2013-07-09','archived':True},
+]
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
     def reply(self,data,status=200,headers=None):
@@ -19,7 +30,30 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Type','application/json')
         for key,value in (headers or {}).items(): self.send_header(key,value)
         self.end_headers(); self.wfile.write(body)
+    def otso(self,method):
+        path=urlparse(self.path).path; query=parse_qs(urlparse(self.path).query)
+        if path=='/.well-known/otso': self.reply({'otso':{'api':'http://localhost:8765/api/v1','versions':[1]}}); return
+        if self.headers.get('Authorization')!='Bearer otso_fixture': self.reply({'error':{'code':'unauthorized','message':'Unknown token'}},401); return
+        if path=='/api/v1': self.reply({'version':1,'server':'otso-search','features':['search','documents','timeline','on-this-day','sources','archive'],'token':{'id':'fixture1','name':'Phone','scopes':['read','archive','capture']}})
+        elif path=='/api/v1/search':
+            q=query.get('q',[''])[0].lower(); hits=[e for e in ENTRIES if q in (e['title']+e['snippet']).lower()]
+            self.reply({'query':query.get('q',[''])[0],'results':hits,'facets':[{'source':s,'count':sum(1 for e in hits if e['source']==s)} for s in sorted({e['source'] for e in hits})],'total':len(hits),'nextOffset':None})
+        elif path.startswith('/api/v1/documents/'):
+            e=next((e for e in ENTRIES if str(e['id'])==path.rsplit('/',1)[1]),None)
+            self.reply({**e,'content':e['title']+'\n\nSample entry from the fixture server.','metadata':{'tags':['baking']}} if e else {'error':{'code':'not_found','message':'No entry'}},200 if e else 404)
+        elif path=='/api/v1/on-this-day':
+            years=sorted({int(e['date'][:4]) for e in ENTRIES})
+            self.reply({'date':query.get('date',[''])[0],'tzOffset':0,'years':[{'year':y,'count':sum(1 for e in ENTRIES if e['date'].startswith(str(y))),'entries':[e for e in ENTRIES if e['date'].startswith(str(y))]} for y in years]})
+        elif path=='/api/v1/sources': self.reply({'sources':SOURCES})
+        elif path.startswith('/api/v1/sources/') and path.endswith('/archived') and method=='PUT':
+            name=path.split('/')[4]; value=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or b'{}').get('archived',False)
+            for s in SOURCES:
+                if s['name']==name: s['archived']=value
+            self.reply({'name':name,'archived':value})
+        else: self.reply({'error':{'code':'not_found','message':'No such route'}},404)
+    def do_PUT(self): self.otso('PUT')
     def do_GET(self):
+        if urlparse(self.path).path.startswith(('/api/v1','/.well-known/otso')): self.otso('GET'); return
         query=parse_qs(urlparse(self.path).query)
         if urlparse(self.path).path=='/photo.jpg':
             body=(Path(__file__).resolve().parents[1]/'Otso/Assets.xcassets/AppIcon.appiconset/AppIcon.png').read_bytes()

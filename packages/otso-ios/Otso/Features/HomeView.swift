@@ -130,6 +130,12 @@ struct HomeView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if store.otso.isConnected {
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink { ArchiveView() } label: { Label("Archive", systemImage: "archivebox") }
+                    .accessibilityIdentifier("archive")
+            }
+        }
         ToolbarItem(placement: .topBarTrailing) {
             Button("Settings", systemImage: "gearshape") { store.showSettings = true }
                 .accessibilityIdentifier("settings")
