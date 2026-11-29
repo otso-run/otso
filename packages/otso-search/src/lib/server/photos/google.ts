@@ -218,7 +218,9 @@ export function findGooglePhoto(cacheDir: string, id: string): GooglePhoto | nul
   const file = indexFile(cacheDir);
   if (!reader || reader.file !== file) {
     try {
-      reader = { file, db: new Database(file, { readonly: true, fileMustExist: true }) };
+      // Not readonly: a read-only connection can't open a WAL database whose
+      // -shm file is gone, which is how the index is left after a build
+      reader = { file, db: new Database(file, { fileMustExist: true }) };
     } catch {
       return null;
     }
