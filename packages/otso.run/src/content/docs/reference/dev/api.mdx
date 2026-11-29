@@ -1,19 +1,33 @@
 ---
 title: API
-description: Exposing Otso's commands and plugin hooks without the UI.
+description: The Otso API for your own tools, and the plugin host for building on Otso.
 sidebar:
   order: 2
   badge:
-    text: Planned
+    text: In progress
     variant: default
-banner:
-  content: |
-    <strong>Planned.</strong> This page describes a design that isn't built yet, and its commands don't exist. <a href="/overview/key-capabilities/">See what works today</a>.
 ---
 
-Beyond the bundled apps, Otso exposes its Micropub implementation and plugin system as headless services.
+import Status from '../../../../components/Status.astro';
 
-- `@otso/protocol-micropub` provides a Micropub client and optional server.
-- Plugins register capabilities such as storage, publishers, or enrichers.
-- Capabilities are discoverable so custom interfaces can adapt dynamically.
-- Build custom extensions without touching the core.
+Otso has two places to build on: the Otso API, which reads your archive, and the plugin host, which serves your website's endpoints.
+
+## The Otso API <Status is="shipped" />
+
+Otso Search serves a versioned JSON API at `/api/v1`. It searches the archive, opens entries, gives the timeline and the same day in earlier years, lists sources with their last sync, archives a source, and takes captures. The Otso apps use it, and so can a script of yours.
+
+- `GET /.well-known/otso` says where the API is and which versions the server speaks.
+- Every other route needs `Authorization: Bearer <token>`. `otso pair` makes a token with the scopes you choose (`read`, `archive`, `capture`), and `otso tokens revoke <id>` removes it. Only a hash of each token is stored.
+- OtsoKit on iOS and the Android core library have typed clients for it.
+
+The routes are listed in [APIs & Endpoints](/reference/apis-endpoints/), and the full contract is in [`specs/protocols/otso-api-v1.md`](https://github.com/otso-run/otso/blob/main/specs/protocols/otso-api-v1.md).
+
+## The plugin host <Status is="in progress" />
+
+`@otso/core` puts plugins together into a kit that answers HTTP requests and runs scheduled work, on Node or Cloudflare Workers. It runs from a checkout of the repository and isn't on npm yet.
+
+- `definePlugin({ manifest, ... })` declares a plugin, and its manifest says what it may touch.
+- Plugins meet through slots: a content store, a media store, auth, syndication targets, connected accounts, and `mcp-tools`, where any plugin can offer tools to the MCP server and the chat endpoint. A plugin can define its own slot with `defineSlot`.
+- `@otso/testkit` has the contract tests, so a plugin outside the repo can prove it behaves like a built-in one.
+
+The plugin kinds and what exists for each are in [Plugin Architecture](/reference/plugin-architecture/). Sources are still connectors inside the command line, not plugins.

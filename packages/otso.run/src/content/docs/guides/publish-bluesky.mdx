@@ -1,31 +1,47 @@
 ---
 title: Publish to Bluesky
-description: POSSE to Bluesky with app passwords.
+description: POSSE to Bluesky while keeping your site as the source.
 sidebar:
   order: 22
   badge:
-    text: Planned
+    text: In progress
     variant: default
 banner:
   content: |
-    <strong>Planned.</strong> This page describes a design that isn't built yet, and its commands don't exist. <a href="/overview/key-capabilities/">See what works today</a>.
+    <strong>In progress.</strong> These plugins are built and tested, and run from a checkout of the repository. They aren't on npm yet and haven't been run on a live site from this repository. <a href="/overview/key-capabilities/">See what works today</a>.
 ---
 
-## Setup
+import Planned from '../../../components/Planned.astro';
 
-1. Create an app password in Bluesky.
-2. Set `BSKY_IDENTIFIER` and `BSKY_PASSWORD`.
+Post on your own site first, and a copy goes to your Bluesky account with a link back to the original. This is done by plugins on a [publishing server you host](/guides/publishing-server/), not by the command line.
 
-## Publish a post
+## Add the plugins
 
-```bash
-otso publish bluesky 1234
+`@otso/plugin-syndicate-bluesky` sends the copies, and `@otso/plugin-delivery` sends them once your site really serves the post.
+
+```ts
+import delivery from '@otso/plugin-delivery';
+import bluesky from '@otso/plugin-syndicate-bluesky';
+
+plugins: [
+  // ...micropub, a store and indieauth, as in the publishing server guide
+  delivery(),
+  bluesky({ identifier: 'you.example.com' }),
+]
 ```
 
-The command takes an existing event ID and posts it to Bluesky, including a link to the canonical URL.
+## Connect your account
 
-## Limits
+With `@otso/plugin-indieauth` in the same kit, open `/account` on your site, press **Connect** beside Bluesky and approve on your account's server. The site asks only to create and update posts and upload images, and finds a self-hosted account's server from your handle. **Disconnect** revokes it.
 
-- Posts max 300 characters; longer posts are truncated.
-- Attach up to four images.
-- Bluesky does not yet support alt text via API, so Otso embeds descriptions in the post body.
+You can pass an app password instead, never the account password. With both, the connection is used and the app password is the fallback.
+
+## Post
+
+In the Otso app or any Micropub app, choose Bluesky among the places to send a copy. The copy has the text with a link back, links and mentions that work, up to four photos with their alt text, and a thread as a reply chain. Photos over Bluesky's 1 MB limit are shrunk when the platform can resize images. A retry rewrites the same record, so nothing posts twice.
+
+To see replies, reposts and likes from Bluesky on your own post, add `@otso/plugin-mentions`.
+
+<Planned title="From the command line">
+	`otso publish bluesky` is still a placeholder.
+</Planned>

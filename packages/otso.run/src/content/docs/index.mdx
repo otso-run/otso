@@ -27,7 +27,7 @@ import Status from '../../components/Status.astro';
 
 <p class="otso-kicker">Works today <Status is="shipped" /></p>
 
-## One archive, from 53 sources
+## One archive, from 54 sources
 
 Otso reads accounts through their APIs, apps through their own databases on your Mac, and everything else through the export a service will send you. Every run can be repeated safely, and later syncs only fetch what changed. The whole archive is plain SQLite files you can open with anything.
 
@@ -107,6 +107,8 @@ Run `otso` and everything is in one place: choose which sources this Mac syncs, 
 	</Card>
 </CardGrid>
 
+Otso Search also serves a versioned [Otso API](/reference/apis-endpoints/) at `/api/v1`. `otso pair` gives a phone or a script its own token, limited to what you allow, and `otso tokens revoke` signs it out.
+
 <p class="otso-kicker">Early versions <Status is="in progress" /></p>
 
 ## Post to your own website from your phone
@@ -160,7 +162,7 @@ Everything in this section is an idea or a prototype, except what is marked in p
 		Notes and links from the phone already go into your archive. Photos and voice notes are next.
 	</Planned>
 	<Planned title="POSSE: cross-post with a link back" status="in progress">
-		Post on your own site first, then send a copy to Mastodon and Bluesky that links home, and keep the threads together. Built as plugins for a site you host; not yet in the command line.
+		Post on your own site first, then send a copy to Mastodon and Bluesky that links home, and keep the threads together. Connect each account by signing in from your site's account page. Built as plugins for a site you host; not yet in the command line.
 	</Planned>
 	<Planned title="Search from the terminal">
 		`otso search` exists as a placeholder. For now, search runs in the browser.
@@ -169,7 +171,7 @@ Everything in this section is an idea or a prototype, except what is marked in p
 		Send and receive replies, likes and reposts, show the conversation on your own site, and tell feed readers the moment you post. Built as plugins for a site you host.
 	</Planned>
 	<Planned title="A publishing server you can host" status="in progress">
-		Micropub, a media endpoint and IndieAuth with passkeys, as plugins that store posts in Git or a folder. They run from a checkout on Cloudflare Workers or your own server, and aren't packaged yet; Vercel and Netlify are planned. See [Run your own publishing server](/guides/publishing-server/).
+		Micropub, a media endpoint and IndieAuth with passkeys, as plugins that store posts in Git or a folder. Add newsletter signups for Buttondown, an MCP server so an AI client you approve can draft and edit posts, and a chat endpoint that answers with a model you choose. They run from a checkout on Cloudflare Workers or your own server, and aren't packaged yet; Vercel and Netlify are planned. See [Run your own publishing server](/guides/publishing-server/).
 	</Planned>
 	<Planned title="Enrichment">
 		Clean reading views for saved links, alt text for images, tags and summaries, each with a record of what produced it.

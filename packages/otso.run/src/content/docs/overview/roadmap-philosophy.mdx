@@ -10,12 +10,13 @@ import Status from '../../../components/Status.astro';
 
 ## Done <Status is="shipped" />
 
-- **An archive you own.** 53 sources across accounts, Mac apps and exports, stored as SQLite on your own disks.
+- **An archive you own.** 54 sources across accounts, Mac apps and exports, stored as SQLite on your own disks.
 - **Search.** Full text across everything, with a timeline, filters and a phone layout, fast on a large archive.
 - **Coverage.** A page that shows gaps and quiet sources, with category grouping and archived sources.
 - **Staying current.** Hourly sync, indexing after each sync, and a run log.
 - **Several Macs.** One shared folder as the source of truth, with locking, per-Mac source choices and one Mac holding the index.
 - **One terminal app** for all of it.
+- **The Otso API.** A versioned `/api/v1` on Otso Search, with tokens from `otso pair`, for the apps and your own tools.
 
 The [changelog](https://github.com/otso-run/otso/blob/main/CHANGELOG.md) has the detail.
 
@@ -30,20 +31,23 @@ Nothing below works yet. The order is a guess, not a promise.
 	<Planned title="Search from the terminal">
 		`otso search`, over the same index the web app uses.
 	</Planned>
-	<Planned title="Publish to your own site">
-		Micropub publishing with IndieAuth sign-in, from the command line and an iPhone app.
+	<Planned title="The Otso apps" status="in progress">
+		Post to your site over Micropub, search your archive, and keep notes and links in it from iPhone, iPad and Android. They work when built from source and aren't in the stores yet. Photos and voice notes in the archive come next.
 	</Planned>
-	<Planned title="POSSE">
-		Cross-post to Mastodon and Bluesky with a link back to the original.
+	<Planned title="Publish to your own site" status="in progress">
+		Micropub and IndieAuth with passkeys, as plugins for a server you host. Publishing from the command line is still to come.
 	</Planned>
-	<Planned title="Webmentions">
-		Send and receive, and show conversations on your site.
+	<Planned title="POSSE" status="in progress">
+		Cross-post to Mastodon and Bluesky with a link back to the original, built as plugins. Each account connects by signing in.
+	</Planned>
+	<Planned title="Webmentions and WebSub" status="in progress">
+		Send Webmentions, show replies, likes and reposts on your site, and tell feed readers when you post, built as plugins.
 	</Planned>
 	<Planned title="Enrichment">
 		Readable copies of saved pages, alt text, tags and summaries, with a record of what produced them.
 	</Planned>
-	<Planned title="Plugins and SDK">
-		Stable interfaces so sources and publishers can live outside the repo.
+	<Planned title="Plugins and SDK" status="in progress">
+		Stable interfaces so sources and publishers can live outside the repo. The plugin host and the publishing plugins exist; sources are still connectors in the repo.
 	</Planned>
 	<Planned title="Beyond the Mac">
 		App connectors and scheduling on Linux and Windows.

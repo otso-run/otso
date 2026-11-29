@@ -82,6 +82,7 @@ export const SOURCES: Source[] = [
         // Exports
         s('23andMe', '23andme', 'export', 'Raw genotype data, to query'),
         s('Apple privacy export', 'apple-privacy', 'export', 'Game Center, purchases, sign-ins'),
+        s('ChatGPT', 'chatgpt', 'export', 'Chats, voice transcripts, Codex tasks'),
         s('Claude', 'claude', 'export', 'Chats, projects, artifacts'),
         s('Facebook', 'facebook', 'export', 'Posts, comments, reactions'),
         s('Facebook Messenger', 'facebook-messenger', 'export', 'Chats, including encrypted ones'),
