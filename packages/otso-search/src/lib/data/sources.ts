@@ -1,21 +1,22 @@
 // Category definitions with colors
-export const CATEGORIES: Record<string, { label: string; color: string }> = {
-  listen: { label: 'listen', color: '#10B981' },
-  read: { label: 'read', color: '#F59E0B' },
-  browse: { label: 'browse', color: '#A78BFA' },
-  bookmark: { label: 'bookmark', color: '#3B82F6' },
-  code: { label: 'code', color: '#A855F7' },
-  social: { label: 'social', color: '#4ECDC4' },
-  message: { label: 'message', color: '#60A5FA' },
-  ai: { label: 'ai', color: '#F472B6' },
-  note: { label: 'note', color: '#EC4899' },
-  photo: { label: 'photo', color: '#8B5CF6' },
-  files: { label: 'files', color: '#94A3B8' },
-  tasks: { label: 'tasks', color: '#FB923C' },
-  event: { label: 'event', color: '#F97316' },
-  spend: { label: 'spend', color: '#84CC16' },
-  travel: { label: 'travel', color: '#06B6D4' },
-  health: { label: 'health', color: '#FF6B6B' },
+// `label` is the short key shown in dense views; `name` is what people read in filters
+export const CATEGORIES: Record<string, { label: string; name: string; color: string }> = {
+  listen: { label: 'listen', name: 'Listening', color: '#10B981' },
+  read: { label: 'read', name: 'Reading', color: '#F59E0B' },
+  browse: { label: 'browse', name: 'Browsing', color: '#A78BFA' },
+  bookmark: { label: 'bookmark', name: 'Bookmarks', color: '#3B82F6' },
+  code: { label: 'code', name: 'Code', color: '#A855F7' },
+  social: { label: 'social', name: 'Social', color: '#4ECDC4' },
+  message: { label: 'message', name: 'Messages', color: '#60A5FA' },
+  ai: { label: 'ai', name: 'AI chats', color: '#F472B6' },
+  note: { label: 'note', name: 'Notes', color: '#EC4899' },
+  photo: { label: 'photo', name: 'Photos', color: '#8B5CF6' },
+  files: { label: 'files', name: 'Files', color: '#94A3B8' },
+  tasks: { label: 'tasks', name: 'Tasks', color: '#FB923C' },
+  event: { label: 'event', name: 'Events', color: '#F97316' },
+  spend: { label: 'spend', name: 'Spending', color: '#84CC16' },
+  travel: { label: 'travel', name: 'Places', color: '#06B6D4' },
+  health: { label: 'health', name: 'Health', color: '#FF6B6B' },
 };
 
 // Source definitions mapping to categories
@@ -163,7 +164,7 @@ export function getSourceInfo(sourceName: string) {
 
 // Get category info
 export function getCategoryInfo(catKey: string) {
-  return CATEGORIES[catKey] || { label: catKey, color: '#525252' };
+  return CATEGORIES[catKey] || { label: catKey, name: catKey, color: '#525252' };
 }
 
 // Get category for a source

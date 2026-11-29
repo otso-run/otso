@@ -275,6 +275,35 @@ test.describe('Search state', () => {
     await expect(page).toHaveURL(/from=2020-01&to=2021-12/);
   });
 
+  test('dragging across the timeline narrows the dates, and the chip removes them', async ({ page }) => {
+    await page.goto('/?q=sourdough');
+    const chart = page.locator('.strip .chart');
+    await expect(chart.locator('rect.bar').first()).toBeVisible();
+    const box = (await chart.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.5, box.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.7, box.y + 10, { steps: 4 });
+    await page.mouse.up();
+    await expect(page).toHaveURL(/from=\d{4}-\d{2}&to=\d{4}-\d{2}/);
+    const chip = page.getByRole('button', { name: 'Remove the date range' });
+    await expect(chip).toBeVisible();
+    await chip.click();
+    await expect(page).not.toHaveURL(/from=/);
+    await expect(chip).toHaveCount(0);
+  });
+
+  test('filters read as kinds with counts, and sources sit under their kind', async ({ page }) => {
+    await page.goto('/');
+    const chips = page.getByRole('group', { name: 'Kinds of record' });
+    await expect(chips.getByRole('button', { name: /^All/ })).toHaveAttribute('aria-pressed', 'true');
+    await chips.getByRole('button', { name: /^Notes/ }).click();
+    await expect(page).toHaveURL(/cat=note/);
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(page).not.toHaveURL(/cat=/);
+    await page.getByRole('button', { name: /^Sources/ }).click();
+    await expect(page.locator('aside .facet-group').first()).toBeVisible();
+  });
+
   test('says so when nothing matches', async ({ page }) => {
     await page.goto('/?q=zzzzqqqq');
     await expect(page.locator('.notice')).toContainText('Nothing matches');
