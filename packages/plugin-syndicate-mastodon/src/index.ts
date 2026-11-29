@@ -1,14 +1,25 @@
 /**
- * Posts to one Mastodon account with an access token you make on the instance
- * (Preferences, Development, New application, with `write:statuses` and `write:media`).
+ * Posts to one Mastodon account. You connect it by signing in to the instance from your
+ * account page, or give it an access token you make on the instance (Preferences,
+ * Development, New application, with `write:statuses` and `write:media`), or both: the
+ * token is then the fallback when the connection stops working.
  *
  * Mastodon remembers an Idempotency-Key for an hour, so a retry inside that hour cannot
  * post twice. After 45 minutes without a known outcome the send stops and asks for a look.
  */
 import {
-	DeliveryError, SYNDICATION_TARGETS, SYNDICATORS, checkDeliveryResponse, definePlugin, graphemeCount, mediaForPart, partKey, publicUrl, syndicationThread,
-	type PhotoLimits, type PreparedPhoto, type PublicFetcher, type SentPart, type SyndicationPost, type Syndicator, type ThreadProgress
+	CONNECTIONS, DeliveryError, MASTODON_ACCESS, SYNDICATION_TARGETS, SYNDICATORS, checkDeliveryResponse, definePlugin, graphemeCount, mediaForPart, partKey, publicUrl, safePublicFetch, syndicationThread,
+	type Connection, type PhotoLimits, type PreparedPhoto, type PublicFetcher, type SentPart, type SyndicationPost, type Syndicator, type ThreadProgress
 } from '@otso/core';
+import {
+	MastodonOAuthRefused, connectionStatus, disconnect, finishConnect, mastodonCredentials, mastodonFallback, mastodonOAuthConfig, notePosted, noteRefused, refusable, startConnect,
+	type MastodonAccount
+} from './oauth';
+
+export {
+	MASTODON_SCOPE, MastodonOAuthRefused, connectionStatus, disconnect, finishConnect, mastodonCredentials, mastodonOAuthConfig, startConnect,
+	type MastodonAccount, type MastodonConnection, type MastodonCredentials, type MastodonOAuthConfig
+} from './oauth';
 
 /** Mastodon's defaults: four attachments, 16 MB images, 1,500-character descriptions. */
 export const MASTODON_PHOTOS: PhotoLimits = { count: 4, alt: 1500, bytes: 16 * 1024 * 1024, types: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'] };
@@ -55,46 +66,66 @@ export async function uploadMastodonMedia(base: string, token: string, photos: P
  * Send a post, or a thread as one reply chain. With progress, every sent post is saved before
  * the next goes out, and a retry continues after the last saved one.
  */
-export async function sendToMastodon(account: { instance: string; token: string }, post: SyndicationPost, fetcher: PublicFetcher, progress?: ThreadProgress): Promise<string> {
+export async function sendToMastodon(configured: MastodonAccount, post: SyndicationPost, fetcher: PublicFetcher, progress?: ThreadProgress): Promise<string> {
 	if (!post.idempotencyKey || !Number.isFinite(Date.parse(post.published))) throw new DeliveryError('Invalid publication metadata', false);
 	const texts = syndicationThread(post, { characters: MASTODON_CHARACTERS, count: mastodonLength });
 	const parts: SentPart[] = [...(progress?.parts ?? [])].slice(0, texts.length);
-	const base = instanceOrigin(account.instance);
+	let account = await mastodonCredentials(configured);
 	for (let index = parts.length; index < texts.length; index++) {
-		const body = new URLSearchParams({ status: texts[index], visibility: 'public' });
-		if (index) body.set('in_reply_to_id', parts[index - 1].id);
-		// Text is checked before photos upload, so a draft that is too long uploads nothing.
-		const media = mediaForPart(post, index, texts.length);
-		for (const id of media.length ? await uploadMastodonMedia(base, account.token, media, fetcher) : []) body.append('media_ids[]', id);
-		const response = await fetcher(base + '/api/v1/statuses', { method: 'POST', redirect: 'manual', headers: { authorization: `Bearer ${account.token}`, 'content-type': 'application/x-www-form-urlencoded', 'Idempotency-Key': partKey(post.idempotencyKey, index) }, body });
-		checkDeliveryResponse(response);
-		let result: { url?: unknown; id?: unknown }; try { result = await response.json() as { url?: unknown; id?: unknown }; } catch { throw new DeliveryError('Invalid Mastodon response', true); }
-		if (typeof result.url !== 'string') throw new DeliveryError('Mastodon did not return a canonical URL', true);
-		const statusUrl = publicUrl(result.url);
-		// The instance's web domain serves both the API and its status pages.
-		if (statusUrl.origin !== base) throw new DeliveryError('Mastodon returned an unexpected status origin', false);
-		if (index < texts.length - 1 && typeof result.id !== 'string') throw new DeliveryError('Mastodon did not return a status id', true);
-		parts.push({ url: statusUrl.href, id: typeof result.id === 'string' ? result.id : '' });
+		const base = instanceOrigin(account.instance);
+		// With the connection's token, a refusal is caught below and the token from settings takes over.
+		const send = account.auth === 'oauth' ? refusable(fetcher) : fetcher;
+		try {
+			const body = new URLSearchParams({ status: texts[index], visibility: 'public' });
+			if (index) body.set('in_reply_to_id', parts[index - 1].id);
+			// Text is checked before photos upload, so a draft that is too long uploads nothing.
+			const media = mediaForPart(post, index, texts.length);
+			for (const id of media.length ? await uploadMastodonMedia(base, account.token, media, send) : []) body.append('media_ids[]', id);
+			const response = await send(base + '/api/v1/statuses', { method: 'POST', redirect: 'manual', headers: { authorization: `Bearer ${account.token}`, 'content-type': 'application/x-www-form-urlencoded', 'Idempotency-Key': partKey(post.idempotencyKey, index) }, body });
+			checkDeliveryResponse(response);
+			let result: { url?: unknown; id?: unknown }; try { result = await response.json() as { url?: unknown; id?: unknown }; } catch { throw new DeliveryError('Invalid Mastodon response', true); }
+			if (typeof result.url !== 'string') throw new DeliveryError('Mastodon did not return a canonical URL', true);
+			const statusUrl = publicUrl(result.url);
+			// The instance's web domain serves both the API and its status pages.
+			if (statusUrl.origin !== base) throw new DeliveryError('Mastodon returned an unexpected status origin', false);
+			if (index < texts.length - 1 && typeof result.id !== 'string') throw new DeliveryError('Mastodon did not return a status id', true);
+			parts.push({ url: statusUrl.href, id: typeof result.id === 'string' ? result.id : '' });
+		} catch (error) {
+			// Refused mid-send: idempotency keys belong to the account, so the other token cannot post it twice.
+			if (!(error instanceof MastodonOAuthRefused) || account.auth !== 'oauth') throw error;
+			await noteRefused(configured, error);
+			account = await mastodonFallback(configured, error.message);
+			index--; continue;
+		}
 		if (texts.length > 1) await progress?.save(parts);
 	}
+	await notePosted(configured, account).catch(() => undefined);
 	return parts[0].url;
 }
 
-export const mastodonSyndicator = definePlugin<{ instance: string; token: string }>({
+export interface MastodonSettings { instance: string; token?: string; signIn: boolean }
+
+export const mastodonSyndicator = definePlugin<MastodonSettings>({
 	manifest: {
-		id: 'syndicate-mastodon', kind: 'syndicator', version: '0.1.0', name: 'Mastodon',
+		id: 'syndicate-mastodon', kind: 'syndicator', version: '0.2.0', name: 'Mastodon',
 		description: 'Posts to a Mastodon account with a link back, photos with alt text, and threads.',
 		// The instance's host comes from settings.
-		capabilities: ['net:*', 'secrets:read'],
+		capabilities: ['blob:state', 'net:*', 'secrets:read'],
 		settings: {
 			instance: { type: 'url', title: 'Instance', description: 'The address you sign in at, such as https://mastodon.example.' },
-			token: { type: 'secret', title: 'Access token', description: 'From Preferences, Development, New application, with write:statuses and write:media.' }
+			signIn: { type: 'boolean', title: 'Connect by signing in', default: true, description: 'Offers a Connect button on your account page, which needs the IndieAuth server plugin. Turn off to use only the access token.' },
+			token: { type: 'secret', title: 'Access token', optional: true, description: 'From Preferences, Development, New application, with write:statuses and write:media. Not needed once you have connected by signing in; kept as the fallback if you set both.' }
 		},
-		provides: { syndicateTo: ['mastodon'], slots: ['syndicators', 'syndication-targets'] }
+		provides: { syndicateTo: ['mastodon'], slots: ['syndicators', 'syndication-targets', 'connections', 'mastodon-access'] }
 	},
 	setup(kit) {
 		const instance = instanceOrigin(kit.settings.instance);
-		const account = { instance, token: kit.settings.token };
+		const token = kit.settings.token?.trim() || undefined;
+		if (!kit.settings.signIn && !token) throw new Error('syndicate-mastodon needs an access token when signing in is turned off');
+		const oauth = kit.settings.signIn ? mastodonOAuthConfig(kit.me, kit.blob('state'), instance) : undefined;
+		const account: MastodonAccount = { instance, ...(token ? { token } : {}), ...(oauth ? { oauth } : {}) };
+		// Every request of the sign-in is checked against private address ranges, and goes through the kit.
+		const fetcher: PublicFetcher = (url, init) => safePublicFetch(url, init, ((input: RequestInfo | URL, options?: RequestInit) => kit.fetch(String(input), options)) as typeof fetch);
 		const syndicator: Syndicator = {
 			id: 'mastodon', name: 'Mastodon', photos: MASTODON_PHOTOS, retryWindowMs: 45 * 60_000,
 			origins: () => [instance],
@@ -102,6 +133,25 @@ export const mastodonSyndicator = definePlugin<{ instance: string; token: string
 		};
 		kit.provide(SYNDICATORS, syndicator);
 		kit.provide(SYNDICATION_TARGETS, { id: 'mastodon', name: 'Mastodon', limits: { characters: MASTODON_CHARACTERS, 'link-length': 23 } });
+		kit.provide(MASTODON_ACCESS, { instance, token: () => mastodonCredentials(account).then(found => found.token, () => undefined) });
+		if (oauth) {
+			const connection: Connection = {
+				id: 'mastodon', name: 'Mastodon',
+				async status() {
+					const status = await connectionStatus(oauth, !!token);
+					return {
+						connected: status.connected, ...(status.account ? { account: status.account } : {}), ...(status.accountUrl ? { accountUrl: status.accountUrl } : {}),
+						...(status.connectedAt ? { connectedAt: status.connectedAt } : {}), ...(status.lastPostAt ? { lastUsedAt: status.lastPostAt } : {}),
+						...(status.broken ? { problem: status.broken.reason } : {}),
+						...(status.fallback ? { note: 'The access token from settings was used instead.' } : !status.connected && token ? { note: 'Posts are sent with the access token from settings.' } : {})
+					};
+				},
+				connect: binding => startConnect(oauth, binding, fetcher),
+				finish: async (query, binding) => { await finishConnect(oauth, query, binding, fetcher); },
+				disconnect: () => disconnect(oauth, fetcher)
+			};
+			kit.provide(CONNECTIONS, connection);
+		}
 	}
 });
 export default mastodonSyndicator;

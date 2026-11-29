@@ -149,8 +149,28 @@ export const ACCOUNT_JS = `
         el('a', { href: location.pathname }, 'Cancel'))
     ];
   }
+  async function connect(connection) {
+    const response = await fetch('/auth/connections', { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: connection.id, action: 'connect', csrf: session.csrf }) });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || typeof result.redirect !== 'string' || !result.redirect.startsWith('https://')) throw new Error(result.message || connection.name + ' could not be reached. Please try again.');
+    location.assign(result.redirect);
+    await new Promise(() => {});
+  }
+  function connectionRow(connection) {
+    const details = [];
+    if (connection.connectedAt) details.push('Connected ' + date(connection.connectedAt));
+    if (connection.lastUsedAt) details.push('last post ' + date(connection.lastUsedAt));
+    if (connection.problem) details.push('Needs connecting again: ' + connection.problem);
+    if (connection.note) details.push(connection.note);
+    const known = connection.connected || connection.problem;
+    return el('li', null,
+      el('span', null, connection.name + (connection.account ? ' · ' + connection.account : ''), el('small', null, details.join(' · ') || 'Not connected')),
+      el('span', { class: 'row' },
+        connection.connected ? null : el('button', { class: 'primary', onclick: () => run(() => connect(connection)) }, connection.problem ? 'Reconnect' : 'Connect'),
+        known ? el('button', { onclick: () => run(() => api('/auth/connections', { id: connection.id, action: 'disconnect', csrf: session.csrf }), connection.name + ' disconnected.') }, 'Disconnect') : null));
+  }
   async function account() {
-    const [tokens, credentials] = await Promise.all([api('/auth/tokens'), api('/auth/credentials')]);
+    const [tokens, credentials, connected] = await Promise.all([api('/auth/tokens'), api('/auth/credentials'), api('/auth/connections').catch(() => ({ connections: [] }))]);
     const name = el('input', { type: 'text', id: 'token-name', maxlength: '100' });
     const boxes = el('div', null, ...scopeBoxes(Object.keys(SCOPES), ['create', 'update', 'media']));
     return [
@@ -159,6 +179,8 @@ export const ACCOUNT_JS = `
         el('span', null, credential.deviceType === 'multiDevice' ? 'Synced passkey' : 'Passkey on one device', el('small', null, 'Added ' + date(credential.createdAt))),
         el('button', { disabled: credentials.length < 2, onclick: () => run(() => api('/auth/credentials/remove', { id: credential.id, csrf: session.csrf }), 'Passkey removed.') }, 'Remove')))),
       supported ? el('div', { class: 'row' }, el('button', { onclick: () => run(() => addPasskey(), 'Passkey added.') }, 'Add another passkey')) : null,
+      connected.connections.length ? el('h2', null, 'Connected accounts') : null,
+      connected.connections.length ? el('ul', null, ...connected.connections.map(connectionRow)) : null,
       el('h2', null, 'Apps and tokens'),
       tokens.length ? el('ul', null, ...tokens.map(token => el('li', null,
         el('span', null, token.name || token.clientId, el('small', null, (token.scope || 'identity only') + ' · until ' + date(token.expiresAt))),
@@ -176,6 +198,14 @@ export const ACCOUNT_JS = `
     const parts = !session.authenticated ? signedOut() : requestId ? await consent() : await account();
     app.replaceChildren(...parts.filter(Boolean));
   }
-  refresh().then(() => say(''), cause => { say(''); fail(cause.message); });
+  // Back from signing in to another service: say how it went, once.
+  const query = new URLSearchParams(location.search), outcome = query.get('result');
+  let arrival = '';
+  if (query.get('connection') && outcome) {
+    if (outcome === 'connected') arrival = 'Connected.';
+    else fail(query.get('message') || 'That account could not be connected.');
+    history.replaceState(null, '', location.pathname);
+  }
+  refresh().then(() => say(arrival), cause => { say(''); fail(cause.message); });
 })();
 `;

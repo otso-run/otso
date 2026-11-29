@@ -27,11 +27,16 @@ Add a second passkey from another device soon after. There is no password and no
 | Path | For |
 | --- | --- |
 | `/account` | You: sign in, approve an app, see and remove apps and passkeys, make a token for a script. Change it with `accountPath`. |
+| `/auth/connections` | You: accounts on other services that plugins offer to connect, such as Mastodon. The service sends you back to `/auth/connections/<id>/callback`. |
 | `/auth` | Apps send you here to ask for access. |
 | `/auth/token` | Apps trade a code for a token, and renew it with a refresh token. |
 | `/auth/revoke` | Apps give a token back. |
 | `/auth/introspect` | Another server of yours checks a token. Only with `introspectionToken` set, and only for a caller that sends it. |
 | `/.well-known/oauth-authorization-server` | Discovery. |
+
+## Connected accounts
+
+A plugin can offer an account to connect by signing in on the other service, through the `connections` slot in `@otso/core`. The account page lists each one with Connect and Disconnect. Starting needs your session, your site's `Origin` and the CSRF token, and sets a short-lived cookie so only the browser that started can finish. `@otso/plugin-syndicate-mastodon` is the first to use it.
 
 ## How it is careful
 
@@ -56,4 +61,4 @@ Signing in to a preview deployment through the production site, and offering def
 bun test
 ```
 
-The state and protocol tests use a software authenticator that signs real ES256 passkey responses. The account page was also driven in Chromium with a virtual authenticator, from first setup to an app receiving its token. It has not been used with a hardware key or a phone from this repository.
+The state and protocol tests use a software authenticator that signs real ES256 passkey responses. The account page was also driven in Chromium with a virtual authenticator, from first setup to an app receiving its token, and through connecting and disconnecting an account against a stand-in Mastodon server. It has not been used with a hardware key or a phone from this repository.

@@ -173,5 +173,5 @@ test('as a plugin it imports on the schedule in production and never from a prev
 	expect(await readdir(join(dir, 'notes'))).toEqual(['2026-11-06-123.md']);
 	expect(JSON.stringify(kit.describe())).not.toContain('hunter2token');
 	await expect(createKit({ me: 'https://example.com/', platform: memoryPlatform(), plugins: [importSocial({})] })).rejects.toThrow('Mastodon server or a Bluesky handle');
-	await expect(createKit({ me: 'https://example.com/', platform: memoryPlatform(), plugins: [importSocial({ mastodonInstance: 'https://social.example.org' })] })).rejects.toThrow('both');
+	await expect(createKit({ me: 'https://example.com/', platform: memoryPlatform(), plugins: [importSocial({ mastodonToken: 'hunter2token' })] })).rejects.toThrow('mastodonInstance');
 });
