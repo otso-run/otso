@@ -22,7 +22,7 @@ A client that is given only a server address fetches this first and uses `api` a
 - Each token has scopes:
   - `read`: every `GET` route.
   - `archive`: archiving and unarchiving sources.
-  - `capture`: saving into the Otso inbox (reserved for a later version).
+  - `capture`: saving notes and links into the `capture` source.
 - Use HTTPS beyond the local machine, for example through `tailscale serve`. `otso pair` warns about a plain `http://` address.
 
 ## Errors
@@ -73,7 +73,7 @@ What the server offers and what the token may do.
 {
   "version": 1,
   "server": "otso-search",
-  "features": ["search", "documents", "timeline", "on-this-day", "sources", "archive"],
+  "features": ["search", "documents", "timeline", "on-this-day", "sources", "archive", "capture"],
   "token": { "id": "cb786f29", "name": "Phone", "scopes": ["read", "archive", "capture"] }
 }
 ```
@@ -147,6 +147,25 @@ Years before `date`'s year that have entries on that day, oldest first. On 29 Fe
 ### `PUT /api/v1/sources/{name}/archived`
 
 Needs the `archive` scope. Body `{ "archived": true }` or `false`. Answers `{ "name": "lastfm", "archived": true }`. It changes the same list as `otso archive`: syncs skip an archived source, and its data stays searchable.
+
+### `POST /api/v1/capture`
+
+Needs the `capture` scope. Saves a note or a link into your archive without publishing it.
+
+```json
+{ "id": "6f1c2a9e-8d4b-4c1e-9a57-2f0b3d6e1a44", "text": "Try 75% hydration next time", "url": "https://example.org/notes", "title": "Notes on sourdough hydration", "date": "2026-11-29T04:12:00Z" }
+```
+
+- Send `text`, `url`, or both. `title` is optional. A capture with a `url` is a bookmark; one without is a note.
+- `id` is optional: letters, digits and dashes, 8 to 64 of them, such as a UUID the app makes when the person taps Save. Saving the same `id` again returns the first capture with `200` and changes nothing, so an app can retry safely. A new capture answers `201`.
+- `date` is when it was captured, ISO 8601; it defaults to now.
+- `text` is up to 100,000 characters, `title` up to 500, and `url` must be `http` or `https`.
+
+```json
+{ "capture": { "id": "6f1c2a9e-8d4b-4c1e-9a57-2f0b3d6e1a44", "source": "capture", "type": "bookmark", "title": "Notes on sourdough hydration", "text": "Try 75% hydration next time", "url": "https://example.org/notes", "date": "2026-11-29T04:12:00.000Z" } }
+```
+
+The server writes the capture to `<sources-dir>/capture/chronicle/chronicle.db` and leaves a change marker, so the Mac that holds the index adds it within about a minute (with `otso schedule install-watch`), or at the next `otso index`. It is not in search results until then.
 
 ## Versioning
 
