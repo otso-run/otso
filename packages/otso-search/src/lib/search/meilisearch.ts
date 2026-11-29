@@ -1,5 +1,5 @@
 import { MeiliSearch } from 'meilisearch';
-import type { SearchBackend, SearchResponse, StatsResponse, TimelineResponse, DateRange, DocumentResponse } from './types';
+import type { SearchBackend, SearchResponse, StatsResponse, TimelineResponse, DateRange, DocumentResponse, SortOrder } from './types';
 
 const MEILI_HOST = process.env.MEILISEARCH_URL || 'http://127.0.0.1:7700';
 const MEILI_KEY = process.env.MEILISEARCH_API_KEY || '';
@@ -20,7 +20,7 @@ function getClient(): MeiliSearch {
 export class MeilisearchBackend implements SearchBackend {
   readonly name = 'meilisearch';
 
-  async search(query: string, limit = 100, sources?: string[], offset = 0, dateRange?: DateRange): Promise<SearchResponse> {
+  async search(query: string, limit = 100, sources?: string[], offset = 0, dateRange?: DateRange, sort?: SortOrder): Promise<SearchResponse> {
     const meili = getClient();
     const index = meili.index(INDEX_NAME);
 
@@ -48,7 +48,8 @@ export class MeilisearchBackend implements SearchBackend {
       limit,
       offset,
       filter,
-      sort: ['ts:desc'], // Always sort by time, newest first
+      // Newest first unless asked otherwise, as this backend always has
+      sort: sort === 'relevance' ? undefined : [sort === 'oldest' ? 'ts:asc' : 'ts:desc'],
       attributesToHighlight: query ? ['title', 'content'] : [],
       highlightPreTag: '<mark>',
       highlightPostTag: '</mark>',

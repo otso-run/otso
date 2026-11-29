@@ -1,7 +1,7 @@
 import { statSync } from 'fs';
 import { DB_PATH, query } from './pool';
 import { makeSnippet, queryTerms, SNIPPET_SOURCE_CHARS } from './snippet';
-import type { SearchBackend, SearchResponse, StatsResponse, TimelineResponse, DateRange, DocumentResponse } from './types';
+import type { SearchBackend, SearchResponse, StatsResponse, TimelineResponse, DateRange, DocumentResponse, SortOrder } from './types';
 
 /**
  * Source-specific details (author, tags, reading progress, …) the indexer
@@ -44,16 +44,30 @@ const RESULT_COLUMNS = `
   search_entries.category`;
 
 /**
- * Each word becomes a prefix term: `new york` matches "newer yorkshire". A
- * single character stays a whole word, because a one-letter prefix matches a
- * large share of the archive and takes around a second to rank.
+ * Turns what was typed into an FTS5 query. Each word becomes a prefix term:
+ * `new york` matches "newer yorkshire". A word with punctuation in it
+ * (`example.com`, `don't`, an email address) is split the way the index's
+ * tokenizer splits it and matched as a phrase, so the pieces have to sit next
+ * to each other. Text in double quotes is an exact phrase, with no prefix
+ * matching. Everything is quoted, so nothing typed is read as FTS5 syntax.
+ *
+ * A single character stays a whole word, because a one-letter prefix matches
+ * a large share of the archive and takes around a second to rank.
+ *
+ * Returns '' when there is nothing to search for (only punctuation, say).
  */
-function toFtsQuery(text: string): string {
-  return text
-    .trim()
-    .split(/\s+/)
-    .map(term => ([...term].length > 1 ? `${term}*` : term))
-    .join(' ');
+export function toFtsQuery(text: string): string {
+  const parts: string[] = [];
+  const pieces = /"([^"]*)"?|(\S+)/g;
+  for (let m = pieces.exec(text); m; m = pieces.exec(text)) {
+    const exact = m[1] !== undefined;
+    const tokens = (exact ? m[1] : m[2]).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    if (tokens.length === 0) continue;
+    const last = tokens[tokens.length - 1];
+    const prefix = !exact && [...last].length > 1 ? '*' : '';
+    parts.push(`"${tokens.join(' ')}"${prefix}`);
+  }
+  return parts.join(' ');
 }
 
 /** Source and date filters as conditions on the map table (aliased `m`). */
@@ -88,9 +102,14 @@ function browsePage(
   sources: string[] | undefined,
   dateRange: DateRange | undefined,
   limit: number,
-  offset: number
-): { sql: string; params: (string | number)[]; tiebreak: 'ASC' | 'DESC' } {
+  offset: number,
+  oldestFirst = false
+): { sql: string; params: (string | number)[]; order: string } {
   const date = mapFilters(undefined, dateRange);
+  // Oldest first leaves out undated entries (ts 0), which would otherwise all
+  // come before the first real date
+  if (oldestFirst) date.clauses.push('m.ts > 0');
+  const dir = oldestFirst ? 'ASC' : 'DESC';
 
   if (!sources || sources.length === 0) {
     // One walk down the (ts DESC) index
@@ -100,10 +119,10 @@ function browsePage(
         SELECT m.rowid as map_rowid, m.ts as map_ts
         FROM search_entry_map m
         ${where}
-        ORDER BY m.ts DESC, m.rowid ASC
+        ORDER BY m.ts ${dir}, m.rowid ASC
         LIMIT ? OFFSET ?`,
       params: [...date.params, limit, offset],
-      tiebreak: 'ASC'
+      order: `page.map_ts ${dir}, page.map_rowid ASC`
     };
   }
 
@@ -117,7 +136,7 @@ function browsePage(
           SELECT m.rowid as map_rowid, m.ts as map_ts
           FROM search_entry_map m
           WHERE m.source = ? ${dateClause}
-          ORDER BY m.ts DESC, m.rowid DESC
+          ORDER BY m.ts ${dir}, m.rowid ${dir}
           LIMIT ?
         )`;
   const params: (string | number)[] = [];
@@ -125,10 +144,10 @@ function browsePage(
   return {
     sql: `
         SELECT map_rowid, map_ts FROM (${sources.map(() => perSource).join(' UNION ALL ')})
-        ORDER BY map_ts DESC, map_rowid DESC
+        ORDER BY map_ts ${dir}, map_rowid ${dir}
         LIMIT ? OFFSET ?`,
     params: [...params, limit, offset],
-    tiebreak: 'DESC'
+    order: `page.map_ts ${dir}, page.map_rowid ${dir}`
   };
 }
 
@@ -152,7 +171,7 @@ let fullTimeline: { version: string; data: TimelineResponse } | null = null;
 export class FTS5Backend implements SearchBackend {
   readonly name = 'fts5';
 
-  async search(text: string, limit = 100, sources?: string[], offset = 0, dateRange?: DateRange): Promise<SearchResponse> {
+  async search(text: string, limit = 100, sources?: string[], offset = 0, dateRange?: DateRange, sort?: SortOrder): Promise<SearchResponse> {
     const hasQuery = text.trim().length > 0;
     const { clauses, params } = mapFilters(sources, dateRange);
     const filtered = clauses.length > 0;
@@ -160,7 +179,15 @@ export class FTS5Backend implements SearchBackend {
     if (hasQuery) {
       // FTS5 search path - use MATCH for full-text search
       const ftsQuery = toFtsQuery(text);
+      // Nothing searchable was typed (only punctuation)
+      if (!ftsQuery) return { results: [], facets: [], total: 0 };
       const filterClause = filtered ? 'AND ' + clauses.join(' AND ') : '';
+      // By date, every match looks up its map row for the timestamp; undated
+      // entries go last either way
+      const byDate = sort === 'newest' || sort === 'oldest';
+      const orderBy = byDate
+        ? `m.ts = 0, m.ts ${sort === 'oldest' ? 'ASC' : 'DESC'}, m.rowid`
+        : 'rank';
 
       // The three statements don't depend on each other, so they run side by
       // side on separate worker threads
@@ -173,10 +200,10 @@ export class FTS5Backend implements SearchBackend {
             substr(search_entries.content, 1, ${SNIPPET_SOURCE_CHARS}) as snippet,
             length(search_entries.content) as content_length,
             bm25(search_entries) as rank
-          FROM ${filtered ? FTS_JOIN_MAP : 'search_entries'}
+          FROM ${filtered || byDate ? FTS_JOIN_MAP : 'search_entries'}
           WHERE search_entries MATCH ?
           ${filterClause}
-          ORDER BY rank
+          ORDER BY ${orderBy}
           LIMIT ? OFFSET ?
         `, [ftsQuery, ...params, limit, offset]),
 
@@ -215,7 +242,7 @@ export class FTS5Backend implements SearchBackend {
     // The map picks the page from its indexes; only those rows are then
     // read from the FTS table.
     const filterClause = filtered ? 'WHERE ' + clauses.join(' AND ') : '';
-    const page = browsePage(sources, dateRange, limit, offset);
+    const page = browsePage(sources, dateRange, limit, offset, sort === 'oldest');
 
     const [results, facets] = await Promise.all([
       query<SearchResponse['results']>(`
@@ -225,7 +252,7 @@ export class FTS5Backend implements SearchBackend {
           0 as rank
         FROM (${page.sql}) page
         CROSS JOIN search_entries ON search_entries.rowid = page.map_rowid
-        ORDER BY page.map_ts DESC, page.map_rowid ${page.tiebreak}
+        ORDER BY ${page.order}
       `, page.params),
 
       query<SearchResponse['facets']>(`
@@ -268,8 +295,10 @@ export class FTS5Backend implements SearchBackend {
     const { clauses, params } = mapFilters(sources);
     const allParams: (string | number)[] = [];
     if (hasQuery) {
+      const ftsQuery = toFtsQuery(text!);
+      if (!ftsQuery) return { buckets: [], minMonth: '', maxMonth: '', sourceTotals: [] };
       clauses.unshift('search_entries MATCH ?');
-      allParams.push(toFtsQuery(text!));
+      allParams.push(ftsQuery);
     }
     allParams.push(...params);
 

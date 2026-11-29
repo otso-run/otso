@@ -56,7 +56,9 @@
   });
 
   function handleKeyDown(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && documentId !== null) {
+      // Handled here: the page's own Escape (clear the filters) shouldn't run too
+      e.preventDefault();
       onClose();
     }
   }

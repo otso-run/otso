@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { replaceState } from '$app/navigation';
   import CategoryFilters from '$lib/components/CategoryFilters.svelte';
   import TimelineHistogram from '$lib/components/TimelineHistogram.svelte';
   import VirtualTable from '$lib/components/VirtualTable.svelte';
   import DocumentModal from '$lib/components/DocumentModal.svelte';
-  import { CATEGORIES, getSourceInfo, getSourceCategory } from '$lib/data/sources';
+  import { CATEGORIES, getSourceInfo } from '$lib/data/sources';
 
   interface SearchResult {
     id: number;
@@ -27,11 +28,7 @@
     end: string;
   }
 
-  interface TimelineBucket {
-    month: string;
-    source: string;
-    count: number;
-  }
+  type SortOrder = 'relevance' | 'newest' | 'oldest';
 
   let query = $state('');
   let serverFacets = $state<Facet[]>([]);
@@ -40,17 +37,18 @@
   let selectedSources = $state<Set<string>>(new Set());
   let selectedCategories = $state<Set<string>>(new Set());
   let excludedSources = $state<Set<string>>(new Set());
-  let excludedCategories = $state<Set<string>>(new Set());
   let dateRange = $state<DateRange | null>(null);
-  let pendingFilterFetch = $state(false);
+  // '' follows the default: best match for a search, newest first otherwise
+  let sort = $state<SortOrder | ''>('');
+  let pendingFetch = $state(false);
   let showTimeline = $state(false);
   let selectedIdx = $state(0);
   let totalCount = $state(0);
   let results = $state<SearchResult[]>([]);
   let loading = $state(false);
+  let errorMessage = $state('');
   let selectedDocumentId = $state<number | null>(null);
   let searchInput: HTMLInputElement | null = $state(null);
-  let timelineBuckets = $state<TimelineBucket[]>([]);
   let showSources = $state(false);
   // Rows fetched per request. The table only draws what's on screen and asks
   // for the next page as you scroll, and a page costs the server one snippet
@@ -69,59 +67,162 @@
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let requestSeq = 0;
 
-  function startRequest(): number {
-    clearTimeout(searchTimer);
-    pendingFilterFetch = false;
-    return ++requestSeq;
-  }
-
   function handleQueryInput() {
     clearTimeout(searchTimer);
     if (!query.trim()) {
-      doSearch();
+      refresh();
       return;
     }
     // One character is almost never the search someone means, and it is the
     // most expensive one to run. It waits for a second character, or Enter.
     if ([...query.trim()].length < MIN_QUERY_LENGTH) return;
-    searchTimer = setTimeout(doSearch, SEARCH_DELAY_MS);
+    searchTimer = setTimeout(refresh, SEARCH_DELAY_MS);
+  }
+
+  /**
+   * The sources the filters come to: null when nothing narrows them, an empty
+   * list when everything is hidden. Categories are spelled out as their
+   * sources, from the full list of sources rather than the current matches,
+   * so a filter means the same thing whatever is typed next.
+   */
+  let filterSources = $derived.by((): string[] | null => {
+    const all = stats?.sources.map(s => s.name) ?? [];
+    let chosen: string[] | null = null;
+    if (selectedSources.size > 0 || selectedCategories.size > 0) {
+      const set = new Set(selectedSources);
+      for (const name of all) {
+        if (selectedCategories.has(getSourceInfo(name).cat)) set.add(name);
+      }
+      chosen = [...set];
+    }
+    if (excludedSources.size > 0) {
+      chosen = (chosen ?? all).filter(s => !excludedSources.has(s));
+    }
+    return chosen;
+  });
+
+  // What the results are sorted by, once the default is filled in. Best match
+  // only means something when there are words to match.
+  let effectiveSort = $derived<SortOrder>(
+    query.trim() ? (sort || 'relevance') : (sort === 'oldest' ? 'oldest' : 'newest')
+  );
+
+  function searchUrl(offset: number): string {
+    const params = new URLSearchParams({ q: query.trim(), limit: String(PAGE_SIZE) });
+    if (offset > 0) params.set('offset', String(offset));
+    if (filterSources) params.set('sources', filterSources.join(','));
+    if (dateRange) {
+      params.set('startMonth', dateRange.start);
+      params.set('endMonth', dateRange.end);
+    }
+    if (sort) params.set('sort', effectiveSort);
+    if (!query.trim()) params.set('recent', '1');
+    return `/api/search?${params}`;
+  }
+
+  async function fetchPage(offset: number) {
+    const res = await fetch(searchUrl(offset));
+    if (!res.ok) throw new Error(`The search failed (${res.status}).`);
+    return res.json();
+  }
+
+  /** Runs the search the query and filters describe, from the first page. */
+  async function refresh() {
+    clearTimeout(searchTimer);
+    const seq = ++requestSeq;
+    searchedQuery = query.trim();
+    selectedIdx = 0;
+    results = [];
+    totalCount = 0;
+    errorMessage = '';
+    writeUrl();
+
+    // Every source is hidden: nothing to ask the server for
+    if (filterSources && filterSources.length === 0) {
+      pendingFetch = false;
+      searchTime = 0;
+      return;
+    }
+
+    pendingFetch = true;
+    try {
+      const data = await fetchPage(0);
+      if (seq !== requestSeq) return;
+      totalCount = data.total ?? data.results.length;
+      results = data.results;
+      searchTime = data.time;
+      // A search counts its matches per source; without one the sidebar shows
+      // the whole archive's counts
+      serverFacets = searchedQuery ? data.facets : [];
+    } catch (err) {
+      if (seq !== requestSeq) return;
+      errorMessage = err instanceof Error ? err.message : 'The search failed.';
+    } finally {
+      if (seq === requestSeq) pendingFetch = false;
+    }
   }
 
   // Load more results when scrolling
   async function handleLoadMore() {
-    if (loading || results.length >= totalCount) return;
+    if (loading || pendingFetch || results.length >= totalCount) return;
     loading = true;
-
-    let url = `/api/search?limit=${PAGE_SIZE}&offset=${results.length}`;
-    if (query.trim()) {
-      url += `&q=${encodeURIComponent(query)}`;
-    } else {
-      url += '&q=&recent=1';
-    }
-    if (dateRange) {
-      url += `&startMonth=${dateRange.start}&endMonth=${dateRange.end}`;
-    }
-    const sources = new Set<string>();
-    selectedSources.forEach(s => sources.add(s));
-    if (selectedCategories.size > 0) {
-      displayFacets.forEach(f => {
-        if (selectedCategories.has(getSourceInfo(f.source).cat)) {
-          sources.add(f.source);
-        }
-      });
-    }
-    if (sources.size > 0) {
-      url += `&sources=${encodeURIComponent(Array.from(sources).join(','))}`;
-    }
-
     const seq = requestSeq;
-    const res = await fetch(url);
-    const data = await res.json();
-    if (seq === requestSeq) results = [...results, ...data.results];
-    loading = false;
+    try {
+      const data = await fetchPage(results.length);
+      if (seq === requestSeq) results = [...results, ...data.results];
+    } catch {
+      // The next scroll tries again
+    } finally {
+      loading = false;
+    }
   }
 
-  // Use stats for facets when no search, otherwise use server facets
+  // The search lives in the address bar, so reloading, bookmarking or sharing
+  // the page keeps the query and filters.
+  function writeUrl() {
+    const params = new URLSearchParams();
+    if (query.trim()) params.set('q', query.trim());
+    if (selectedSources.size > 0) params.set('sources', [...selectedSources].join(','));
+    if (excludedSources.size > 0) params.set('hide', [...excludedSources].join(','));
+    if (selectedCategories.size > 0) params.set('cat', [...selectedCategories].join(','));
+    if (dateRange) {
+      params.set('from', dateRange.start);
+      params.set('to', dateRange.end);
+    }
+    if (sort) params.set('sort', sort);
+    const search = params.toString();
+    const url = `${window.location.pathname}${search ? `?${search}` : ''}`;
+    if (url === window.location.pathname + window.location.search) return;
+    try {
+      replaceState(url, {});
+    } catch {
+      // The router isn't ready on the very first call
+      history.replaceState(history.state, '', url);
+    }
+  }
+
+  function readUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const list = (name: string) => new Set((params.get(name) ?? '').split(',').filter(Boolean));
+    const month = (name: string) => {
+      const value = params.get(name) ?? '';
+      return /^\d{4}-(0[1-9]|1[0-2])$/.test(value) ? value : '';
+    };
+    query = params.get('q') ?? '';
+    selectedSources = list('sources');
+    // /?source=<name> is the older spelling the coverage view links with
+    const single = params.get('source');
+    if (single) selectedSources = new Set([...selectedSources, single]);
+    excludedSources = list('hide');
+    selectedCategories = new Set([...list('cat')].filter(cat => cat in CATEGORIES));
+    const from = month('from');
+    const to = month('to');
+    dateRange = from && to ? { start: from, end: to } : null;
+    const order = params.get('sort');
+    sort = order === 'relevance' || order === 'newest' || order === 'oldest' ? order : '';
+  }
+
+  // The sidebar: a search's matches per source, or the whole archive's counts
   let displayFacets = $derived.by(() => {
     if (serverFacets.length > 0) {
       return serverFacets;
@@ -144,86 +245,13 @@
       .sort((a, b) => b.count - a.count);
   });
 
-  // Clear results when search/filter changes
-  function clearResults() {
-    results = [];
-    totalCount = 0;
-  }
-
-  // Sources to pass to timeline based on current filters (including exclusions)
-  let timelineSources = $derived.by(() => {
-    const sources = new Set<string>();
-    selectedSources.forEach(s => sources.add(s));
-    if (selectedCategories.size > 0) {
-      serverFacets.forEach(f => {
-        if (selectedCategories.has(getSourceInfo(f.source).cat)) {
-          sources.add(f.source);
-        }
-      });
-    }
-
-    // Handle exclusions
-    if (sources.size > 0) {
-      // Filter out excluded sources from selection
-      const filtered = Array.from(sources).filter(s => !excludedSources.has(s));
-      return filtered.length > 0 ? filtered : undefined;
-    } else if (excludedSources.size > 0) {
-      // Include all sources except excluded ones
-      const allExcept = displayFacets
-        .map(f => f.source)
-        .filter(s => !excludedSources.has(s));
-      return allExcept.length > 0 ? allExcept : undefined;
-    }
-
-    return undefined;
-  });
-
   // Check if any filters are active
   let hasActiveFilters = $derived(
     selectedSources.size > 0 ||
     selectedCategories.size > 0 ||
     excludedSources.size > 0 ||
-    excludedCategories.size > 0 ||
     dateRange !== null
   );
-
-  // Compute filtered count from facets (more accurate than estimatedTotalHits which caps at 1000)
-  let filteredCount = $derived.by(() => {
-    if (!hasActiveFilters) return stats?.total ?? 0;
-
-    // Sum counts from selected sources
-    if (selectedSources.size > 0) {
-      return displayFacets
-        .filter(f => selectedSources.has(f.source) && !excludedSources.has(f.source))
-        .reduce((sum, f) => sum + f.count, 0);
-    }
-
-    // Sum counts from selected categories
-    if (selectedCategories.size > 0) {
-      return displayFacets
-        .filter(f => selectedCategories.has(getSourceInfo(f.source).cat) && !excludedSources.has(f.source))
-        .reduce((sum, f) => sum + f.count, 0);
-    }
-
-    // Exclusions only - subtract excluded from total
-    if (excludedSources.size > 0) {
-      const excludedCount = displayFacets
-        .filter(f => excludedSources.has(f.source))
-        .reduce((sum, f) => sum + f.count, 0);
-      return (stats?.total ?? 0) - excludedCount;
-    }
-
-    // Date range - sum bucket counts within the selected range
-    if (dateRange && timelineBuckets.length > 0) {
-      const startMonth = dateRange.start.substring(0, 7); // YYYY-MM
-      const endMonth = dateRange.end.substring(0, 7);
-      return timelineBuckets
-        .filter(b => b.month >= startMonth && b.month <= endMonth)
-        .reduce((sum, b) => sum + b.count, 0);
-    }
-
-    return stats?.total ?? 0;
-  });
 
   // Number of source filters in effect, shown on the phone "Sources" button
   let sourceFilterCount = $derived(selectedSources.size + excludedSources.size);
@@ -232,36 +260,32 @@
     selectedSources = new Set();
     selectedCategories = new Set();
     excludedSources = new Set();
-    excludedCategories = new Set();
     dateRange = null;
-    selectedIdx = 0;
-    if (query.trim()) {
-      doSearch();
-    } else {
-      loadRecent();
-    }
+    refresh();
   }
 
   function clearSources() {
     selectedSources = new Set();
     excludedSources = new Set();
-    selectedIdx = 0;
-    if (dateRange) {
-      fetchDateRangeResults();
-    } else if (query.trim()) {
-      if (selectedCategories.size > 0) fetchFilteredResults();
-      else doSearch();
-    } else if (selectedCategories.size > 0) {
-      browseCategory();
-    } else {
-      loadRecent();
-    }
+    refresh();
   }
 
   function clearQuery() {
     query = '';
-    doSearch();
+    refresh();
     searchInput?.focus();
+  }
+
+  function setSort(order: SortOrder) {
+    // Choosing the default again goes back to following it
+    const fallback: SortOrder = query.trim() ? 'relevance' : 'newest';
+    sort = order === fallback ? '' : order;
+    refresh();
+  }
+
+  function openSelected() {
+    const row = results[selectedIdx];
+    if (row) selectedDocumentId = row.id;
   }
 
   // The sources sheet (phones only) should not scroll the page behind it
@@ -270,37 +294,38 @@
     return () => document.documentElement.classList.remove('sheet-open');
   });
 
-  // Dynamic placeholder text based on active filters
-  let searchPlaceholder = $derived.by(() => {
-    if (hasActiveFilters && filteredCount > 0) {
-      return `Search ${filteredCount.toLocaleString()} filtered results...`;
-    }
-    return stats ? `Search ${stats.total.toLocaleString()} records...` : 'Search...';
-  });
+  let searchPlaceholder = $derived(
+    stats ? `Search ${stats.total.toLocaleString()} records...` : 'Search...'
+  );
 
   onMount(() => {
-    // Initialize data asynchronously
+    readUrl();
     (async () => {
       const res = await fetch('/api/stats');
       stats = await res.json();
-      // /?source=<name> opens search filtered to one source (the coverage view links here)
-      const source = new URLSearchParams(window.location.search).get('source');
-      if (source) {
-        selectedSources = new Set([source]);
-        await browseSource();
-      } else {
-        await loadRecent();
-      }
+      await refresh();
     })();
 
     // Keyboard shortcuts
     const handleKeyDown = (e: KeyboardEvent) => {
+      // An open record handles its own keys
+      if (selectedDocumentId !== null || e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      const typing = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        selectedIdx = Math.min(selectedIdx + 1, totalCount - 1);
+        selectedIdx = Math.min(selectedIdx + 1, Math.max(results.length - 1, 0));
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         selectedIdx = Math.max(selectedIdx - 1, 0);
+      } else if (e.key === 'Enter' && !typing && target?.tagName !== 'BUTTON' && target?.tagName !== 'A') {
+        e.preventDefault();
+        openSelected();
+      } else if (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        searchInput?.focus();
+        searchInput?.select();
       } else if (e.key === 't' && e.ctrlKey) {
         e.preventDefault();
         showTimeline = !showTimeline;
@@ -313,19 +338,10 @@
           showSources = false;
         } else if (hasActiveFilters) {
           // First escape: clear filters
-          selectedSources = new Set();
-          selectedCategories = new Set();
-          excludedSources = new Set();
-          excludedCategories = new Set();
-          dateRange = null;
-          if (!query.trim()) {
-            loadRecent();
-          }
+          clearAllFilters();
         } else if (query.trim()) {
           // Second escape: clear search and focus
-          query = '';
-          loadRecent();
-          searchInput?.focus();
+          clearQuery();
         } else {
           // Already clear: just focus search
           searchInput?.focus();
@@ -337,274 +353,48 @@
     return () => window.removeEventListener('keydown', handleKeyDown);
   });
 
-  async function loadRecent() {
-    const seq = startRequest();
-    searchedQuery = '';
-    clearResults();
-    const res = await fetch(`/api/search?q=&recent=1&limit=${PAGE_SIZE}`);
-    const data = await res.json();
-    if (seq !== requestSeq) return;
-    totalCount = data.total ?? data.results.length;
-    results = data.results;
-    serverFacets = data.facets;
-    searchTime = data.time;
-  }
-
-  async function doSearch() {
-    if (!query.trim()) {
-      selectedSources = new Set();
-      selectedCategories = new Set();
-      dateRange = null;
-      await loadRecent();
-      return;
-    }
-    selectedSources = new Set();
-    selectedCategories = new Set();
-    dateRange = null;
-    selectedIdx = 0;
-    const seq = startRequest();
-    searchedQuery = query.trim();
-    clearResults();
-
-    const res = await fetch(`/api/search?q=${encodeURIComponent(query)}&limit=${PAGE_SIZE}`);
-    const data = await res.json();
-    if (seq !== requestSeq) return;
-    totalCount = data.total ?? data.results.length;
-    results = data.results;
-    serverFacets = data.facets;
-    searchTime = data.time;
-  }
-
   function toggleSource(source: string, altKey = false) {
+    const selected = new Set(selectedSources);
+    const excluded = new Set(excludedSources);
     if (altKey) {
-      // Option-click: toggle exclusion
-      const newExcluded = new Set(excludedSources);
-      if (newExcluded.has(source)) {
-        newExcluded.delete(source);
+      // Option-click: hide this source, or show it again
+      if (excluded.has(source)) {
+        excluded.delete(source);
       } else {
-        newExcluded.add(source);
-        // Remove from selected if it was selected
-        const newSelected = new Set(selectedSources);
-        newSelected.delete(source);
-        selectedSources = newSelected;
+        excluded.add(source);
+        selected.delete(source);
       }
-      excludedSources = newExcluded;
+    } else if (selected.has(source)) {
+      selected.delete(source);
     } else {
-      // Normal click: toggle selection
-      const newSet = new Set(selectedSources);
-      if (newSet.has(source)) {
-        newSet.delete(source);
-      } else {
-        newSet.add(source);
-        // Remove from excluded if it was excluded
-        const newExcluded = new Set(excludedSources);
-        newExcluded.delete(source);
-        excludedSources = newExcluded;
-      }
-      selectedSources = newSet;
+      selected.add(source);
+      excluded.delete(source);
     }
-    selectedIdx = 0;
-
-    // Refresh results
-    if (selectedSources.size > 0 || excludedSources.size > 0) {
-      if (query.trim()) {
-        fetchFilteredResults();
-      } else {
-        browseSource();
-      }
-    } else if (!query.trim() && selectedCategories.size === 0 && excludedCategories.size === 0) {
-      loadRecent();
-    }
-  }
-
-  async function browseSource() {
-    const seq = startRequest();
-    pendingFilterFetch = true;
-    clearResults();
-
-    // Determine which sources to include
-    let sourcesToQuery: string[];
-    if (selectedSources.size > 0) {
-      // Use selected sources, minus any excluded
-      sourcesToQuery = Array.from(selectedSources).filter(s => !excludedSources.has(s));
-    } else if (excludedSources.size > 0) {
-      // Include all sources except excluded ones
-      sourcesToQuery = displayFacets
-        .map(f => f.source)
-        .filter(s => !excludedSources.has(s));
-    } else {
-      sourcesToQuery = [];
-    }
-
-    if (sourcesToQuery.length === 0 && excludedSources.size > 0) {
-      // All sources excluded - show nothing
-      results = [];
-      totalCount = 0;
-      searchTime = 0;
-      pendingFilterFetch = false;
-      return;
-    }
-
-    const sources = sourcesToQuery.join(',');
-    const res = await fetch(`/api/search?q=&sources=${encodeURIComponent(sources)}&limit=${PAGE_SIZE}`);
-    const data = await res.json();
-    if (seq !== requestSeq) return;
-    totalCount = data.total ?? data.results.length;
-    results = data.results;
-    searchTime = data.time;
-    pendingFilterFetch = false;
+    selectedSources = selected;
+    excludedSources = excluded;
+    refresh();
   }
 
   function toggleCategory(cat: string) {
-    const newSet = new Set(selectedCategories);
-    if (newSet.has(cat)) {
-      newSet.delete(cat);
+    const next = new Set(selectedCategories);
+    if (next.has(cat)) {
+      next.delete(cat);
     } else {
-      newSet.add(cat);
+      next.add(cat);
     }
-    selectedCategories = newSet;
-    selectedIdx = 0;
-
-    if (newSet.size > 0) {
-      if (query.trim()) {
-        fetchFilteredResults();
-      } else {
-        browseCategory();
-      }
-    } else if (!query.trim()) {
-      loadRecent();
-    }
-  }
-
-  async function browseCategory() {
-    const seq = startRequest();
-    pendingFilterFetch = true;
-    clearResults();
-    // Get all sources in selected categories
-    const sources = displayFacets
-      .filter(f => selectedCategories.has(getSourceInfo(f.source).cat))
-      .map(f => f.source)
-      .join(',');
-
-    if (!sources) {
-      pendingFilterFetch = false;
-      return;
-    }
-
-    const res = await fetch(`/api/search?q=&sources=${encodeURIComponent(sources)}&limit=${PAGE_SIZE}`);
-    const data = await res.json();
-    if (seq !== requestSeq) return;
-    totalCount = data.total ?? data.results.length;
-    results = data.results;
-    searchTime = data.time;
-    pendingFilterFetch = false;
+    selectedCategories = next;
+    refresh();
   }
 
   function clearCategories() {
     selectedCategories = new Set();
-    if (!query.trim()) {
-      loadRecent();
-    }
+    refresh();
   }
 
-  async function handleDateRangeChange(range: DateRange | null) {
+  function handleDateRangeChange(range: DateRange | null) {
     dateRange = range;
-    selectedIdx = 0;
-
-    if (range) {
-      // Fetch results filtered by date range from server
-      await fetchDateRangeResults();
-    } else if (!query.trim() && selectedSources.size === 0 && selectedCategories.size === 0) {
-      // No filters - show recent
-      await loadRecent();
-    }
+    refresh();
   }
-
-  async function fetchDateRangeResults() {
-    if (!dateRange) return;
-    const seq = startRequest();
-    pendingFilterFetch = true;
-    clearResults();
-
-    let url = `/api/search?q=${encodeURIComponent(query)}&limit=${PAGE_SIZE}&startMonth=${dateRange.start}&endMonth=${dateRange.end}`;
-
-    // Add source filters if active
-    const sources = new Set<string>();
-    selectedSources.forEach(s => sources.add(s));
-    if (selectedCategories.size > 0) {
-      displayFacets.forEach(f => {
-        if (selectedCategories.has(getSourceInfo(f.source).cat)) {
-          sources.add(f.source);
-        }
-      });
-    }
-    if (sources.size > 0) {
-      url += `&sources=${encodeURIComponent(Array.from(sources).join(','))}`;
-    }
-
-    const res = await fetch(url);
-    const data = await res.json();
-    if (seq !== requestSeq) return;
-    totalCount = data.total ?? data.results.length;
-    results = data.results;
-    serverFacets = data.facets;
-    searchTime = data.time;
-    pendingFilterFetch = false;
-  }
-
-  async function fetchFilteredResults() {
-    if (!query.trim()) return;
-    const seq = startRequest();
-    pendingFilterFetch = true;
-    clearResults();
-
-    // Build source filter from categories + explicit sources
-    const sources = new Set<string>();
-    selectedSources.forEach(s => sources.add(s));
-    if (selectedCategories.size > 0) {
-      serverFacets.forEach(f => {
-        if (selectedCategories.has(getSourceInfo(f.source).cat)) {
-          sources.add(f.source);
-        }
-      });
-    }
-
-    // If we have exclusions but no explicit selection, include all sources except excluded
-    let sourcesToQuery: string[];
-    if (sources.size > 0) {
-      sourcesToQuery = Array.from(sources).filter(s => !excludedSources.has(s));
-    } else if (excludedSources.size > 0) {
-      sourcesToQuery = serverFacets
-        .map(f => f.source)
-        .filter(s => !excludedSources.has(s));
-    } else {
-      pendingFilterFetch = false;
-      return;
-    }
-
-    if (sourcesToQuery.length === 0) {
-      results = [];
-      totalCount = 0;
-      searchTime = 0;
-      pendingFilterFetch = false;
-      return;
-    }
-
-    const sourcesParam = sourcesToQuery.join(',');
-    let url = `/api/search?q=${encodeURIComponent(query)}&sources=${encodeURIComponent(sourcesParam)}&limit=${PAGE_SIZE}`;
-    if (dateRange) {
-      url += `&startMonth=${dateRange.start}&endMonth=${dateRange.end}`;
-    }
-    const res = await fetch(url);
-    const data = await res.json();
-    if (seq !== requestSeq) return;
-
-    totalCount = data.total ?? data.results.length;
-    results = data.results;
-    searchTime = data.time;
-    pendingFilterFetch = false;
-  }
-
 </script>
 
 <svelte:head>
@@ -642,8 +432,14 @@
           spellcheck="false"
           onkeydown={(e) => {
             if (e.key !== 'Enter') return;
-            // Enter searches right away, whatever the length, if typing hasn't already
-            if (query.trim() !== searchedQuery) doSearch();
+            // Enter searches right away, whatever the length, if typing hasn't
+            // already. On results that are already there, it opens the
+            // highlighted one.
+            if (query.trim() !== searchedQuery) {
+              refresh();
+            } else if (!window.matchMedia('(pointer: coarse)').matches) {
+              openSelected();
+            }
             // Dismiss the on-screen keyboard once the search is submitted
             if (window.matchMedia('(pointer: coarse)').matches) {
               searchInput?.blur();
@@ -660,9 +456,18 @@
           <span class="timing desktop-only">
             {results.length.toLocaleString()}/{totalCount.toLocaleString()}
             in {searchTime}ms
-            {#if pendingFilterFetch || loading}<span class="loading">...</span>{/if}
+            {#if pendingFetch || loading}<span class="loading">...</span>{/if}
           </span>
         {/if}
+
+        <label class="sort">
+          <span class="visually-hidden">Sort by</span>
+          <select value={effectiveSort} onchange={(e) => setSort(e.currentTarget.value as SortOrder)}>
+            {#if query.trim()}<option value="relevance">best match</option>{/if}
+            <option value="newest">newest</option>
+            <option value="oldest">oldest</option>
+          </select>
+        </label>
       </div>
 
       <!-- Category filters -->
@@ -693,9 +498,11 @@
         <span>
           {#if totalCount > 0}
             {results.length.toLocaleString()} of {totalCount.toLocaleString()} · {Math.round(searchTime)}ms
-            {#if pendingFilterFetch || loading}<span class="loading">...</span>{/if}
-          {:else if pendingFilterFetch}
+            {#if pendingFetch || loading}<span class="loading">...</span>{/if}
+          {:else if pendingFetch}
             Searching<span class="loading">...</span>
+          {:else if errorMessage}
+            {errorMessage}
           {:else if stats}
             No results
           {/if}
@@ -709,6 +516,14 @@
     </div>
 
     <!-- Results -->
+    {#if errorMessage}
+      <p class="notice" role="alert">{errorMessage} <button onclick={refresh}>Try again</button></p>
+    {:else if stats && !pendingFetch && totalCount === 0 && (searchedQuery || hasActiveFilters)}
+      <p class="notice">
+        Nothing matches{#if searchedQuery}&nbsp;“{searchedQuery}”{/if}{#if hasActiveFilters}&nbsp;with these filters.
+          <button onclick={clearAllFilters}>Clear filters</button>{:else}.{/if}
+      </p>
+    {/if}
     <VirtualTable
       {results}
       {selectedIdx}
@@ -720,12 +535,11 @@
     <div class="timeline-container">
       <TimelineHistogram
         query={searchedQuery}
-        sources={timelineSources}
+        sources={filterSources ?? undefined}
         expanded={showTimeline}
         {dateRange}
         onToggle={() => showTimeline = !showTimeline}
         onDateRangeChange={handleDateRangeChange}
-        onBucketsChange={(buckets) => timelineBuckets = buckets}
       />
     </div>
 
@@ -733,6 +547,8 @@
     {#if totalCount > 0}
       <div class="footer">
         <span><kbd>↑↓</kbd> nav</span>
+        <span><kbd>↵</kbd> open</span>
+        <span><kbd>/</kbd> search</span>
         <span><kbd>^T</kbd> timeline</span>
         <span><kbd>esc</kbd> clear</span>
         <a class="footer-link" href="/coverage">coverage</a>
@@ -884,6 +700,44 @@
 
   .loading {
     animation: pulse 0.8s infinite;
+  }
+
+  .sort select {
+    font-family: inherit;
+    font-size: 11px;
+    color: #a3a3a3;
+    background: #171717;
+    border: 1px solid #333;
+    border-radius: 4px;
+    padding: 2px 4px;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .notice {
+    margin: 0;
+    padding: 24px 12px;
+    color: #a3a3a3;
+    font-size: 13px;
+  }
+
+  .notice button {
+    margin-left: 8px;
+    padding: 2px 8px;
+    border: 1px solid #333;
+    border-radius: 4px;
+    background: none;
+    color: #e5e5e5;
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
   }
 
   @keyframes pulse {
