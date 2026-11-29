@@ -1,8 +1,9 @@
 import Database from 'better-sqlite3';
 import { randomUUID } from 'crypto';
+import { existsSync } from 'fs';
 import { mkdir, rename, writeFile } from 'fs/promises';
 import { hostname } from 'os';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { sourcesDir } from './archived';
 import { ApiError } from './v1/http';
 
@@ -30,15 +31,55 @@ export interface CaptureInput {
   date?: unknown;
 }
 
+export type MediaKind = 'photo' | 'audio';
+
 export interface Capture {
   id: string;
   source: string;
-  type: 'bookmark' | 'note';
+  type: 'bookmark' | 'note' | 'photo' | 'voice-note';
   title: string | null;
   text: string | null;
   url: string | null;
   date: string;
+  /** A photo or voice note sent with the capture; fetch it from `url` (relative to the server). */
+  media: { kind: MediaKind; contentType: string; size: number; url: string } | null;
 }
+
+/** A file sent with a capture, checked by mediaFromFile. */
+export interface CaptureMedia {
+  kind: MediaKind;
+  contentType: string;
+  ext: string;
+  bytes: Uint8Array;
+}
+
+const MEDIA_TYPES: Record<string, { kind: MediaKind; ext: string }> = {
+  'image/jpeg': { kind: 'photo', ext: 'jpg' },
+  'image/png': { kind: 'photo', ext: 'png' },
+  'image/heic': { kind: 'photo', ext: 'heic' },
+  'image/webp': { kind: 'photo', ext: 'webp' },
+  'audio/mp4': { kind: 'audio', ext: 'm4a' },
+  'audio/m4a': { kind: 'audio', ext: 'm4a' },
+  'audio/x-m4a': { kind: 'audio', ext: 'm4a' },
+  'audio/aac': { kind: 'audio', ext: 'aac' },
+  'audio/mpeg': { kind: 'audio', ext: 'mp3' },
+  'audio/webm': { kind: 'audio', ext: 'webm' },
+  'audio/ogg': { kind: 'audio', ext: 'ogg' },
+  'audio/wav': { kind: 'audio', ext: 'wav' }
+};
+export const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
+
+/** Checks an uploaded file: a photo or an audio recording, up to 50 MB. */
+export async function mediaFromFile(file: File): Promise<CaptureMedia> {
+  const contentType = (file.type || '').split(';')[0].trim().toLowerCase();
+  const known = MEDIA_TYPES[contentType];
+  if (!known) throw new ApiError(415, 'unsupported_media', 'Send a JPEG, PNG, HEIC or WebP photo, or an M4A, AAC, MP3, WebM, Ogg or WAV recording.');
+  if (file.size > MAX_MEDIA_BYTES) throw new ApiError(413, 'too_large', 'Photos and recordings can be up to 50 MB.');
+  if (file.size === 0) throw new ApiError(400, 'bad_request', 'The file is empty.');
+  return { ...known, contentType, bytes: new Uint8Array(await file.arrayBuffer()) };
+}
+
+const mediaUrl = (id: string) => `/api/v1/capture/${id}/media`;
 
 const optionalString = (v: unknown, name: string, max: number): string | null => {
   if (v === undefined || v === null) return null;
@@ -49,7 +90,7 @@ const optionalString = (v: unknown, name: string, max: number): string | null =>
 };
 
 /** Checks a request body and fills in the id and date. */
-export function parseCapture(body: CaptureInput | null): Capture {
+export function parseCapture(body: CaptureInput | null, media?: CaptureMedia): Capture {
   if (!body || typeof body !== 'object') throw new ApiError(400, 'bad_request', 'Send a JSON object with text or url.');
   const text = optionalString(body.text, 'text', 100_000);
   const title = optionalString(body.title, 'title', 500);
@@ -64,7 +105,7 @@ export function parseCapture(body: CaptureInput | null): Capture {
       throw new ApiError(400, 'bad_request', 'url must be an http or https address.');
     }
   }
-  if (!text && !url) throw new ApiError(400, 'bad_request', 'A capture needs text or a url.');
+  if (!text && !url && !media) throw new ApiError(400, 'bad_request', 'A capture needs text, a url, or a photo or recording.');
 
   let id: string;
   if (body.id === undefined || body.id === null) id = randomUUID();
@@ -77,7 +118,17 @@ export function parseCapture(body: CaptureInput | null): Capture {
     if (Number.isNaN(d.getTime())) throw new ApiError(400, 'bad_request', 'date must be an ISO 8601 date-time.');
     date = d;
   }
-  return { id, source: CAPTURE_SOURCE, type: url ? 'bookmark' : 'note', title, text, url, date: date.toISOString() };
+  const type = media ? (media.kind === 'photo' ? 'photo' : 'voice-note') : url ? 'bookmark' : 'note';
+  return {
+    id,
+    source: CAPTURE_SOURCE,
+    type,
+    title,
+    text,
+    url,
+    date: date.toISOString(),
+    media: media ? { kind: media.kind, contentType: media.contentType, size: media.bytes.length, url: mediaUrl(id) } : null
+  };
 }
 
 export const captureDbPath = async () => join(await sourcesDir(), CAPTURE_SOURCE, 'chronicle', 'chronicle.db');
@@ -94,22 +145,41 @@ function open(path: string): Database.Database {
 
 function rowToCapture(row: Record<string, string | null>): Capture {
   const object = JSON.parse(row.object ?? '{}');
+  const id = String(row.source_id).replace(/^capture:/, '');
+  const kind = row.additionalType === 'photo' || row.additionalType === 'audio' ? (row.additionalType as MediaKind) : null;
   return {
-    id: String(row.source_id).replace(/^capture:/, ''),
+    id,
     source: CAPTURE_SOURCE,
-    type: row.type === 'BookmarkAction' ? 'bookmark' : 'note',
+    type: kind === 'photo' ? 'photo' : kind === 'audio' ? 'voice-note' : row.type === 'BookmarkAction' ? 'bookmark' : 'note',
     title: object.name ?? null,
     text: row.text ?? null,
     url: object.url ?? null,
-    date: row.end_time ?? ''
+    date: row.end_time ?? '',
+    media: kind ? { kind, contentType: object.encodingFormat ?? '', size: Number(object.contentSize) || 0, url: mediaUrl(id) } : null
   };
+}
+
+/** The file saved with a capture, for GET /api/v1/capture/{id}/media. */
+export async function captureMedia(id: string): Promise<{ path: string; contentType: string } | null> {
+  if (!/^[a-z0-9-]{8,64}$/.test(id)) return null;
+  const path = await captureDbPath();
+  if (!existsSync(path)) return null;
+  const db = open(path);
+  try {
+    const row = db.prepare('SELECT object FROM events WHERE source_id = ?').get(`capture:${id}`) as { object: string | null } | undefined;
+    const object = row?.object ? JSON.parse(row.object) : null;
+    if (typeof object?.contentUrl !== 'string' || !/^media\/[a-z0-9-]+\.[a-z0-9]+$/.test(object.contentUrl)) return null;
+    return { path: join(dirname(path), '..', object.contentUrl), contentType: object.encodingFormat ?? 'application/octet-stream' };
+  } finally {
+    db.close();
+  }
 }
 
 /**
  * Saves a capture. Saving the same id again returns the first one unchanged,
  * so an app can retry after a dropped connection without making a duplicate.
  */
-export async function saveCapture(capture: Capture, device: string): Promise<{ capture: Capture; created: boolean }> {
+export async function saveCapture(capture: Capture, device: string, media?: CaptureMedia): Promise<{ capture: Capture; created: boolean }> {
   const path = await captureDbPath();
   await mkdir(join(path, '..'), { recursive: true });
   const db = open(path);
@@ -117,12 +187,27 @@ export async function saveCapture(capture: Capture, device: string): Promise<{ c
     const key = `capture:${capture.id}`;
     const existing = db.prepare('SELECT * FROM events WHERE source_id = ?').get(key) as Record<string, string | null> | undefined;
     if (existing) return { capture: rowToCapture(existing), created: false };
+    // The file goes next to the database, under capture/media/, before the row that points at it.
+    let contentUrl: string | null = null;
+    if (media) {
+      contentUrl = `media/${capture.id}.${media.ext}`;
+      const file = join(dirname(path), '..', contentUrl);
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(`${file}.tmp-${process.pid}`, media.bytes);
+      await rename(`${file}.tmp-${process.pid}`, file);
+    }
     const row: Record<string, string | null> = {
       source_id: key,
       source: 'otso-app',
-      type: capture.url ? 'BookmarkAction' : 'CreateAction',
+      type: capture.url && !media ? 'BookmarkAction' : 'CreateAction',
+      additionalType: media?.kind ?? null,
       agent: JSON.stringify({ name: device }),
-      object: JSON.stringify({ name: capture.title, url: capture.url, text: capture.text }),
+      object: JSON.stringify({
+        name: capture.title,
+        url: capture.url,
+        text: capture.text,
+        ...(media ? { contentUrl, encodingFormat: media.contentType, contentSize: media.bytes.length } : {})
+      }),
       text: capture.text,
       name: capture.title,
       end_time: capture.date,

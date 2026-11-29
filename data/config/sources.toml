@@ -2165,7 +2165,7 @@ SELECT
 FROM events
 """
 
-# Capture: notes and links saved from the Otso apps through POST /api/v1/capture,
+# Capture: notes, links, photos and voice notes saved from the Otso apps through POST /api/v1/capture,
 # kept in the archive without being published.
 [[sources]]
 name = "capture"
@@ -2181,12 +2181,28 @@ object_type = "Note"
 sql = """
 SELECT
     source_id as external_id,
-    COALESCE(name, SUBSTR(REPLACE(text, char(10), ' '), 1, 80)) as title,
+    COALESCE(name, NULLIF(SUBSTR(REPLACE(text, char(10), ' '), 1, 80), ''), CASE additionalType WHEN 'audio' THEN 'Voice note' ELSE 'Note' END) as title,
     COALESCE(text, '') as content,
     end_time as occurred_at,
-    NULL as url,
-    json_object('device', json_extract(agent, '$.name')) as metadata
-FROM events WHERE type = 'CreateAction'
+    json_extract(object, '$.url') as url,
+    json_object('device', json_extract(agent, '$.name'), 'media', additionalType, 'file', json_extract(object, '$.contentUrl')) as metadata
+FROM events WHERE type = 'CreateAction' AND COALESCE(additionalType, '') <> 'photo'
+"""
+
+[[sources.queries]]
+table = "events"
+entry_type = "photo"
+action_type = "CreateAction"
+object_type = "Photograph"
+sql = """
+SELECT
+    source_id as external_id,
+    COALESCE(name, NULLIF(SUBSTR(REPLACE(text, char(10), ' '), 1, 80), ''), 'Photo') as title,
+    COALESCE(text, '') as content,
+    end_time as occurred_at,
+    json_extract(object, '$.url') as url,
+    json_object('device', json_extract(agent, '$.name'), 'media', 'photo', 'file', json_extract(object, '$.contentUrl')) as metadata
+FROM events WHERE type = 'CreateAction' AND additionalType = 'photo'
 """
 
 [[sources.queries]]
