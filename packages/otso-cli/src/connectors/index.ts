@@ -33,6 +33,10 @@ import { obsidian, iaWriter } from './markdown.js';
 import { zotero } from './zotero.js';
 import { appleReminders } from './reminders.js';
 import { googleChrome, arc, dia } from './browsers.js';
+import { appleContacts } from './contacts.js';
+import { agentSessions } from './agents.js';
+import { git } from './git.js';
+import { remarkable } from './remarkable.js';
 
 export type { Connector } from './types.js';
 
@@ -83,6 +87,10 @@ export const CONNECTORS: Connector[] = [
   appleReminders,
   appleCalendar,
   timing,
+  appleContacts,
+  agentSessions,
+  git,
+  remarkable,
 ];
 
 export function getConnector(id: string): Connector | undefined {

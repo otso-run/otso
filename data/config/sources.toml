@@ -1805,3 +1805,107 @@ SELECT
 FROM messages
 WHERE ',' || COALESCE(labels, '') || ',' NOT LIKE '%,Spam,%'
 """
+
+# ============================================================================
+# MORE APPS ON THE MAC
+# ============================================================================
+
+# Apple Contacts (every account) and any vCard files ingested.
+[[sources]]
+name = "contacts"
+enabled = true
+db_path = "contacts/chronicle/chronicle.db"
+category = "comms"
+
+[[sources.queries]]
+table = "contacts"
+entry_type = "contact"
+action_type = "UpdateAction"
+object_type = "Person"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(
+        COALESCE((SELECT group_concat(value, ' ') FROM json_each(emails)), '') || ' ' ||
+        COALESCE((SELECT group_concat(value, ' ') FROM json_each(phones)), '') || ' ' ||
+        COALESCE(org, '') || ' ' || COALESCE(title, '') || ' ' || COALESCE(note, '') || ' ' ||
+        COALESCE((SELECT group_concat(value, '; ') FROM json_each(addresses)), '')
+    ) as content,
+    updated as occurred_at,
+    NULL as url,
+    json_object('org', org, 'title', title, 'birthday', birthday, 'groups', json(groups)) as metadata
+FROM contacts
+"""
+
+# Claude Code, Codex and Gemini CLI sessions; each Mac writes agent-sessions-<device>.
+[[sources]]
+name = "agent-sessions"
+enabled = true
+per_device = true
+db_path = "agent-sessions/chronicle/chronicle.db"
+category = "ai"
+
+[[sources.queries]]
+table = "events"
+entry_type = "conversation"
+action_type = "CommunicateAction"
+object_type = "Conversation"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(COALESCE(json_extract(object, '$.project'), '') || char(10) || COALESCE(text, '')) as content,
+    startTime as occurred_at,
+    NULL as url,
+    json_object('agent', additionalType, 'project', json_extract(object, '$.project'), 'branch', json_extract(object, '$.branch'), 'model', json_extract(object, '$.model')) as metadata
+FROM events
+"""
+
+# Your git commits in the repositories on each Mac (keyed on the hash, so shared).
+[[sources]]
+name = "git"
+enabled = true
+db_path = "git/chronicle/chronicle.db"
+category = "code"
+
+[[sources.queries]]
+table = "events"
+entry_type = "commit"
+action_type = "CreateAction"
+object_type = "SoftwareSourceCode"
+sql = """
+SELECT
+    source_id as external_id,
+    json_extract(object, '$.repo') || ': ' || name as title,
+    TRIM(COALESCE(description, '') || char(10) || COALESCE(json_extract(object, '$.stat'), '')) as content,
+    startTime as occurred_at,
+    json_extract(object, '$.url') as url,
+    json_object('repo', json_extract(object, '$.repo'), 'hash', json_extract(object, '$.hash')) as metadata
+FROM events
+"""
+
+# reMarkable documents with their folder, tags and highlighted text.
+[[sources]]
+name = "remarkable"
+enabled = true
+db_path = "remarkable/chronicle/chronicle.db"
+category = "notes"
+
+[[sources.queries]]
+table = "events"
+entry_type = "document"
+action_type = "CreateAction"
+object_type = "DigitalDocument"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(COALESCE(json_extract(object, '$.folder'), '') || char(10) || COALESCE(description, '') || char(10) ||
+      COALESCE((SELECT group_concat(k.value, ' ') FROM json_each(json_extract(object, '$.keywords')) k), '') || char(10) ||
+      COALESCE(text, '')) as content,
+    COALESCE(dateCreated, endTime) as occurred_at,
+    NULL as url,
+    json_object('fileType', json_extract(object, '$.fileType'), 'pages', json_extract(object, '$.pages')) as metadata
+FROM events
+"""
