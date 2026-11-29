@@ -35,6 +35,8 @@ const p = (name: string, how: How, what: string, status: SourceStatus = 'planned
 export const SOURCES: Source[] = [
         // Accounts
         s('Are.na', 'arena', 'api', 'Blocks and channels'),
+        s('Audible', 'audible', 'api', 'Library and listening time (unofficial API)'),
+        s('Bandcamp', 'bandcamp', 'api', 'Collection and wishlist (unofficial API)'),
         s('Bluesky', 'bluesky', 'api', 'Posts, reposts, likes, bookmarks'),
         s('Foursquare', 'foursquare', 'api', 'Swarm check-ins'),
         s('GitHub', 'github', 'api', 'Activity'),
