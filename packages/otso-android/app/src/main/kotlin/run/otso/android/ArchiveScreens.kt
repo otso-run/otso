@@ -106,13 +106,27 @@ fun ArchiveScreen(store: AppStore, push: (Screen) -> Unit, pop: (() -> Unit)?) {
     var problem by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var capturing by remember { mutableStateOf(false) }
+    // When the Mac can't be reached: when what's shown was saved.
+    var offlineSince by remember { mutableStateOf<java.time.Instant?>(null) }
+    // The last request failed, whether or not anything saved could stand in.
+    var unreachable by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val trimmed = query.trim()
+    val context = LocalContext.current
 
     suspend fun loadDay() {
         val client = otso.client ?: return
         if (!otso.offers("on-this-day")) return
-        try { day = client.onThisDay(); problem = null } catch (e: OtsoException) { if (day == null) problem = e.message }
+        // Today's saved answer shows at once; the fresh one replaces it.
+        if (day == null) day = otso.archive.onThisDay()?.value
+        try {
+            day = client.onThisDay(); problem = null; offlineSince = null; unreachable = false
+            OnThisDayWidget.refresh(context)
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            unreachable = true
+            val saved = otso.archive.onThisDay()
+            if (saved != null) { day = saved.value; offlineSince = saved.savedAt } else if (day == null) problem = e.message ?: "Can’t reach Otso."
+        }
     }
     LaunchedEffect(Unit) { otso.refresh(); loadDay() }
     LaunchedEffect(trimmed) {
@@ -122,8 +136,14 @@ fun ArchiveScreen(store: AppStore, push: (Screen) -> Unit, pop: (() -> Unit)?) {
         searching = true
         try {
             val next = client.search(trimmed)
-            page = next; results.clear(); results.addAll(next.results); problem = null
-        } catch (e: CancellationException) { throw e } catch (e: OtsoException) { problem = e.message; results.clear() }
+            page = next; results.clear(); results.addAll(next.results); problem = null; offlineSince = null; unreachable = false
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            unreachable = true
+            val saved = otso.archive.search(trimmed)
+            results.clear()
+            if (saved != null) { page = saved.value; results.addAll(saved.value.results); offlineSince = saved.savedAt; problem = null }
+            else problem = e.message ?: "Can’t reach Otso."
+        }
         finally { searching = false }
     }
 
@@ -144,7 +164,17 @@ fun ArchiveScreen(store: AppStore, push: (Screen) -> Unit, pop: (() -> Unit)?) {
                     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("archive.search"),
                         placeholder = { Text("Search everything") }, singleLine = true)
                 }
+                offlineSince?.let { since ->
+                    item { Text("Offline. Showing what was saved ${relative(since.toEpochMilli())}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("archive.offline")) }
+                }
                 if (trimmed.isEmpty()) {
+                    if (unreachable || offlineSince != null) {
+                        val saved = otso.archive.savedSearches().take(8)
+                        if (saved.isNotEmpty()) {
+                            item { Header("Saved searches") }
+                            items(saved, key = { "s-$it" }) { q -> ListItem(headlineContent = { Text(q) }, modifier = Modifier.clickable { query = q }) }
+                        }
+                    }
                     if (otso.offers("sources")) item {
                         ListItem(headlineContent = { Text("Sources") }, leadingContent = { Icon(Icons.Outlined.Inventory2, null) },
                             modifier = Modifier.clickable { push(Screen.SOURCES) }.testTag("archive.sources"))
@@ -217,10 +247,14 @@ fun DocumentScreen(store: AppStore, pop: () -> Unit) {
     val entry = store.otso.opened
     var document by remember { mutableStateOf<OtsoDocument?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
+    var savedAt by remember { mutableStateOf<java.time.Instant?>(null) }
     LaunchedEffect(entry?.id) {
         val client = store.otso.client
         if (entry == null || client == null || !store.otso.offers("documents")) return@LaunchedEffect
-        try { document = client.document(entry.id) } catch (e: OtsoException) { problem = e.message }
+        try { document = client.document(entry.id); savedAt = null } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            val saved = store.otso.archive.document(entry.id)
+            if (saved != null) { document = saved.value; savedAt = saved.savedAt } else problem = e.message ?: "Can’t reach Otso."
+        }
     }
     val url = document?.url ?: entry?.url
     SubScreen(entry?.source ?: "Entry", pop, actions = {
@@ -230,6 +264,7 @@ fun DocumentScreen(store: AppStore, pop: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(document?.title ?: entry?.title.orEmpty(), style = MaterialTheme.typography.titleLarge)
                 (document?.date ?: entry?.date)?.let { Text(mediumDateTime(it), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                savedAt?.let { Text("Offline. Saved ${relative(it.toEpochMilli())}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 val doc = document
                 when {
                     doc != null -> {
@@ -412,6 +447,8 @@ fun OtsoServerScreen(store: AppStore, pop: () -> Unit) {
     val otso = store.otso
     var pasted by remember { mutableStateOf("") }
     var confirmingDisconnect by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     LaunchedEffect(Unit) { otso.refresh() }
     SubScreen("Otso Server", pop) { modifier ->
         Column(modifier.verticalScroll(rememberScrollState())) {
@@ -434,7 +471,7 @@ fun OtsoServerScreen(store: AppStore, pop: () -> Unit) {
         onDismissRequest = { confirmingDisconnect = false },
         title = { Text("Disconnect from Otso?") },
         text = { Text("To remove this phone on the Mac too, run otso tokens revoke.") },
-        confirmButton = { TextButton(onClick = { otso.disconnect(); confirmingDisconnect = false }) { Text("Disconnect", color = MaterialTheme.colorScheme.error) } },
+        confirmButton = { TextButton(onClick = { otso.disconnect(); confirmingDisconnect = false; scope.launch { OnThisDayWidget.refresh(context) } }) { Text("Disconnect", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { confirmingDisconnect = false }) { Text("Cancel") } },
     )
 }

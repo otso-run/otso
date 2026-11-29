@@ -48,22 +48,16 @@ The app can connect to Otso Search on your Mac as well as to your website, or to
 - **On this day**: the same day in earlier years, across all your sources.
 - **Sources**: how much each source holds, its date range, when it last synced and whether that failed, and which sources have gone quiet.
 - **Archive** a source you've stopped using, if the phone was paired with the archive scope (the default).
-- **Capture** a note or a link into your archive without posting it: tap Capture in Archive, or Keep in Archive in the share sheet from any app. Captures go to a `capture` source on your Mac and show up in search after the next index run, within about a minute when `otso schedule install-watch` is set up. Photos and voice notes aren't captured yet.
+- **Sync** your Mac from Sources: Sync Now runs `otso sync` on the Mac that runs Otso Search and shows how it went, and Sync Automatically sets how often that Mac syncs, from every 15 minutes to once a day. This needs the sync scope, which `otso pair` grants by default; pair again if the phone was paired before it existed.
+- **Capture** a note, a link, a photo or a voice note into your archive without posting it: tap Capture in Archive, or Keep in Archive in the share sheet from any app. Voice notes are kept with their transcript. Captures go to a `capture` source on your Mac and show up in search after the next index run, within about a minute when `otso schedule install-watch` is set up.
+- **Offline**: the app keeps today's earlier years, your recent searches and the entries you opened, and shows them with an Offline note when your Mac can't be reached. Unpairing deletes them.
+- **On This Day widget** for the Home Screen and Lock Screen: something from this day in an earlier year. Tap it to open the archive.
 
 The app talks to the [Otso API](/reference/apis-endpoints/).
 
 <div class="otso-planned-grid">
-	<Planned title="Offline results and a widget">
-		Keep recent results on the phone, and a widget for the same day in past years.
-	</Planned>
-	<Planned title="Schedule">
-		Choose what each Mac syncs and how often.
-	</Planned>
-	<Planned title="Run a sync">
-		Start a sync or an index run and watch its progress.
-	</Planned>
-	<Planned title="Capture photos and voice notes">
-		Keep photos and voice notes in the archive the way notes and links are kept today.
+	<Planned title="Choose sources per Mac">
+		Pick which sources each Mac syncs from the phone, as `otso` does on the Mac.
 	</Planned>
 	<Planned title="Your phone as a source">
 		Health data, places you visited and photo metadata, each opted in separately.

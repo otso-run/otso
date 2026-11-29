@@ -53,6 +53,7 @@ dependencies {
     implementation(libs.compose.material.icons)
     implementation(libs.androidx.browser)
     implementation(libs.coil.compose)
+    implementation(libs.glance.appwidget)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.kotlinx.coroutines.android)
     debugImplementation(libs.compose.ui.tooling)

@@ -40,7 +40,7 @@ public struct OtsoPairing: Equatable, Sendable {
     public var isInsecure: Bool { server.scheme == "http" }
 }
 
-public struct OtsoEntry: Decodable, Identifiable, Equatable, Sendable {
+public struct OtsoEntry: Codable, Identifiable, Equatable, Sendable {
     public var id: Int
     public var source: String
     public var type: String
@@ -63,9 +63,16 @@ public struct OtsoEntry: Decodable, Identifiable, Equatable, Sendable {
         date = try c.decodeIfPresent(String.self, forKey: .date).flatMap(OtsoAPI.date)
         url = try c.decodeIfPresent(String.self, forKey: .url).flatMap { try? WebURL.parse($0) }
     }
+    /// Written in the API's own shape, so a saved copy reads back like an answer.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id); try c.encode(source, forKey: .source); try c.encode(type, forKey: .type)
+        try c.encode(title, forKey: .title); try c.encode(snippet, forKey: .snippet)
+        try c.encodeIfPresent(date.map(OtsoAPI.string), forKey: .date); try c.encodeIfPresent(url?.absoluteString, forKey: .url)
+    }
 }
 
-public struct OtsoDocument: Decodable, Identifiable, Equatable, Sendable {
+public struct OtsoDocument: Codable, Identifiable, Equatable, Sendable {
     public var id: Int
     public var source: String
     public var type: String
@@ -88,11 +95,18 @@ public struct OtsoDocument: Decodable, Identifiable, Equatable, Sendable {
         let meta = (try? c.decodeIfPresent(JSONValue.self, forKey: .metadata))??.object ?? [:]
         details = meta.compactMapValues(OtsoAPI.text)
     }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id); try c.encode(source, forKey: .source); try c.encode(type, forKey: .type)
+        try c.encode(title, forKey: .title); try c.encode(content, forKey: .content)
+        try c.encodeIfPresent(date.map(OtsoAPI.string), forKey: .date); try c.encodeIfPresent(url?.absoluteString, forKey: .url)
+        try c.encode(details, forKey: .metadata)
+    }
 }
 
-public struct OtsoFacet: Decodable, Equatable, Sendable { public var source: String; public var count: Int }
+public struct OtsoFacet: Codable, Equatable, Sendable { public var source: String; public var count: Int }
 
-public struct OtsoSearchPage: Decodable, Equatable, Sendable {
+public struct OtsoSearchPage: Codable, Equatable, Sendable {
     public var query: String
     public var results: [OtsoEntry]
     public var facets: [OtsoFacet]
@@ -100,14 +114,14 @@ public struct OtsoSearchPage: Decodable, Equatable, Sendable {
     public var nextOffset: Int?
 }
 
-public struct OtsoDayYear: Decodable, Identifiable, Equatable, Sendable {
+public struct OtsoDayYear: Codable, Identifiable, Equatable, Sendable {
     public var year: Int
     public var count: Int
     public var entries: [OtsoEntry]
     public var id: Int { year }
 }
 
-public struct OtsoOnThisDay: Decodable, Equatable, Sendable {
+public struct OtsoOnThisDay: Codable, Equatable, Sendable {
     public var date: String
     public var years: [OtsoDayYear]
 }
@@ -238,6 +252,7 @@ public enum OtsoAPI {
     private static let fractional: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f }()
     private static let plain = ISO8601DateFormatter()
     static func date(_ s: String) -> Date? { fractional.date(from: s) ?? plain.date(from: s) }
+    static func string(_ d: Date) -> String { fractional.string(from: d) }
     static func day(_ s: String) -> Date? { plain.date(from: s + "T00:00:00Z") }
     static func text(_ v: JSONValue) -> String? {
         if let s = v.string { return s.isEmpty ? nil : s }

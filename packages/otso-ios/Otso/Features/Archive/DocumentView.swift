@@ -8,6 +8,7 @@ struct DocumentView: View {
     let entry: OtsoEntry
     @State private var document: OtsoDocument?
     @State private var problem: String?
+    @State private var savedAt: Date?
 
     var body: some View {
         ScrollView {
@@ -19,6 +20,9 @@ struct DocumentView: View {
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+                if let savedAt {
+                    Label("Offline. Saved \(savedAt.formatted(.relative(presentation: .named))).", systemImage: "wifi.slash").font(.footnote).foregroundStyle(.secondary)
+                }
                 if let document {
                     if !document.content.isEmpty {
                         Text(document.content).textSelection(.enabled)
@@ -55,7 +59,14 @@ struct DocumentView: View {
         }
         .task {
             guard store.otso.offers("documents"), let client = store.otso.client else { return }
-            do { document = try await client.document(entry.id) } catch { problem = error.localizedDescription }
+            do {
+                let fresh = try await client.document(entry.id)
+                document = fresh; savedAt = nil
+                SharedStorage.archive.saveDocument(fresh)
+            } catch {
+                if let saved = SharedStorage.archive.document(entry.id) { document = saved.value; savedAt = saved.savedAt }
+                else { problem = error.localizedDescription }
+            }
         }
     }
 }

@@ -21,12 +21,13 @@ signingref=add('signingconfig','PBXFileReference',lastKnownFileType='text.xcconf
 projconfig=configlist('project',projectsettings)
 products=[]; filerefs=[signingref]; targetids={}; phases={}
 package=add('corepackage','XCLocalSwiftPackageReference',relativePath='OtsoKit')
-for name in ('Otso','OtsoShare','OtsoUITests'):
-    ext='app' if name=='Otso' else ('appex' if name=='OtsoShare' else 'xctest')
+for name in ('Otso','OtsoShare','OtsoWidget','OtsoUITests'):
+    ext='app' if name=='Otso' else ('appex' if name in ('OtsoShare','OtsoWidget') else 'xctest')
     product=add(name+'product','PBXFileReference',explicitFileType='wrapper.application' if ext=='app' else ('wrapper.app-extension' if ext=='appex' else 'wrapper.cfbundle'),includeInIndex=0,path=name+'.'+ext,sourceTree='BUILT_PRODUCTS_DIR')
     products.append(product)
     if name=='Otso': files=sorted(ROOT.glob('Otso/**/*.swift'))
     elif name=='OtsoShare': files=sorted(ROOT.glob('ShareExtension/*.swift'))+[ROOT/'Otso/Services'/n for n in ('SharedStorage.swift','Keychain.swift','LinkContext.swift','OtsoServerLink.swift')]+[ROOT/'Otso/Support'/n for n in ('Compat.swift','Theme.swift')]
+    elif name=='OtsoWidget': files=sorted(ROOT.glob('Widget/*.swift'))+[ROOT/'Otso/Services'/n for n in ('SharedStorage.swift','Keychain.swift','OtsoServerLink.swift')]
     else: files=sorted(ROOT.glob('OtsoUITests/*.swift'))
     builds=[]
     for f in files:
@@ -44,24 +45,29 @@ for name in ('Otso','OtsoShare','OtsoUITests'):
         asset=add('assets','PBXFileReference',lastKnownFileType='folder.assetcatalog',path='Otso/Assets.xcassets',sourceTree='<group>'); filerefs.append(asset)
         resourcefiles=[add('assetsbuild','PBXBuildFile',fileRef=asset)]
     resources=add(name+'resources','PBXResourcesBuildPhase',buildActionMask=2147483647,files=resourcefiles,runOnlyForDeploymentPostprocessing=0)
-    settings={'PRODUCT_NAME':'$(TARGET_NAME)','PRODUCT_BUNDLE_IDENTIFIER':{'Otso':'run.otso.app','OtsoShare':'run.otso.app.share','OtsoUITests':'run.otso.app.uitests'}[name],'GENERATE_INFOPLIST_FILE':'NO','LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks','MARKETING_VERSION':'1.0','CURRENT_PROJECT_VERSION':'1'}
+    settings={'PRODUCT_NAME':'$(TARGET_NAME)','PRODUCT_BUNDLE_IDENTIFIER':{'Otso':'run.otso.app','OtsoShare':'run.otso.app.share','OtsoWidget':'run.otso.app.widget','OtsoUITests':'run.otso.app.uitests'}[name],'GENERATE_INFOPLIST_FILE':'NO','LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks','MARKETING_VERSION':'1.0','CURRENT_PROJECT_VERSION':'1'}
     if name=='OtsoUITests': settings.update({'GENERATE_INFOPLIST_FILE':'YES','TEST_TARGET_NAME':'Otso'})
-    else: settings.update({'INFOPLIST_FILE':'Config/App-Info.plist' if name=='Otso' else 'Config/Share-Info.plist','CODE_SIGN_ENTITLEMENTS':'Config/App.entitlements' if name=='Otso' else 'Config/Share.entitlements'})
+    else:
+        plist,ent={'Otso':('App-Info','App'),'OtsoShare':('Share-Info','Share'),'OtsoWidget':('Widget-Info','Widget')}[name]
+        settings.update({'INFOPLIST_FILE':f'Config/{plist}.plist','CODE_SIGN_ENTITLEMENTS':f'Config/{ent}.entitlements'})
     if name=='Otso': settings.update({'ASSETCATALOG_COMPILER_APPICON_NAME':'AppIcon'})
-    if name=='OtsoShare': settings.update({'APPLICATION_EXTENSION_API_ONLY':'YES','SKIP_INSTALL':'YES','LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks'})
-    targetids[name]=add(name+'target','PBXNativeTarget',buildConfigurationList=configlist(name,settings),buildPhases=[sources,frameworks,resources],buildRules=[],dependencies=[],name=name,packageProductDependencies=deps,productName=name,productReference=product,productType={'Otso':'com.apple.product-type.application','OtsoShare':'com.apple.product-type.app-extension','OtsoUITests':'com.apple.product-type.bundle.ui-testing'}[name])
+    if name in ('OtsoShare','OtsoWidget'): settings.update({'APPLICATION_EXTENSION_API_ONLY':'YES','SKIP_INSTALL':'YES','LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks'})
+    targetids[name]=add(name+'target','PBXNativeTarget',buildConfigurationList=configlist(name,settings),buildPhases=[sources,frameworks,resources],buildRules=[],dependencies=[],name=name,packageProductDependencies=deps,productName=name,productReference=product,productType={'Otso':'com.apple.product-type.application','OtsoShare':'com.apple.product-type.app-extension','OtsoWidget':'com.apple.product-type.app-extension','OtsoUITests':'com.apple.product-type.bundle.ui-testing'}[name])
 proxy=add('shareproxy','PBXContainerItemProxy',containerPortal=ident('project'),proxyType=1,remoteGlobalIDString=targetids['OtsoShare'],remoteInfo='OtsoShare')
 dep=add('sharedep','PBXTargetDependency',target=targetids['OtsoShare'],targetProxy=proxy)
-objects[targetids['Otso']]['dependencies']=[dep]
+wproxy=add('widgetproxy','PBXContainerItemProxy',containerPortal=ident('project'),proxyType=1,remoteGlobalIDString=targetids['OtsoWidget'],remoteInfo='OtsoWidget')
+wdep=add('widgetdep','PBXTargetDependency',target=targetids['OtsoWidget'],targetProxy=wproxy)
+objects[targetids['Otso']]['dependencies']=[dep,wdep]
 embedfile=add('embedshare','PBXBuildFile',fileRef=ident('OtsoShareproduct'),settings={'ATTRIBUTES':['RemoveHeadersOnCopy']})
-embed=add('embedphase','PBXCopyFilesBuildPhase',buildActionMask=2147483647,dstPath='',dstSubfolderSpec=13,files=[embedfile],name='Embed App Extensions',runOnlyForDeploymentPostprocessing=0)
+embedwidget=add('embedwidget','PBXBuildFile',fileRef=ident('OtsoWidgetproduct'),settings={'ATTRIBUTES':['RemoveHeadersOnCopy']})
+embed=add('embedphase','PBXCopyFilesBuildPhase',buildActionMask=2147483647,dstPath='',dstSubfolderSpec=13,files=[embedfile,embedwidget],name='Embed App Extensions',runOnlyForDeploymentPostprocessing=0)
 objects[targetids['Otso']]['buildPhases'].append(embed)
 proxy=add('appproxy','PBXContainerItemProxy',containerPortal=ident('project'),proxyType=1,remoteGlobalIDString=targetids['Otso'],remoteInfo='Otso')
 objects[targetids['OtsoUITests']]['dependencies']=[add('appdep','PBXTargetDependency',target=targetids['Otso'],targetProxy=proxy)]
 productgroup=add('products','PBXGroup',children=products,name='Products',sourceTree='<group>')
 main=add('main','PBXGroup',children=filerefs+[productgroup],sourceTree='<group>')
 targetattributes={targetids['OtsoUITests']:{'TestTargetID':targetids['Otso']}}
-for appname in ('Otso','OtsoShare'):
+for appname in ('Otso','OtsoShare','OtsoWidget'):
     targetattributes[targetids[appname]]={'SystemCapabilities':{'com.apple.ApplicationGroups.iOS':{'enabled':1}}}
 project=add('project','PBXProject',attributes={'BuildIndependentTargetsInParallel':'YES','LastUpgradeCheck':'2600','TargetAttributes':targetattributes},buildConfigurationList=projconfig,compatibilityVersion='Xcode 14.0',developmentRegion='en',hasScannedForEncodings=0,knownRegions=['en','Base'],mainGroup=main,productRefGroup=productgroup,projectDirPath='',projectRoot='',targets=list(targetids.values()),packageReferences=[package])
 def serialize(v,indent=0):

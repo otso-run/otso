@@ -1,4 +1,5 @@
 import Foundation
+import WidgetKit
 import Observation
 import OtsoKit
 
@@ -42,7 +43,12 @@ final class OtsoServerStore {
         do {
             let api = try await OtsoServerClient.discover(pairing.server)
             let info = try await OtsoServerClient(api: api, token: pairing.token).info()
-            if let old = link, old.server != pairing.server { try? Keychain.delete(Self.account(old.server)) }
+            if let old = link, old.server != pairing.server {
+                try? Keychain.delete(Self.account(old.server))
+                // What was saved came from the other Mac.
+                SharedStorage.archive.clear()
+                WidgetCenter.shared.reloadAllTimelines()
+            }
             try Keychain.save(pairing.token, for: Self.account(pairing.server))
             let link = Link(server: pairing.server, api: api, name: pairing.name)
             try SharedStorage.write(link, key: OtsoServerLink.storageKey)
@@ -65,6 +71,9 @@ final class OtsoServerStore {
     func disconnect() {
         if let link { try? Keychain.delete(Self.account(link.server)) }
         SharedStorage.defaults.removeObject(forKey: OtsoServerLink.storageKey)
+        // The saved copies are of that server's archive; they go with it.
+        SharedStorage.archive.clear()
+        WidgetCenter.shared.reloadAllTimelines()
         link = nil; info = nil
     }
 
