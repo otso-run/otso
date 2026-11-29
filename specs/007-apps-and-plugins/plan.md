@@ -21,7 +21,7 @@ Otso has one plugin model across the CLI, servers and apps. The stable part is a
 | Source | Pulls one service into its SQLite database | CLI, server | The connectors in `otso-cli/src/connectors` |
 | Projection | Turns source rows into events and search documents | indexer | `sources.toml` queries |
 | Store | Reads and writes posts or files (GitHub, file system, R2, S3) | server | `plugin-store-github`, `plugin-store-files` |
-| Platform | Gives other plugins blobs, state, leases and cron on one host (Cloudflare, Vercel, Netlify, Node) | server | Memory and Node in `otso-core`; others planned |
+| Platform | Gives other plugins blobs, state, leases and cron on one host (Cloudflare, Vercel, Netlify, Node) | server | Memory and Node in `otso-core`, Cloudflare Workers in `plugin-platform-cloudflare`; others planned |
 | Preset | Maps mf2 JSON to files on disk | server | `plugin-preset-markdown` |
 | Endpoint | Serves a protocol over HTTP (Micropub, media, mentions) | server | `plugin-micropub`, `plugin-mentions` |
 | Syndicator | Plans, then sends posts to a network, and reads replies back | server | `plugin-syndicate-mastodon`, `plugin-syndicate-bluesky` send; `plugin-mentions` reads replies, likes and reposts back |

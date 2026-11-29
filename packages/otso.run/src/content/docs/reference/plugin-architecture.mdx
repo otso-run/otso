@@ -45,7 +45,7 @@ A TypeScript plugin exports `definePlugin({ manifest, ... })` and is loaded by n
 | Source | Pulls one service into its own SQLite database. | Today's connectors, not yet as plugins |
 | Projection | Turns source rows into events and search documents. | Today's `sources.toml` queries, not yet as plugins |
 | Store | Reads and writes posts and files: GitHub, a folder, R2, S3. | `@otso/plugin-store-github`, `@otso/plugin-store-files` |
-| Platform | Gives other plugins storage, state, locks and cron on one host: Cloudflare, Vercel, Netlify, Node. | Node and in-memory, in `@otso/core` |
+| Platform | Gives other plugins storage, state, locks and cron on one host: Cloudflare, Vercel, Netlify, Node. | Node and in-memory, in `@otso/core`; Cloudflare Workers (R2, Images, cron) in `@otso/plugin-platform-cloudflare` |
 | Preset | Maps a Microformats post to files for a site generator. | `@otso/plugin-preset-markdown` |
 | Endpoint | Serves a protocol over HTTP. | `@otso/plugin-micropub` (Micropub and its media endpoint), `@otso/plugin-mentions` (your Webmentions, and replies, likes and reposts from Mastodon and Bluesky) |
 | Syndicator | Sends posts to a network with a link back, and reads replies back. | `@otso/plugin-syndicate-mastodon` and `@otso/plugin-syndicate-bluesky` send posts, photos and threads; `@otso/plugin-mentions` reads replies back |
@@ -81,6 +81,8 @@ const kit = await createKit({
 const response = await kit.fetch(request); // undefined when no plugin serves the path
 await kit.scheduled();                     // run from cron, for plugins with tasks
 ```
+
+On Cloudflare Workers, `cloudflareWorker` from `@otso/plugin-platform-cloudflare` wraps the same configuration as a Worker's `fetch` and `scheduled` handlers, with an R2 bucket for storage.
 
 Plugins find each other through named slots (the content store, the token check, the media store), so the Micropub plugin works with any store or auth plugin. The packages aren't on npm yet; they run from a checkout of the repository.
 
