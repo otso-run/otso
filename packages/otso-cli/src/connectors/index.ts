@@ -18,6 +18,8 @@ import { rescueTime } from './rescuetime.js';
 import { zulip } from './zulip.js';
 import { microblog } from './microblog.js';
 import { fastmail } from './fastmail.js';
+import { bandcamp } from './bandcamp.js';
+import { audible } from './audible.js';
 import { spotify } from './spotify.js';
 import { claude } from './claude.js';
 import { linkedin } from './linkedin.js';
@@ -64,6 +66,8 @@ export const CONNECTORS: Connector[] = [
   zulip,
   microblog,
   fastmail,
+  bandcamp,
+  audible,
   // Archive exports
   spotify,
   claude,

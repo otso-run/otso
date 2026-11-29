@@ -23,12 +23,14 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
   // Listen (Music)
   'spotify': { label: 'Spotify', cat: 'listen', icon: '●' },
   'lastfm': { label: 'Last.fm', cat: 'listen', icon: '♪' },
+  'bandcamp': { label: 'Bandcamp', cat: 'listen', icon: '◗' },
   'applemusic': { label: 'Apple Music', cat: 'listen', icon: '♫' },
 
   // Read (Podcasts/Video/Articles)
   'apple-podcasts': { label: 'Podcasts', cat: 'read', icon: '🎧' },
   'youtube': { label: 'YouTube', cat: 'read', icon: '▶' },
   'readwise': { label: 'Readwise', cat: 'read', icon: '📑' },
+  'audible': { label: 'Audible', cat: 'read', icon: '🎧' },
   'kindle': { label: 'Kindle', cat: 'read', icon: '📖' },
   'applebooks': { label: 'Apple Books', cat: 'read', icon: '📚' },
   'goodreads': { label: 'Goodreads', cat: 'read', icon: '📕' },

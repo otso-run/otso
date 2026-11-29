@@ -2029,3 +2029,53 @@ SELECT
     NULL as url
 FROM events
 """
+
+# ============================================================================
+# UNOFFICIAL APIS (may break without notice)
+# ============================================================================
+
+# Bandcamp purchases and wishlist.
+[[sources]]
+name = "bandcamp"
+enabled = true
+db_path = "bandcamp/chronicle/chronicle.db"
+category = "music"
+
+[[sources.queries]]
+table = "events"
+entry_type = "purchase"
+action_type = "BuyAction"
+object_type = "MusicAlbum"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(additionalType || ' ' || COALESCE(description, '')) as content,
+    startTime as occurred_at,
+    json_extract(object, '$.url') as url,
+    json_object('kind', additionalType, 'artist', json_extract(object, '$.byArtist[0].name')) as metadata
+FROM events
+"""
+
+# Audible titles (with progress) and one entry per day of listening.
+[[sources]]
+name = "audible"
+enabled = true
+db_path = "audible/chronicle/chronicle.db"
+category = "reading"
+
+[[sources.queries]]
+table = "events"
+entry_type = "audiobook"
+action_type = "ReadAction"
+object_type = "Audiobook"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(COALESCE(description, '') || char(10) || COALESCE(actionStatus, '') || char(10) || COALESCE(text, ''), ' ' || char(10)) as content,
+    startTime as occurred_at,
+    json_extract(object, '$.url') as url,
+    json_object('kind', additionalType, 'status', actionStatus, 'percent', json_extract(object, '$.percent')) as metadata
+FROM events
+"""
