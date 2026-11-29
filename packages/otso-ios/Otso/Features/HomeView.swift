@@ -122,6 +122,7 @@ struct HomeView: View {
         .sensoryFeedback(.success, trigger: store.receipts.count) { old, new in new > old }
         .sensoryFeedback(.success, trigger: store.syndicated)
         .sheet(item: $syndicating) { post in SyndicateSheet(post: post) }
+        .navigationDestination(isPresented: Binding(get: { store.showArchive }, set: { store.showArchive = $0 })) { ArchiveView() }
     }
 
     /// Editable posts open in the composer. Others open on the site.

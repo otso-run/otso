@@ -1,4 +1,5 @@
 import Foundation
+import WidgetKit
 import Observation
 import OtsoKit
 
@@ -65,6 +66,9 @@ final class OtsoServerStore {
     func disconnect() {
         if let link { try? Keychain.delete(Self.account(link.server)) }
         SharedStorage.defaults.removeObject(forKey: OtsoServerLink.storageKey)
+        // The saved copies are of that server's archive; they go with it.
+        SharedStorage.archive.clear()
+        WidgetCenter.shared.reloadAllTimelines()
         link = nil; info = nil
     }
 

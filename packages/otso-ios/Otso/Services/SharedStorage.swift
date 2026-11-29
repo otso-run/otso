@@ -14,6 +14,8 @@ enum SharedStorage {
         let name = host + (me.path == "/" ? "" : me.path.replacingOccurrences(of: "/", with: "_"))
         return LibraryStore(file: root.appendingPathComponent("Library").appendingPathComponent(name + ".json"))
     }
+    /// What the app last saw from the Otso server, for offline use and the On This Day widget.
+    static var archive: OtsoArchiveCache { OtsoArchiveCache(directory: root.appendingPathComponent("Archive")) }
     static var defaults: UserDefaults { UserDefaults(suiteName: group) ?? .standard }
     static func read<T: Decodable>(_ type: T.Type, key: String) -> T? {
         defaults.data(forKey:key).flatMap { try? JSONDecoder().decode(type, from:$0) }

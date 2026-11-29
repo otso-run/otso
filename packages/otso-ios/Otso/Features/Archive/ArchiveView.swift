@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 import OtsoKit
 
 /// Everything on the paired Otso server: search, the same day in earlier years, and sources.
@@ -12,13 +13,29 @@ struct ArchiveView: View {
     @State private var day: OtsoOnThisDay?
     @State private var problem: String?
     @State private var capturing = false
+    /// When the Mac can't be reached: when what's shown was saved.
+    @State private var offlineSince: Date?
 
     private var server: OtsoServerStore { store.otso }
+    private var cache: OtsoArchiveCache { SharedStorage.archive }
+    private var savedSearches: [String] { Array(cache.savedSearches().prefix(8)) }
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         List {
+            if let offlineSince {
+                Section {
+                    Label("Offline. Showing what was saved \(offlineSince.formatted(.relative(presentation: .named))).", systemImage: "wifi.slash")
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("archive.offline")
+                }
+            }
             if trimmed.isEmpty {
+                if offlineSince != nil, !savedSearches.isEmpty {
+                    Section("Saved Searches") {
+                        ForEach(savedSearches, id: \.self) { q in Button(q) { query = q } }
+                    }
+                }
                 if server.offers("sources") {
                     Section {
                         NavigationLink { SourcesView() } label: { Label("Sources", systemImage: "tray.2") }
@@ -96,8 +113,17 @@ struct ArchiveView: View {
 
     private func loadDay() async {
         guard server.offers("on-this-day"), let client = server.client else { return }
-        do { day = try await client.onThisDay(); problem = nil }
-        catch { if day == nil { problem = error.localizedDescription } }
+        // Today's saved answer shows at once; the fresh one replaces it.
+        if day == nil, let saved = cache.onThisDay() { day = saved.value }
+        do {
+            let fresh = try await client.onThisDay()
+            day = fresh; problem = nil; offlineSince = nil
+            cache.saveOnThisDay(fresh)
+            WidgetCenter.shared.reloadTimelines(ofKind: "OnThisDay")
+        } catch {
+            if let saved = cache.onThisDay() { day = saved.value; offlineSince = saved.savedAt }
+            else if day == nil { problem = error.localizedDescription }
+        }
     }
 
     private func search() async {
@@ -110,15 +136,18 @@ struct ArchiveView: View {
         do {
             let next = try await client.search(q)
             guard !Task.isCancelled else { return }
-            page = next; results = next.results; problem = nil
+            page = next; results = next.results; problem = nil; offlineSince = nil
+            cache.saveSearch(next)
         } catch is CancellationError {
         } catch {
-            if !Task.isCancelled { problem = error.localizedDescription; results = [] }
+            guard !Task.isCancelled else { return }
+            if let saved = cache.search(q) { page = saved.value; results = saved.value.results; offlineSince = saved.savedAt; problem = nil }
+            else { problem = error.localizedDescription; results = [] }
         }
     }
 
     private func loadMore() async {
-        guard let page, let offset = page.nextOffset, !loadingMore, let client = server.client else { return }
+        guard offlineSince == nil, let page, let offset = page.nextOffset, !loadingMore, let client = server.client else { return }
         loadingMore = true; defer { loadingMore = false }
         if let next = try? await client.search(page.query, offset: offset), next.query == trimmed {
             self.page = next

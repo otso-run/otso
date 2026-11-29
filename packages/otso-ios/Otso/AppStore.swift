@@ -25,6 +25,8 @@ final class AppStore {
     /// The on-screen element the composer zooms out of: a draft row, or the compose button.
     var composerSource = AppStore.composeSource
     var showSettings = false
+    /// Opens the archive, as from the On This Day widget.
+    var showArchive = false
     /// Opens the next composer straight into recording.
     var startsVoiceNote = false
     var error: String?
@@ -414,6 +416,7 @@ final class AppStore {
     func handle(_ url: URL) {
         if url.host == "pair" { otso.receive(url); return }
         if url.host == "settings" { showSettings = account != nil; return }
+        if url.host == "archive" { showArchive = otso.isConnected && account != nil; return }
         if url.host == "voice" { composeVoiceNote(); return }
         reloadDrafts()
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
