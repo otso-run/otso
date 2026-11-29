@@ -26,7 +26,7 @@
 - iOS: `swift test --package-path packages/otso-ios/OtsoKit` runs the unit tests. UI tests run on the `Otso` scheme against `python3 packages/otso-ios/scripts/fixture_server.py` (see `packages/otso-ios/README.md`). New files should end with `Tests.swift` and keep fixtures in their target folders.
 - Android: `./gradlew :core:test` in `packages/otso-android`.
 - Plugins: `bun test` in the package. A new store passes `contentStoreContract`, a new platform passes `blobStoreContract`, and every plugin passes `manifestContract`, all from `@otso/testkit`. Fixtures use `example.com` and made-up accounts.
-- The apps never ship a personal domain, handle or client ID: test fixtures use `example.com`, and client IDs come from `Config/Signing.local.xcconfig` or Gradle properties.
+- The apps never ship a personal domain, handle or client ID: test fixtures use `example.com`. The only built-in defaults are Otso's own public IDs (the `www.otso.run/app/` IndieAuth page and the otso-run GitHub OAuth app's client ID); anything else, including a fork's own IDs, goes in `Config/Signing.local.xcconfig` or Gradle properties.
 
 ## Commit & Pull Request Guidelines
 - Stick to Conventional Commits (`feat: ...`, `refactor: ...`, `feat(ios): ...`) as seen in the git log; write subjects in the imperative tense.
