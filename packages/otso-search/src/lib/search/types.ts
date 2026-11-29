@@ -51,9 +51,12 @@ export interface DateRange {
   end: string;    // YYYY-MM format
 }
 
+/** How results are ordered. Without one: best match for a query, newest first when browsing. */
+export type SortOrder = 'relevance' | 'newest' | 'oldest';
+
 export interface SearchBackend {
   readonly name: string;
-  search(query: string, limit: number, sources?: string[], offset?: number, dateRange?: DateRange): Promise<SearchResponse>;
+  search(query: string, limit: number, sources?: string[], offset?: number, dateRange?: DateRange, sort?: SortOrder): Promise<SearchResponse>;
   getDocument(id: number): Promise<DocumentResponse | null>;
   getStats(): Promise<StatsResponse>;
   getTimeline(query?: string, sources?: string[]): Promise<TimelineResponse>;

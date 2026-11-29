@@ -70,6 +70,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Changed
 
+- Otso Search keeps your search in the address bar: the query, source and category filters, date range and sort order survive a reload and can be bookmarked. Typing a new query no longer clears the filters, results can be sorted by best match, newest or oldest (also `sort` on `/api/v1/search`), Enter opens the highlighted result and `/` jumps to the search box. [#115](https://github.com/otso-run/otso/pull/115)
 - otso.run is up to date with what has merged: ChatGPT is in the sources list (54 sources), the homepage, roadmap and architecture pages mention the Otso API, Mastodon and Bluesky sign-in, the newsletter, MCP and chat plugins, and the Publish to Mastodon, Publish to Bluesky, POSSE, Protocols, AI and developer API pages describe the plugins that exist instead of commands that were never built. [#107](https://github.com/otso-run/otso/pull/107)
 - otso.run has a guide to running your own publishing server with the new plugins, and its feature lists now show the publishing plugins as in progress instead of planned. [#94](https://github.com/otso-run/otso/pull/94)
 - The otso.run homepage now shows the Otso app posting to your own website, and which IndieWeb standards Otso uses today (PESOS imports) and in the app (IndieAuth, Micropub, Microformats). POSSE, Webmention and WebSub, a self-hosted publishing server and app search are listed as planned. On phones, the homepage's side-by-side sections now stack. [#81](https://github.com/otso-run/otso/pull/81)
@@ -93,6 +94,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Fixed
 
+- Searching Otso Search for something with punctuation in it, such as `example.com`, `don't` or an email address, returns results instead of an error. Text in double quotes now matches the exact phrase. [#115](https://github.com/otso-run/otso/pull/115)
 - `otso sync apple-calendar` on one Mac no longer deletes events that only another Mac's Calendar shows, such as an account set up on just one of them. Each Mac now only removes events its own Calendar had and has since deleted. [#114](https://github.com/otso-run/otso/pull/114)
 - Pairing a phone with a Mac that serves Otso Search over HTTPS through a proxy such as `tailscale serve` works again. The server used to tell the app its API was on plain HTTP, and the app refused it with "The server pointed the app to a different address." [#111](https://github.com/otso-run/otso/pull/111)
 - The chat plugin works from a browser app on another origin: it answers the browser's preflight question and its responses carry CORS headers. A model answer that is cut off mid-stream is reported as an error, not as a finished answer, and its unfinished tool calls are not run. [#105](https://github.com/otso-run/otso/pull/105)

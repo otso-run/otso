@@ -50,6 +50,18 @@
     return () => observer.disconnect();
   });
 
+  // Moving the highlight with the keyboard keeps it on screen. A click or the
+  // first page of a new search doesn't scroll.
+  let container: HTMLDivElement | null = $state(null);
+  let lastIdx = 0;
+
+  $effect(() => {
+    const idx = selectedIdx;
+    if (idx === lastIdx) return;
+    lastIdx = idx;
+    container?.querySelector<HTMLElement>(`.row[data-index="${idx}"]`)?.scrollIntoView({ block: 'nearest' });
+  });
+
   function handleScroll(e: Event) {
     const el = e.target as HTMLDivElement;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
@@ -60,7 +72,7 @@
   }
 </script>
 
-<div class="container" onscroll={handleScroll}>
+<div class="container" bind:this={container} onscroll={handleScroll}>
   {#each results as result, index}
     {@const info = getSourceInfo(result.source)}
     <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -68,6 +80,7 @@
     <div
       class="row"
       class:selected={index === selectedIdx}
+      data-index={index}
       onclick={() => onRowClick?.(result.id)}
     >
       <span class="col-source">{info.icon} {info.label}</span>
@@ -100,6 +113,8 @@
   }
 
   .row {
+    /* Clear of the sticky search header and the timeline when scrolled to */
+    scroll-margin: 96px 0 72px;
     height: 32px;
     display: flex;
     align-items: center;

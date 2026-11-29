@@ -86,9 +86,10 @@ Apps show a feature only when it is listed here. New features are added to the l
 
 | Parameter | Default | |
 | --- | --- | --- |
-| `q` | empty | Words to find; each matches as a prefix. Empty with a filter lists newest first. |
+| `q` | empty | Words to find; each matches as a prefix. A word with punctuation in it (`example.com`) matches as a phrase, and text in double quotes matches exactly. Empty with a filter lists newest first. |
 | `sources` | all | Comma-separated source names |
 | `from`, `to` | none | Months, `YYYY-MM`, inclusive |
+| `sort` | best match | `relevance`, `newest` or `oldest`. Without `q` the default is `newest`. |
 | `limit` | 50 | 1 to 200 |
 | `offset` | 0 | From `nextOffset` of the previous page |
 
