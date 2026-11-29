@@ -59,46 +59,25 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var store = store
-        Group {
-            if store.account == nil && !store.otso.isConnected {
-                SignInView().transition(.opacity)
-            } else if store.account == nil {
-                // Paired with an Otso server but not signed in to a website: the archive on its own.
-                NavigationStack { ArchiveView().toolbar { ArchiveOnlyToolbar() } }.transition(.opacity)
-            } else {
-                NavigationStack { HomeView(zoom: zoom) }.transition(.opacity)
+        MainTabs(zoom: zoom)
+            .sheet(item: Binding(get: { store.otso.pending.map(PendingPairing.init) }, set: { if $0 == nil { store.otso.pending = nil } })) { item in
+                PairingSheet(pairing: item.pairing).environment(store)
             }
-        }
-        .animation(.smooth, value: store.account == nil)
-        .animation(.smooth, value: store.otso.isConnected)
-        .sheet(item: Binding(get: { store.otso.pending.map(PendingPairing.init) }, set: { if $0 == nil { store.otso.pending = nil } })) { item in
-            PairingSheet(pairing: item.pairing).environment(store)
-        }
-        .sheet(item: $store.composer) { draft in
-            NavigationStack { ComposerView(draft: draft) }
-                .environment(store)
-                .zoomTransition(from: store.composerSource, in: zoom)
-        }
-        .sheet(isPresented: $store.showSettings) {
-            NavigationStack { SettingsView() }.environment(store)
-        }
-        .alert(store.error ?? "", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
-            Button("OK", role: .cancel) {}
-        }
+            .sheet(item: $store.composer) { draft in
+                NavigationStack { ComposerView(draft: draft) }
+                    .environment(store)
+                    .zoomTransition(from: store.composerSource, in: zoom)
+            }
+            .sheet(isPresented: $store.showSettings) {
+                NavigationStack { SettingsView() }.environment(store)
+            }
+            .alert(store.error ?? "", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
+                Button("OK", role: .cancel) {}
+            }
     }
 }
 
 private struct PendingPairing: Identifiable {
     let pairing: OtsoPairing
     var id: String { pairing.server.absoluteString + pairing.token }
-}
-
-/// With only an Otso server connected: its settings, and a way to add a website.
-private struct ArchiveOnlyToolbar: ToolbarContent {
-    @Environment(AppStore.self) private var store
-    var body: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            NavigationLink { OtsoServerSettingsView() } label: { Label("Otso Server", systemImage: "gearshape") }
-        }
-    }
 }

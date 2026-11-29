@@ -14,7 +14,7 @@ banner:
 import Planned from '../../../../components/Planned.astro';
 import Status from '../../../../components/Status.astro';
 
-The Otso app is a Micropub client: sign in with your own website and post to it. It started as Quill Native, a native app based on the features of Aaron Parecki's [Quill](https://github.com/aaronpk/Quill), and moved into the Otso repository in November 2026. The code is in [`packages/otso-ios`](https://github.com/otso-run/otso/tree/main/packages/otso-ios).
+The Otso app has two halves, each a tab: **Vault** searches the archive Otso keeps on your Mac, and **Publish** posts to your own website over Micropub. Either works on its own, and the other can be added later from its tab. On iPhone with iOS 26 a glass bar above the tabs holds the main action, Capture in Vault and New Post in Publish; on iPad and the Mac the tabs become a sidebar and those actions sit in the toolbar. It started as Quill Native, a native app based on the features of Aaron Parecki's [Quill](https://github.com/aaronpk/Quill), and moved into the Otso repository in November 2026. The code is in [`packages/otso-ios`](https://github.com/otso-run/otso/tree/main/packages/otso-ios).
 
 ## Publishing <Status is="in progress" />
 
@@ -29,9 +29,9 @@ The Otso app is a Micropub client: sign in with your own website and post to it.
 
 To build it, open `packages/otso-ios/Otso.xcodeproj` in Xcode and run the `Otso` scheme. The [README](https://github.com/otso-run/otso/tree/main/packages/otso-ios#readme) covers signing, tests and the IndieAuth client page.
 
-## Your archive in the app <Status is="in progress" />
+## Your archive in the app: Vault <Status is="in progress" />
 
-The app can connect to Otso Search on your Mac as well as to your website, or to Otso Search alone. Each feature turns on only when the server offers it.
+The Vault tab connects to Otso Search on your Mac, alongside your website or on its own. Each feature turns on only when the server offers it.
 
 1. On the Mac that runs Otso Search, save the address your phone can reach it at, then pair:
 
@@ -40,18 +40,18 @@ The app can connect to Otso Search on your Mac as well as to your website, or to
    otso pair
    ```
 
-2. Scan the code it shows with the phone's camera, or paste the link it prints in **Settings → Otso Server**, and confirm.
+2. Scan the code it shows with the phone's camera, or paste the link it prints in the Vault tab (or **Settings → Otso Server**), and confirm.
 
 `otso pair` makes a new token for the phone. Only a hash of it stays on the Mac, and the phone keeps it in the Keychain. Nothing goes through a cloud service: the phone talks straight to your Mac, so it needs to reach that address, for example over [Tailscale](https://tailscale.com/). `otso tokens` lists paired phones, and `otso tokens revoke <id>` removes one.
 
-- **Search** everything Otso has saved, with matches highlighted, and open any entry in full.
+- **Search** everything Otso has saved from the Search tab, with matches highlighted, and open any entry in full.
 - **On this day**: the same day in earlier years, across all your sources.
 - **Sources**: how much each source holds, its date range, when it last synced and whether that failed, and which sources have gone quiet.
 - **Archive** a source you've stopped using, if the phone was paired with the archive scope (the default).
 - **Sync** your Mac from Sources: Sync Now runs `otso sync` on the Mac that runs Otso Search and shows how it went, and Sync Automatically sets how often that Mac syncs, from every 15 minutes to once a day. This needs the sync scope, which `otso pair` grants by default; pair again if the phone was paired before it existed.
-- **Capture** a note, a link, a photo or a voice note into your archive without posting it: tap Capture in Archive, or Keep in Archive in the share sheet from any app. Voice notes are kept with their transcript. Captures go to a `capture` source on your Mac and show up in search after the next index run, within about a minute when `otso schedule install-watch` is set up.
+- **Capture** a note, a link, a photo or a voice note into your archive without posting it: tap Capture in the Vault, or Save to Vault in the share sheet from any app. Voice notes are kept with their transcript. Captures go to a `capture` source on your Mac and show up in search after the next index run, within about a minute when `otso schedule install-watch` is set up.
 - **Offline**: the app keeps today's earlier years, your recent searches and the entries you opened, and shows them with an Offline note when your Mac can't be reached. Unpairing deletes them.
-- **On This Day widget** for the Home Screen and Lock Screen: something from this day in an earlier year. Tap it to open the archive.
+- **On This Day widget** for the Home Screen and Lock Screen: something from this day in an earlier year. Tap it to open the Vault.
 
 The app talks to the [Otso API](/reference/apis-endpoints/).
 

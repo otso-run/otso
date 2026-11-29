@@ -6,7 +6,7 @@ struct HomeView: View {
     @Environment(\.openURL) private var openURL
     let zoom: Namespace.ID
     @State private var search = ""
-    @State private var askingForURL = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var editURL = ""
     @State private var deleting: Post?
     @State private var syndicating: Post?
@@ -106,7 +106,7 @@ struct HomeView: View {
             Text("Keep a copy on this iPhone to browse, search and edit your posts.")
         }
         .toolbar { toolbar }
-        .alert("Edit Post", isPresented: $askingForURL) {
+        .alert("Edit Post", isPresented: Binding(get: { store.askingToEditURL }, set: { store.askingToEditURL = $0 })) {
             TextField("URL", text: $editURL)
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
@@ -122,7 +122,6 @@ struct HomeView: View {
         .sensoryFeedback(.success, trigger: store.receipts.count) { old, new in new > old }
         .sensoryFeedback(.success, trigger: store.syndicated)
         .sheet(item: $syndicating) { post in SyndicateSheet(post: post) }
-        .navigationDestination(isPresented: Binding(get: { store.showArchive }, set: { store.showArchive = $0 })) { ArchiveView() }
     }
 
     /// Editable posts open in the composer. Others open on the site.
@@ -131,44 +130,16 @@ struct HomeView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        if store.otso.isConnected {
-            ToolbarItem(placement: .topBarLeading) {
-                NavigationLink { ArchiveView() } label: { Label("Archive", systemImage: "archivebox") }
-                    .accessibilityIdentifier("archive")
+        SettingsButton()
+        // On an iPhone with iOS 26, New Post is in the glass bar above the tabs instead.
+        if !showsActionBar(sizeClass) {
+            if #available(iOS 26.0, *) {
+                ToolbarItem(placement: .primaryAction) { ComposeMenu() }
+                    .matchedTransitionSource(id: AppStore.composeSource, in: zoom)
+            } else {
+                ToolbarItem(placement: .primaryAction) { ComposeMenu().zoomSource(AppStore.composeSource, in: zoom) }
             }
         }
-        ToolbarItem(placement: .topBarTrailing) {
-            Button("Settings", systemImage: "gearshape") { store.showSettings = true }
-                .accessibilityIdentifier("settings")
-        }
-        if #available(iOS 26.0, *) {
-            DefaultToolbarItem(kind: .search, placement: .bottomBar)
-            ToolbarSpacer(.flexible, placement: .bottomBar)
-            ToolbarItem(placement: .bottomBar) { composeButton }
-                .matchedTransitionSource(id: AppStore.composeSource, in: zoom)
-        } else {
-            ToolbarItemGroup(placement: .bottomBar) {
-                Spacer()
-                composeButton.zoomSource(AppStore.composeSource, in: zoom)
-            }
-        }
-    }
-
-    /// Tap for a note. Touch and hold for every other kind of post.
-    private var composeButton: some View {
-        Menu {
-            ForEach(store.preferences.visibleKinds) { kind in
-                Button { store.compose(kind) } label: { Label(kind.title, systemImage: kind.symbol) }
-            }
-            Divider()
-            Button { store.composeVoiceNote() } label: { Label("Voice Note", systemImage: "mic") }
-            Button { askingForURL = true } label: { Label("Edit Post…", systemImage: "pencil.line") }
-        } label: {
-            Label("New Post", systemImage: "square.and.pencil")
-        } primaryAction: {
-            store.compose(store.preferences.visibleKinds.first ?? .note)
-        }
-        .accessibilityIdentifier("compose")
     }
 }
 

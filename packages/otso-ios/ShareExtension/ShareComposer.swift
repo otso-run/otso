@@ -283,7 +283,7 @@ struct ShareComposer: View {
             buttons
             if model.otso != nil {
                 Button { focus = nil; Task { await model.capture() } } label: {
-                    actionLabel("Keep in Archive", systemImage: "archivebox", for: .captured)
+                    actionLabel("Save to Vault", systemImage: "archivebox", for: .captured)
                 }
                 .buttonStyle(.borderless)
                 .controlSize(.regular)

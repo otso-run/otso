@@ -5,6 +5,11 @@ import OtsoKit
 /// Everything on the paired Otso server: search, the same day in earlier years, and sources.
 struct ArchiveView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Off in the Vault tab where the Search tab has the field.
+    var searchField = true
+    /// The Search tab: saved searches and results, without the Vault's home.
+    var searchOnly = false
     @State private var query = ""
     @State private var page: OtsoSearchPage?
     @State private var results: [OtsoEntry] = []
@@ -12,7 +17,6 @@ struct ArchiveView: View {
     @State private var loadingMore = false
     @State private var day: OtsoOnThisDay?
     @State private var problem: String?
-    @State private var capturing = false
     /// When the Mac can't be reached: when what's shown was saved.
     @State private var offlineSince: Date?
     /// The last request failed, whether or not anything saved could stand in.
@@ -33,18 +37,18 @@ struct ArchiveView: View {
                 }
             }
             if trimmed.isEmpty {
-                if unreachable || offlineSince != nil, !savedSearches.isEmpty {
+                if searchOnly || unreachable || offlineSince != nil, !savedSearches.isEmpty {
                     Section("Saved Searches") {
                         ForEach(savedSearches, id: \.self) { q in Button(q) { query = q } }
                     }
                 }
-                if server.offers("sources") {
+                if !searchOnly, server.offers("sources") {
                     Section {
                         NavigationLink { SourcesView() } label: { Label("Sources", systemImage: "tray.2") }
                             .accessibilityIdentifier("archive.sources")
                     }
                 }
-                if server.offers("on-this-day"), let day {
+                if !searchOnly, server.offers("on-this-day"), let day {
                     ForEach(day.years.reversed()) { year in
                         Section {
                             ForEach(year.entries) { EntryLink(entry: $0) }
@@ -70,17 +74,17 @@ struct ArchiveView: View {
             }
         }
         .overlay { overlay }
-        .navigationTitle("Archive")
-        .searchable(text: $query, prompt: "Search everything")
+        .navigationTitle(searchOnly ? "Search" : "Vault")
+        .modifier(SearchField(enabled: searchField, text: $query))
         .toolbar {
-            if server.canCapture {
+            // On an iPhone with iOS 26, Capture is in the glass bar above the tabs instead.
+            if server.canCapture, !searchOnly, !showsActionBar(sizeClass) {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Capture", systemImage: "square.and.pencil") { capturing = true }
+                    Button("Capture", systemImage: "square.and.pencil") { store.capturing = true }
                         .accessibilityIdentifier("archive.capture")
                 }
             }
         }
-        .sheet(isPresented: $capturing) { CaptureView() }
         .task(id: trimmed) { await search() }
         .task { await loadDay() }
         .task { if server.info == nil { await server.refresh() } }
@@ -98,7 +102,9 @@ struct ArchiveView: View {
             }
         } else if !trimmed.isEmpty, results.isEmpty {
             if searching { ProgressView() } else if page != nil { ContentUnavailableView.search(text: trimmed) }
-        } else if trimmed.isEmpty, let day, day.years.isEmpty {
+        } else if searchOnly, trimmed.isEmpty, savedSearches.isEmpty {
+            ContentUnavailableView("Search Everything", systemImage: "magnifyingglass", description: Text("Notes, messages, pages you visited, music, and every other source otso keeps."))
+        } else if !searchOnly, trimmed.isEmpty, let day, day.years.isEmpty {
             ContentUnavailableView("Nothing on This Day", systemImage: "calendar", description: Text("Nothing from earlier years on \(Date().formatted(.dateTime.month(.wide).day())) yet. Search above to find anything."))
         }
     }
@@ -114,7 +120,7 @@ struct ArchiveView: View {
     }
 
     private func loadDay() async {
-        guard server.offers("on-this-day"), let client = server.client else { return }
+        guard !searchOnly, server.offers("on-this-day"), let client = server.client else { return }
         // Today's saved answer shows at once; the fresh one replaces it.
         if day == nil, let saved = cache.onThisDay() { day = saved.value }
         do {
@@ -157,6 +163,15 @@ struct ArchiveView: View {
             self.page = next
             results += next.results.filter { r in !results.contains { $0.id == r.id } }
         }
+    }
+}
+
+/// `.searchable` only where this screen has its own field.
+private struct SearchField: ViewModifier {
+    let enabled: Bool
+    @Binding var text: String
+    @ViewBuilder func body(content: Content) -> some View {
+        if enabled { content.searchable(text: $text, prompt: "Search everything") } else { content }
     }
 }
 

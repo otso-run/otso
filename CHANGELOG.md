@@ -6,6 +6,10 @@ All notable changes to Otso are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- The iPhone, iPad and Mac app is organised as two tabs, Vault (your archive on the Mac) and Publish (your website), plus a Search tab. You no longer have to sign in to a website first: until you sign in, Publish shows the sign-in form, and until you pair, Vault shows how to pair. On iPhone with iOS 26 the tabs are a Liquid Glass bar with Capture or New Post in a glass bar above it; on iPad and the Mac they become a sidebar. The share sheet's Keep in Archive button is now Save to Vault. [#PR](https://github.com/otso-run/otso/pull/PR)
+
 ### Added
 
 - The iPhone, iPad and Android apps can sign in to GitHub for Drafts on GitHub without a token: they now ship Otso's own GitHub OAuth app, so Settings offers Sign In with GitHub, which shows a code to enter on github.com. A personal access token still works. [#112](https://github.com/otso-run/otso/pull/112)

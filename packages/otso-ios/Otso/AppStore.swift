@@ -25,8 +25,12 @@ final class AppStore {
     /// The on-screen element the composer zooms out of: a draft row, or the compose button.
     var composerSource = AppStore.composeSource
     var showSettings = false
-    /// Opens the archive, as from the On This Day widget.
-    var showArchive = false
+    /// The tab on show: Vault (the archive on the paired Mac), Publish (the website) or Search.
+    var tab: AppTab = .vault
+    /// The capture sheet for the Vault, from its action bar or toolbar.
+    var capturing = false
+    /// Asks for the address of a post to edit, from New Post's menu.
+    var askingToEditURL = false
     /// Opens the next composer straight into recording.
     var startsVoiceNote = false
     var error: String?
@@ -416,7 +420,7 @@ final class AppStore {
     func handle(_ url: URL) {
         if url.host == "pair" { otso.receive(url); return }
         if url.host == "settings" { showSettings = account != nil; return }
-        if url.host == "archive" { showArchive = otso.isConnected && account != nil; return }
+        if url.host == "archive" || url.host == "vault" { tab = .vault; return }
         if url.host == "voice" { composeVoiceNote(); return }
         reloadDrafts()
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
