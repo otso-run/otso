@@ -2,7 +2,8 @@
  * The syndication thread as post properties, shared by Micropub clients and the syndicate page.
  * See specs/protocols/micropub-syndication-threads.md.
  */
-import type { Json, Properties, SyndicationTarget } from '@otso/core';
+import type { Json, Properties } from './mf2';
+import type { SyndicationTarget } from './slots';
 
 /** Longest thread one send accepts. */
 export const maxThreadPosts = 20;

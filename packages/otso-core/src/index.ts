@@ -7,3 +7,5 @@ export * from './slots';
 export { ProtocolError, authorize, profileUrl, type AuthConfig } from './auth';
 export * from './public-fetch';
 export * from './outbox';
+export * from './syndication-thread';
+export * from './syndication';
