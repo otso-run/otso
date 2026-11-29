@@ -1,0 +1,155 @@
+---
+/**
+ * An illustration of the Otso app's composer. The site, post and tags are
+ * made up.
+ */
+---
+
+<figure class="otso-phone not-content" aria-label="Illustration of the Otso app writing a note, with sample data">
+	<div class="p-screen">
+		<div class="p-top">
+			<span class="p-btn">Cancel</span>
+			<span class="p-title">Note ▾</span>
+			<span class="p-btn p-post">Post</span>
+		</div>
+		<div class="p-to">to <strong>example.com</strong></div>
+		<p class="p-body">
+			Walked the river path this morning. Two herons, one very unimpressed by me.<span class="p-caret"></span>
+		</p>
+		<div class="p-tags">
+			<span>#walks</span><span>#birds</span>
+		</div>
+		<div class="p-photo" aria-hidden="true">
+			<div class="p-photo-img"></div>
+			<span>Alt text: a heron standing in shallow water</span>
+		</div>
+		<div class="p-bar" aria-hidden="true">
+			<span>Photo</span><span>Location</span><span>Details</span>
+		</div>
+		<div class="p-req">
+			<span class="k">POST</span> /micropub<br />
+			h=entry&amp;content=Walked the…&amp;category[]=walks
+		</div>
+	</div>
+	<figcaption><span class="otso-sample">sample data</span></figcaption>
+</figure>
+
+<style>
+	.otso-phone {
+		margin: 0 auto;
+		width: min(17.5rem, 100%);
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.5rem;
+	}
+	.p-screen {
+		width: 100%;
+		border: 0.55rem solid #27272a;
+		border-radius: 2.2rem;
+		background: #faf7f0;
+		color: #1c1917;
+		padding: 1.1rem 0.9rem 0.9rem;
+		font-size: 0.8125rem;
+		line-height: 1.45;
+		box-shadow: 0 1rem 2.5rem -1.5rem rgb(0 0 0 / 0.5);
+	}
+	.p-top {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+	}
+	.p-btn {
+		color: #57534e;
+	}
+	.p-post {
+		background: #1c1917;
+		color: #faf7f0;
+		border-radius: 999px;
+		padding: 0.1rem 0.7rem;
+		font-weight: 600;
+	}
+	.p-title {
+		font-weight: 600;
+	}
+	.p-to {
+		margin-top: 0.6rem;
+		color: #78716c;
+		font-size: 0.75rem;
+	}
+	.p-to strong {
+		color: #44403c;
+	}
+	.p-body {
+		margin: 0.5rem 0 0;
+		font-size: 0.9375rem;
+		color: #1c1917;
+	}
+	.p-caret {
+		display: inline-block;
+		width: 1px;
+		height: 1em;
+		background: #c2410c;
+		vertical-align: text-bottom;
+		margin-left: 1px;
+	}
+	.p-tags {
+		margin-top: 0.6rem;
+		display: flex;
+		gap: 0.35rem;
+	}
+	.p-tags span {
+		background: #ede7da;
+		border-radius: 999px;
+		padding: 0 0.5rem;
+		font-size: 0.75rem;
+		color: #57534e;
+	}
+	.p-photo {
+		margin-top: 0.7rem;
+		display: grid;
+		grid-template-columns: 3rem 1fr;
+		gap: 0.5rem;
+		align-items: center;
+		font-size: 0.6875rem;
+		color: #78716c;
+	}
+	.p-photo-img {
+		height: 3rem;
+		border-radius: 0.45rem;
+		background:
+			radial-gradient(circle at 60% 35%, #e7e5e4 0 12%, transparent 13%),
+			linear-gradient(180deg, #a8b5a2 0 55%, #7d8f86 55% 100%);
+	}
+	.p-bar {
+		margin-top: 0.8rem;
+		padding-top: 0.5rem;
+		border-top: 1px solid #e7e0d2;
+		display: flex;
+		justify-content: space-between;
+		font-size: 0.75rem;
+		color: #57534e;
+	}
+	.p-req {
+		margin-top: 0.7rem;
+		background: #1c1917;
+		color: #d6d3d1;
+		border-radius: 0.5rem;
+		padding: 0.45rem 0.55rem;
+		font-family: var(--sl-font-mono);
+		font-size: 0.625rem;
+		line-height: 1.5;
+		overflow-wrap: anywhere;
+	}
+	.p-req .k {
+		color: #fb923c;
+	}
+	figcaption .otso-sample {
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: 999px;
+		padding: 0.05rem 0.5rem;
+		color: var(--sl-color-gray-3);
+		font-family: var(--sl-font-mono);
+		font-size: 0.6875rem;
+	}
+</style>
