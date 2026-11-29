@@ -1,0 +1,143 @@
+import { describe, expect, test } from 'bun:test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execa } from 'execa';
+import { runIngest } from '../src/core/runner.js';
+import { parseActivityHtml, parseTakeoutTime } from '../src/connectors/takeout/activity-html.js';
+import { fixText } from '../src/connectors/facebook.js';
+import { runTomlQueries, sandbox, writeFiles } from './helpers.js';
+
+// Every export below is synthetic: made-up names, messages and values.
+const folder = (files: Record<string, string>) => writeFiles(mkdtempSync(join(tmpdir(), 'otso-export-')), files);
+const ytEntry = (header: string, line0: string, rest: string[], time: string) =>
+  `<div class="outer-cell mdl-cell mdl-cell--12-col mdl-shadow--2dp"><div class="mdl-grid"><div class="header-cell mdl-cell mdl-cell--12-col"><p class="mdl-typography--title">${header}<br></p></div><div class="content-cell mdl-cell mdl-cell--6-col mdl-typography--body-1">${line0}<br>${rest.join('<br>')}${rest.length ? '<br>' : ''}${time}<br></div><div class="content-cell mdl-cell mdl-cell--6-col mdl-typography--body-1 mdl-typography--text-right"></div><div class="content-cell mdl-cell mdl-cell--12-col mdl-typography--caption"><b>Products:</b><br>&emsp;${header}<br></div></div></div>`;
+
+describe('takeout HTML', () => {
+  test('times in US and day-first formats with zone abbreviations', () => {
+    expect(parseTakeoutTime('Jan 5, 2024, 3:04:05 PM EST')).toBe('2024-01-05T20:04:05Z');
+    expect(parseTakeoutTime('5 Jan 2024, 15:04:05 CET')).toBe('2024-01-05T14:04:05Z');
+    expect(parseTakeoutTime('Sept 9, 2023, 12:00:00 AM PDT')).toBe('2023-09-09T07:00:00Z');
+    expect(parseTakeoutTime('Jun 1, 2022, 1:02:03 PM GMT+02:00')).toBe('2022-06-01T11:02:03Z');
+    expect(parseTakeoutTime('not a date')).toBeNull();
+  });
+
+  test('watch-history.html, search and other My Activity HTML give the same rows as JSON', async () => {
+    const { sources } = sandbox();
+    const watch = `<html><body><div class="mdl-grid">${ytEntry('YouTube', 'Watched&nbsp;<a href="https://www.youtube.com/watch?v=abc123">Folding paper &amp; more</a>', ['<a href="https://www.youtube.com/channel/UC1">Craft Channel</a>'], 'Jan 5, 2024, 3:04:05 PM EST')}${ytEntry('YouTube', 'Watched a video that has been removed', [], 'Jan 6, 2024, 1:00:00 PM EST')}</div></body></html>`;
+    const search = ytEntry('Search', 'Searched for&nbsp;<a href="https://www.google.com/search?q=bookbinding">bookbinding</a>', [], 'Feb 1, 2024, 9:00:00 AM PST');
+    const maps = ytEntry('Maps', 'Viewed area around <a href="https://maps.google.com/?q=x">Example Park</a>', [], 'Feb 2, 2024, 9:00:00 AM PST');
+    const dir = folder({
+      'Takeout/YouTube and YouTube Music/history/watch-history.html': watch,
+      'Takeout/My Activity/Search/MyActivity.html': search,
+      'Takeout/My Activity/Maps/MyActivity.html': maps,
+      // A JSON twin wins over the HTML next to it.
+      'Takeout/My Activity/Discover/MyActivity.json': JSON.stringify([{ header: 'Discover', title: 'Viewed a story', time: '2024-02-03T00:00:00Z' }]),
+      'Takeout/My Activity/Discover/MyActivity.html': ytEntry('Discover', 'Viewed a story', [], 'Feb 3, 2024, 12:00:00 AM UTC'),
+    });
+    await runIngest('google-takeout', [dir]);
+    const yt = runTomlQueries('youtube', sources);
+    expect(yt).toHaveLength(1);
+    expect(yt[0]).toMatchObject({ title: 'Folding paper & more', url: 'https://www.youtube.com/watch?v=abc123', occurred_at: '2024-01-05T20:04:05Z' });
+    expect(runTomlQueries('google-search', sources).map((r: any) => r.title)).toEqual(['bookbinding']);
+    expect(runTomlQueries('google-activity', sources).map((r: any) => r.title).sort()).toEqual(['Viewed a story', 'Viewed area around Example Park']);
+  });
+
+  test('parsed entries carry header, link and subtitles', () => {
+    const [e] = parseActivityHtml(ytEntry('YouTube', 'Watched <a href="https://youtu.be/x?a=1&amp;b=2">T</a>', ['<a href="https://c">C</a>'], 'Mar 3, 2024, 1:00:00 PM UTC'));
+    expect(e).toMatchObject({ header: 'YouTube', title: 'Watched T', titleUrl: 'https://youtu.be/x?a=1&b=2', subtitles: [{ name: 'C', url: 'https://c' }], time: '2024-03-03T13:00:00Z' });
+  });
+});
+
+describe('location history', () => {
+  test('Records.json points thinned to one per two minutes unless you moved, one search entry per day', async () => {
+    const { sources } = sandbox();
+    const base = Date.parse('2024-04-01T08:00:00Z');
+    const locations = [];
+    // Standing still for 10 minutes, a point every 10 seconds: 5 kept.
+    for (let i = 0; i < 60; i++) locations.push({ latitudeE7: 407000000, longitudeE7: -740000000, accuracy: 10, timestamp: new Date(base + i * 10_000).toISOString() });
+    // Then a quick 1 km hop: kept even though it's soon after.
+    locations.push({ latitudeE7: 407090000, longitudeE7: -740000000, accuracy: 10, timestampMs: String(base + 600_000 + 5_000) });
+    await runIngest('google-takeout', [folder({ 'Takeout/Location History (Timeline)/Records.json': JSON.stringify({ locations }) })]);
+    const [day] = runTomlQueries('google-location', sources);
+    expect(day.title).toBe('Location history 2024-04-01');
+    expect(day.content).toStartWith('6 points between 40.700,-74.000 and 40.709,-74.000');
+  });
+});
+
+describe('facebook', () => {
+  test('mojibake is undone', () => {
+    expect(fixText('cafÃ© ð\u009f\u0098\u0080')).toBe('café 😀');
+    expect(fixText('already café')).toBe('already café');
+  });
+
+  test('posts, comments and reactions; Messenger is its own source from the same export', async () => {
+    const { sources } = sandbox();
+    const moji = (s: string) => Buffer.from(s, 'utf8').toString('latin1');
+    const dir = folder({
+      'your_facebook_activity/posts/your_posts__check_ins__photos_and_videos_1.json': JSON.stringify([
+        { timestamp: 1700000000, data: [{ post: moji('Off to the café') }], attachments: [{ data: [{ external_context: { url: 'https://example.com/menu' } }] }], title: 'Test User updated their status.' },
+      ]),
+      'your_facebook_activity/comments_and_reactions/comments.json': JSON.stringify({ comments_v2: [{ timestamp: 1700000100, data: [{ comment: { timestamp: 1700000100, comment: 'Nice one', author: 'Test User' } }], title: "Test User commented on Sam Example's post." }] }),
+      'your_facebook_activity/comments_and_reactions/likes_and_reactions_1.json': JSON.stringify([{ timestamp: 1700000200, data: [{ reaction: { reaction: 'LIKE', actor: 'Test User' } }], title: "Test User liked Sam Example's photo." }]),
+      'your_facebook_activity/messages/inbox/samexample_123/message_1.json': JSON.stringify({
+        participants: [{ name: 'Sam Example' }, { name: 'Test User' }],
+        title: 'Sam Example',
+        thread_path: 'inbox/samexample_123',
+        messages: [
+          { sender_name: 'Sam Example', timestamp_ms: 1700000300000, content: 'Hi!' },
+          { sender_name: 'Test User', timestamp_ms: 1700000400000, content: moji('Hello — how are you?') },
+          { sender_name: 'Test User', timestamp_ms: 1700000500000, content: 'oops', is_unsent: true },
+        ],
+      }),
+      'your_facebook_activity/messages/inbox/other_456/message_1.json': JSON.stringify({ participants: [{ name: 'Riley Other' }, { name: 'Test User' }], title: 'Riley Other', messages: [{ sender_name: 'Riley Other', timestamp_ms: 1700000600000, content: 'yo' }] }),
+    });
+    await runIngest('facebook', [dir]);
+    const fb = runTomlQueries('facebook', sources);
+    expect(fb.map((r: any) => r.title).sort()).toEqual(["Test User commented on Sam Example's post.", "Test User liked Sam Example's photo.", 'Test User updated their status.']);
+    expect(fb.find((r: any) => r.title === 'Test User updated their status.').content).toBe('Off to the café https://example.com/menu');
+
+    await runIngest('facebook-messenger', [dir]);
+    const m = runTomlQueries('facebook-messenger', sources);
+    expect(m).toHaveLength(3);
+    expect(m.find((r: any) => r.content.startsWith('Test User')).content).toBe('Test User: Hello — how are you?');
+
+    // The encrypted-chats download (camelCase) lines up with the same messages.
+    const e2ee = folder({
+      'messages/Sam Example_1.json': JSON.stringify({ participants: ['Sam Example', 'Test User'], threadName: 'Sam Example', messages: [{ senderName: 'Sam Example', text: 'Hi!', timestamp: 1700000300000, type: 'text' }, { senderName: 'Sam Example', text: 'New one', timestamp: 1700000700000 }] }),
+    });
+    const [res] = await runIngest('facebook-messenger', [e2ee]);
+    expect(res.stats.events).toEqual({ inserted: 1, updated: 1 });
+  });
+});
+
+describe('apple privacy export', () => {
+  test('Game Center, purchases and sign-ins, from nested zips', async () => {
+    const { sources } = sandbox();
+    const inner = folder({
+      'Game Center/Game Center Data.json': JSON.stringify({ games_state: [{ game_name: 'Puzzle Example', last_played_utc: '2023-06-01T10:00:00Z', achievements: [{ achievement_name: 'First win', percentage_complete: 100, last_update_utc: '2023-05-01T10:00:00Z' }, { achievement_name: 'Halfway', percentage_complete: 50 }] }] }),
+      'Apple Media Services information/Stores Activity/Apple Media Services Purchase History.csv': 'Item Description,Item Purchased Date,Item Price,Media Type\n"Example App","2022-01-02T03:04:05Z","$2.99","App"\n',
+      'Apple ID account and device information/Apple ID SignOn Information.csv': 'Date,Application,City,Country,IP Address\n2024-02-02T10:00:00Z,iCloud,Exampleville,US,192.0.2.1\n',
+    });
+    const outer = mkdtempSync(join(tmpdir(), 'otso-apple-'));
+    await execa('zip', ['-qr', join(outer, 'Part1.zip'), '.'], { cwd: inner });
+    await runIngest('apple-privacy', [outer]);
+    const rows = runTomlQueries('apple-privacy', sources);
+    expect(rows.map((r: any) => r.title).sort()).toEqual(['Example App', 'Puzzle Example', 'Puzzle Example: First win', 'Signed in: iCloud']);
+    expect(rows.find((r: any) => r.title === 'Example App').content).toBe('Purchase App $2.99');
+    expect(rows.find((r: any) => r.title === 'Signed in: iCloud').content).toBe('Sign-in Exampleville, US');
+  });
+});
+
+describe('23andme', () => {
+  test('variants into the genome table, one summary entry for search', async () => {
+    const { sources } = sandbox();
+    const lines = ['# This data file generated by 23andMe at: Mon Jan 01 00:00:00 2024', '# We are using reference human assembly build 37 (also known as Annotation Release 104).', '# rsid\tchromosome\tposition\tgenotype'];
+    for (let i = 0; i < 1500; i++) lines.push(`rs${1000 + i}\t${(i % 22) + 1}\t${10000 + i}\t${i % 10 === 0 ? '--' : 'AG'}`);
+    const [res] = await runIngest('23andme', [folder({ 'genome_Test_v5_Full_20240101.txt': lines.join('\n') })]);
+    expect(res.stats.genome.inserted).toBe(1500);
+    const [row] = runTomlQueries('23andme', sources);
+    expect(row.title).toBe('23andMe raw data: 1,500 variants');
+    expect(row.content).toBe('1,350 genotyped, 22 chromosomes, reference build 37. Query the genome table by rsid.');
+  });
+});

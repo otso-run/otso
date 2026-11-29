@@ -23,12 +23,14 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
   // Listen (Music)
   'spotify': { label: 'Spotify', cat: 'listen', icon: '●' },
   'lastfm': { label: 'Last.fm', cat: 'listen', icon: '♪' },
+  'bandcamp': { label: 'Bandcamp', cat: 'listen', icon: '◗' },
   'applemusic': { label: 'Apple Music', cat: 'listen', icon: '♫' },
 
   // Read (Podcasts/Video/Articles)
   'apple-podcasts': { label: 'Podcasts', cat: 'read', icon: '🎧' },
   'youtube': { label: 'YouTube', cat: 'read', icon: '▶' },
   'readwise': { label: 'Readwise', cat: 'read', icon: '📑' },
+  'audible': { label: 'Audible', cat: 'read', icon: '🎧' },
   'kindle': { label: 'Kindle', cat: 'read', icon: '📖' },
   'applebooks': { label: 'Apple Books', cat: 'read', icon: '📚' },
   'goodreads': { label: 'Goodreads', cat: 'read', icon: '📕' },
@@ -58,6 +60,8 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
   'github': { label: 'GitHub', cat: 'code', icon: '⌥' },
   'vercel': { label: 'Vercel', cat: 'code', icon: '▲' },
   'netlify': { label: 'Netlify', cat: 'code', icon: '◆' },
+  'git': { label: 'Git', cat: 'code', icon: '⎇' },
+  'agent-sessions': { label: 'Coding agents', cat: 'ai', icon: '⌘' },
   'shell': { label: 'Shell', cat: 'code', icon: '$' },
   'cloudflare': { label: 'Cloudflare', cat: 'code', icon: '☁' },
   'gandi': { label: 'Gandi', cat: 'code', icon: '🌐' },
@@ -68,16 +72,19 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
   'bluesky': { label: 'Bluesky', cat: 'social', icon: '🦋' },
   'mastodon': { label: 'Mastodon', cat: 'social', icon: '🐘' },
   'linkedin': { label: 'LinkedIn', cat: 'social', icon: '🔗' },
+  'facebook': { label: 'Facebook', cat: 'social', icon: 'f' },
   'microblog': { label: 'Micro.blog', cat: 'social', icon: '✶' },
 
   // Message (Email/Chat/DMs)
   'imessage': { label: 'Messages', cat: 'message', icon: '💬' },
   'messages': { label: 'Messages', cat: 'message', icon: '💬' },
+  'facebook-messenger': { label: 'Messenger', cat: 'message', icon: '💭' },
   'slack': { label: 'Slack', cat: 'message', icon: '#' },
   'google-chat': { label: 'Google Chat', cat: 'message', icon: '💬' },
   'google-voice': { label: 'Google Voice', cat: 'message', icon: '☎' },
   'gmail': { label: 'Gmail', cat: 'message', icon: '✉' },
   'google-groups': { label: 'Google Groups', cat: 'message', icon: '👥' },
+  'contacts': { label: 'Contacts', cat: 'message', icon: '👤' },
   'google-contacts': { label: 'Contacts', cat: 'message', icon: '👤' },
   'fastmail': { label: 'Fastmail', cat: 'message', icon: '✉' },
   'email': { label: 'Email', cat: 'message', icon: '✉' },
@@ -125,11 +132,13 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
 
   // Spend (Financial)
   'copilot': { label: 'Copilot', cat: 'spend', icon: '💰' },
+  'apple-privacy': { label: 'Apple', cat: 'spend', icon: '' },
   'amazon': { label: 'Amazon', cat: 'spend', icon: '📦' },
   'lunchmoney': { label: 'Lunch Money', cat: 'spend', icon: '🥗' },
 
   // Travel (Location)
   'foursquare': { label: 'Foursquare', cat: 'travel', icon: '📍' },
+  'google-location': { label: 'Location History', cat: 'travel', icon: '⌖' },
   'googlemaps': { label: 'Google Maps', cat: 'travel', icon: '🗺' },
   'google-maps': { label: 'Google Maps', cat: 'travel', icon: '🗺' },
 

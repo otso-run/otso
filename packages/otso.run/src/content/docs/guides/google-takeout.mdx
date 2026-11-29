@@ -9,7 +9,7 @@ import { Steps } from '@astrojs/starlight/components';
 
 <Steps>
 
-1. **Request the export** at [takeout.google.com](https://takeout.google.com). For My Activity, choose **JSON** under "Multiple formats". The HTML version can't be read.
+1. **Request the export** at [takeout.google.com](https://takeout.google.com). My Activity and YouTube history can be HTML (the default) or JSON; both work. Tick Location History (Timeline) too if you want the raw points.
 
 2. **Unzip every part into one folder.** A Takeout arrives as many zips, and they merge into a single `Takeout/` tree. You can leave out Drive, YouTube videos and the photos themselves.
 
@@ -45,6 +45,7 @@ Passing the folder, not the zips, means Otso doesn't keep a second copy of a ver
 | Blogger | `blogger` | Posts, pages and comments |
 | Groups | `google-groups` | Messages |
 | Google Photos | `googlephotos` | Titles, descriptions, people, albums and places. Never the photos |
+| Location History (`Records.json`, or the phone's `Timeline.json`) | `google-location` | One entry per day; points are kept one every two minutes unless you moved |
 
 ## Limits
 

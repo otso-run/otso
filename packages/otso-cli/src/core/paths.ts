@@ -64,6 +64,12 @@ export interface Settings {
   indexDevice?: string;
   /** Obsidian vault folders to sync; defaults to the vaults Obsidian has open. */
   obsidianVaults?: string[];
+  /** Folders searched for git repositories (default ~/GitHub, ~/Developer, ~/Projects, ~/Code, ~/src). */
+  gitRoots?: string[];
+  /** Author emails whose commits the git source keeps (default: your global git user.email). */
+  gitAuthors?: string[];
+  /** reMarkable desktop app data folder, if not the default. */
+  remarkableDir?: string;
 }
 
 export function readSettings(): Settings {
