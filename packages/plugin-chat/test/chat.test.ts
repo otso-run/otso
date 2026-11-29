@@ -199,3 +199,21 @@ test('prices and months', async () => {
 	const answer = await streamCompletion({ baseUrl: `${PROVIDER}/`, model: 'm', messages: [{ role: 'user', content: 'Hi' }], fetcher });
 	expect(answer).toEqual({ text: '', toolCalls: [{ id: 'call_0', type: 'function', function: { name: 'a', arguments: '{}' } }], finishReason: undefined, usage: { input: 0, output: 0 } });
 });
+
+test('a provider stream that stops before its end is an error, and its tool calls are not run', async () => {
+	const cut = (async () => new Response('data: {"choices":[{"delta":{"content":"Half an","tool_calls":[{"index":0,"function":{"name":"a","arguments":"{}"}}]}}]}\n\n', { headers: { 'content-type': 'text/event-stream' } })) as unknown as typeof fetch;
+	await expect(streamCompletion({ baseUrl: `${PROVIDER}/`, model: 'm', messages: [{ role: 'user', content: 'Hi' }], fetcher: cut })).rejects.toThrow('cut off');
+});
+
+test('a browser app on another origin can ask first, and read every answer', async () => {
+	const { kit, ask } = await site([{ text: ['Hello'] }]);
+	const preflight = (await kit.fetch(new Request(`${ORIGIN}/api/chat`, { method: 'OPTIONS', headers: { origin: 'https://app.example.net', 'access-control-request-method': 'POST', 'access-control-request-headers': 'authorization, content-type' } })))!;
+	expect(preflight.status).toBe(204);
+	expect(preflight.headers.get('access-control-allow-origin')).toBe('*');
+	expect(preflight.headers.get('access-control-allow-headers')).toContain('Authorization');
+	expect(preflight.headers.get('access-control-allow-methods')).toContain('POST');
+	expect((await ask('Hi')).headers.get('access-control-allow-origin')).toBe('*');
+	const refused = await ask('Hi', { token: null });
+	expect(refused.status).toBe(401);
+	expect(refused.headers.get('access-control-allow-origin')).toBe('*');
+});

@@ -36,7 +36,10 @@ export type ChatEvent =
 	| { type: 'error'; message: string };
 
 const PATH = /^\/[A-Za-z0-9/_-]+$/;
-const PRIVATE = { 'cache-control': 'no-store' };
+// The endpoint is authorized by a bearer token and never by cookies, so an approved app in a
+// browser on another origin may call it.
+const PRIVATE = { 'cache-control': 'no-store', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'WWW-Authenticate' };
+const PREFLIGHT = { ...PRIVATE, 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'Authorization, Content-Type, Accept', 'access-control-max-age': '86400' };
 const MAX_BODY = 400_000;
 const MAX_MESSAGES = 200;
 const MAX_TOOL_RESULT = 20_000;
@@ -110,6 +113,9 @@ export const chat = definePlugin<ChatSettings>({
 		}
 		const toolsFor = (who: { authorization: string; me: string; clientId?: string }) =>
 			settings.tools ? kit.all(MCP_TOOLS).flatMap(provider => provider(who)).filter(tool => !tool.app) : [];
+
+		// A browser asks before sending the token; the question itself carries none.
+		kit.route('OPTIONS', path, async () => new Response(null, { status: 204, headers: PREFLIGHT }));
 
 		/** What an app needs to draw its chat: whether it is set up, the model, the tools, the month's spend. */
 		kit.route('GET', path, async request => {
