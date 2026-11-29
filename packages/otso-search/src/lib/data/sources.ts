@@ -22,7 +22,9 @@ export const CATEGORIES: Record<string, { label: string; name: string; color: st
 };
 
 // Source definitions mapping to categories
-export const SOURCES: Record<string, { label: string; cat: string; icon: string }> = {
+// `own` names the source when it stands by itself, where the plain label would
+// read as a duplicate of its per-device or per-account siblings
+export const SOURCES: Record<string, { label: string; cat: string; icon: string; own?: string }> = {
   // Listen (Music/Podcasts/Audiobooks)
   'spotify': { label: 'Spotify', cat: 'listen', icon: '●' },
   'lastfm': { label: 'Last.fm', cat: 'listen', icon: '♪' },
@@ -43,12 +45,12 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
   'medium': { label: 'Medium', cat: 'read', icon: 'M' },
 
   // Browse (Web/App Usage)
-  'safari': { label: 'Safari', cat: 'browse', icon: '🧭' },
+  'safari': { label: 'Safari', own: 'Safari (older archive)', cat: 'browse', icon: '🧭' },
   'helium': { label: 'Helium', cat: 'browse', icon: '◎' },
   'google-chrome': { label: 'Chrome', cat: 'browse', icon: '◉' },
   'arc': { label: 'Arc', cat: 'browse', icon: '◠' },
   'dia': { label: 'Dia', cat: 'browse', icon: '◇' },
-  'chrome': { label: 'Chrome', cat: 'browse', icon: '◉' },
+  'chrome': { label: 'Chrome', own: 'Chrome (Google export)', cat: 'browse', icon: '◉' },
   'google-search': { label: 'Google Search', cat: 'browse', icon: '🔍' },
   'google-activity': { label: 'Google Activity', cat: 'browse', icon: '🔍' },
   'atlas': { label: 'Atlas', cat: 'browse', icon: '🗺' },
@@ -80,6 +82,7 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
   'linkedin': { label: 'LinkedIn', cat: 'social', icon: '🔗' },
   'facebook': { label: 'Facebook', cat: 'social', icon: 'f' },
   'microblog': { label: 'Micro.blog', cat: 'social', icon: '✶' },
+  'blogger': { label: 'Blogger', cat: 'social', icon: 'B' },
 
   // Message (Email/Chat/DMs)
   'imessage': { label: 'Messages', cat: 'message', icon: '💬' },
@@ -116,7 +119,6 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
   'devonthink': { label: 'DEVONthink', cat: 'note', icon: '🗄' },
   'granola': { label: 'Granola', cat: 'note', icon: '🥣' },
   'google-keep': { label: 'Keep', cat: 'note', icon: '💡' },
-  'blogger': { label: 'Blogger', cat: 'note', icon: 'B' },
 
   // Photo (Photos)
   'apple-photos': { label: 'Photos', cat: 'photo', icon: '📸' },
@@ -175,7 +177,8 @@ function suffixLabel(suffix: string): string {
 // Per-device sources (safari-<device>) and per-account ones fall back to their
 // base source, with the suffix shown so you can tell the Macs apart.
 export function getSourceInfo(sourceName: string) {
-  if (SOURCES[sourceName]) return SOURCES[sourceName];
+  const exact = SOURCES[sourceName];
+  if (exact) return exact.own ? { ...exact, label: exact.own } : exact;
   for (let i = sourceName.lastIndexOf('-'); i > 0; i = sourceName.lastIndexOf('-', i - 1)) {
     const base = SOURCES[sourceName.slice(0, i)];
     if (base) return { ...base, label: `${base.label} · ${suffixLabel(sourceName.slice(i + 1))}` };
