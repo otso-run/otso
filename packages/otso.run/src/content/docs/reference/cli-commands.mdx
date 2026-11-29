@@ -119,6 +119,23 @@ Shows where Otso keeps data. Change a setting with `otso config set <key> <value
 | `index-after-sync` | `on` or `off` |
 | `index-device` | The Mac that holds the index, when several Macs share one archive |
 | `indexer` | Path to the `otso-indexer` binary |
+| `search-url` | The address your phone reaches Otso Search at, for `otso pair` |
+
+## Phones
+
+### `otso pair`
+
+Makes a token for the [Otso API](/reference/apis-endpoints/) and shows a QR code that the Otso app scans. The token is shown once; only a hash of it is stored, in `~/.otso/config/api-tokens.json`.
+
+```bash
+otso config set search-url https://my-mac.example.ts.net:5180   # once
+otso pair --name "My phone"
+otso pair --scopes read          # search only, no archiving
+```
+
+### `otso tokens`
+
+Lists paired phones. `otso tokens revoke <id>` signs one out at its next request.
 
 ## Scheduling
 

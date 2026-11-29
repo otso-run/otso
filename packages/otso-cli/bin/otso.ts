@@ -28,6 +28,7 @@ Typical flow:
   otso config sources              choose what a bare otso sync runs on this Mac
   otso status                      what's connected and how much is stored
   otso archive foursquare          stop syncing a source you no longer use (its data stays)
+  otso pair                        connect the Otso app on your phone to search on this Mac
   otso log                         recent runs, and slow or failing sources`
   );
 
@@ -145,6 +146,20 @@ program
   .command('unarchive <sources...>')
   .description('Sync archived sources again')
   .action(async (sources) => (await import('../src/commands/cli.js')).unarchiveCommand(sources));
+
+program
+  .command('pair')
+  .description('Pair a phone with Otso Search on this Mac: shows a QR code the Otso app scans')
+  .option('--url <url>', 'The address the phone reaches Otso Search at (default: otso config set search-url)')
+  .option('--name <name>', 'A name for this phone, shown by otso tokens', 'Phone')
+  .option('--scopes <list>', 'What the phone may do: read, archive, capture (default: all)')
+  .option('--no-qr', 'Print only the link')
+  .action(async (opts) => (await import('../src/commands/pair.js')).pairCommand({ ...opts, noQr: opts.qr === false }));
+
+program
+  .command('tokens [action] [ids...]')
+  .description('List the phones paired with this Mac, or: tokens revoke <id>')
+  .action(async (action, ids) => (await import('../src/commands/pair.js')).tokensCommand(action, ids));
 
 program
   .command('search')
