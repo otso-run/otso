@@ -188,5 +188,14 @@ describe('23andme', () => {
     expect(byTitle['23andMe family tree: 2 people'].content).toBe('1 with a name. Query the family_tree table.');
     expect(byTitle['Ada Example'].content).toBe('Family tree: maternal grandmother');
     expect(byTitle['Ada Example'].url).toBe('https://example.com/b');
+
+    // A newer download replaces the old segments and people.
+    const csv2 = ['Ancestry,Copy,Chromosome,Start Point,End Point', 'Example Region,1,chr1,100,9000'].join('\n');
+    const tree2 = { trees: [{ nodes: [tree.trees[0].nodes[0]] }] };
+    await runIngest('23andme', [
+      folder({ 'Test_ancestry_composition_0.5.csv': csv2, 'test_family_tree_download.json': JSON.stringify(tree2) }),
+    ]);
+    const titles = runTomlQueries('23andme', sources).map((r: any) => r.title).sort();
+    expect(titles).toEqual(['23andMe ancestry composition: 1 segments', '23andMe family tree: 1 people']);
   });
 });

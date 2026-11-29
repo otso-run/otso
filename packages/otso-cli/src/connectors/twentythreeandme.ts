@@ -144,6 +144,14 @@ export const twentyThreeAndMe: Connector = {
       const rows = parseAncestry(await archive.readText(file), confidence);
       if (!rows.length) continue;
       found++;
+      // A newer download at the same confidence replaces the old segments.
+      const keep = new Set(rows.map((r) => r.id));
+      const stale = (
+        store.db.query('SELECT id FROM ancestry_segments WHERE confidence IS ?').all(confidence) as { id: string }[]
+      )
+        .map((r) => r.id)
+        .filter((id) => !keep.has(id));
+      store.deleteKeys(ANCESTRY_TABLE, stale);
       addStats(stats, 'ancestry_segments', store.upsert(ANCESTRY_TABLE, rows));
       const lengths = new Map<string, number>();
       for (const r of rows) lengths.set(r.ancestry, (lengths.get(r.ancestry) ?? 0) + Math.max(0, r.end - r.start));
@@ -171,8 +179,21 @@ export const twentyThreeAndMe: Connector = {
       const people = parseFamilyTree(await archive.readJson(file));
       if (!people.length) continue;
       found++;
-      addStats(stats, 'family_tree', store.upsert(FAMILY_TABLE, people));
+      // The download is the whole tree: drop people and entries no longer in it.
       const named = people.filter((p) => fullName(p));
+      const keepPeople = new Set(people.map((p) => p.id));
+      store.deleteKeys(
+        FAMILY_TABLE,
+        (store.db.query('SELECT id FROM family_tree').all() as { id: string }[]).map((r) => r.id).filter((id) => !keepPeople.has(id))
+      );
+      const keepEntries = new Set(named.map((p) => `23andme-family-${p.id}`));
+      store.deleteKeys(
+        EVENTS_TABLE,
+        (store.db.query("SELECT source_id FROM events WHERE source_id LIKE '23andme-family-%' AND source_id != '23andme-family-tree'").all() as { source_id: string }[])
+          .map((r) => r.source_id)
+          .filter((id) => !keepEntries.has(id))
+      );
+      addStats(stats, 'family_tree', store.upsert(FAMILY_TABLE, people));
       addStats(
         stats,
         'events',
