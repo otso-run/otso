@@ -8,6 +8,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Added
 
+- The Android app can capture into your archive too: Capture in Archive keeps a note or a link on your Mac without posting it, and the share sheet gets a Keep in Archive button once the app is paired. [#96](https://github.com/otso-run/otso/pull/96)
 - Otso Search can take captures from the apps: `POST /api/v1/capture` saves a note or a link into a new `capture` source, kept in your archive without being published. Retrying with the same id never saves twice, and the Mac that holds the index picks captures up within about a minute. Phones paired with `otso pair` already have the `capture` scope. [#93](https://github.com/otso-run/otso/pull/93)
 - An IndieAuth server plugin, so you can sign in to apps (the Otso apps included) with your own site: you sign in with a passkey, approve each app and what it may do, and can remove an app or a passkey at any time. It works with the Micropub plugin with nothing else to run, and keeps tokens only as hashes. [#92](https://github.com/otso-run/otso/pull/92)
 - An importer plugin brings what you post, like and repost on Mastodon and Bluesky back to your own site as posts. Nothing comes in twice, a post your site sent out is never imported as a new one, the same words on both networks become one post, and only public activity is kept. Imported photos are copied to your media store. [#91](https://github.com/otso-run/otso/pull/91)

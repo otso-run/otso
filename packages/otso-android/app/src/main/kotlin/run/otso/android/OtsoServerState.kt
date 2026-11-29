@@ -75,5 +75,8 @@ class OtsoServerState(private val storage: Storage) {
     }
 
     /** A feature is offered when the server lists it. Before the first answer, assume the v1 basics. */
+    /** Capture needs the server to say so, since older servers don't take it. */
+    val canCapture: Boolean get() = info?.canCapture ?: false
+
     fun offers(feature: String): Boolean = info?.has(feature) ?: (feature in setOf("search", "documents", "on-this-day", "sources"))
 }

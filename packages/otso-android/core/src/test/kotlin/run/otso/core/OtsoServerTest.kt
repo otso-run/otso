@@ -103,4 +103,25 @@ class OtsoServerTest {
         assertEquals(mapOf("tags" to "a, b", "words" to "120", "pinned" to "Yes"), doc.details)
         assertNull(doc.date)
     }
+
+    @Test fun captureSendsIdAndDecodes() {
+        val client = OtsoServerClient(api, "otso_t", Transport {
+            assertEquals("POST", it.method)
+            assertEquals("/api/v1/capture", path(it.url))
+            val body = it.body!!.toString(Charsets.UTF_8)
+            assertTrue(body.contains(""""id":"6f1c2a9e-8d4b-4c1e-9a57-2f0b3d6e1a44""""))
+            assertTrue(body.contains(""""text":"Try 75% hydration""""))
+            assertTrue(body.contains(""""url":"https://example.org/notes""""))
+            assertTrue(!body.contains("title"))
+            ok(it, """{"capture":{"id":"6f1c2a9e-8d4b-4c1e-9a57-2f0b3d6e1a44","source":"capture","type":"bookmark","title":null,"text":"Try 75% hydration","url":"https://example.org/notes","date":"2026-11-29T04:12:00.000Z"}}""", 201)
+        })
+        val saved = blocking { client.capture("6F1C2A9E-8D4B-4C1E-9A57-2F0B3D6E1A44", "  Try 75% hydration\n", "https://example.org/notes", "  ") }
+        assertEquals("bookmark", saved.type)
+        assertEquals(Instant.parse("2026-11-29T04:12:00Z"), saved.date)
+    }
+
+    @Test fun captureNeedsTextOrLink() {
+        val client = OtsoServerClient(api, "otso_t", Transport { error("nothing to send") })
+        assertFails<OtsoException> { blocking { client.capture(text = "   ") } }
+    }
 }
