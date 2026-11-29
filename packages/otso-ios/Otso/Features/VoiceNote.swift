@@ -5,6 +5,8 @@ import OtsoKit
 
 /// Records a voice note and writes it out as text on the device while you speak.
 struct VoiceNoteSheet: View {
+    /// Always hands back the recording, with no Attach Recording switch: a capture keeps the audio.
+    var keepsRecording = false
     /// The transcript, and the recording when it should be attached.
     let finish: (String, Attachment?) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -31,8 +33,10 @@ struct VoiceNoteSheet: View {
                 }
                 transcript
             }
-            Toggle("Attach Recording", isOn: $attachAudio)
-                .disabled(finishing)
+            if !keepsRecording {
+                Toggle("Attach Recording", isOn: $attachAudio)
+                    .disabled(finishing)
+            }
             HStack(spacing: 12) {
                 Button("Cancel", role: .cancel) { recorder.discard(); dismiss() }
                     .secondaryAction()
@@ -84,7 +88,7 @@ struct VoiceNoteSheet: View {
         defer { recorder.discard() }
         do {
             let (text, file) = try await recorder.stop()
-            let audio = attachAudio ? (try? Data(contentsOf: file)).map {
+            let audio = attachAudio || keepsRecording ? (try? Data(contentsOf: file)).map {
                 Attachment(data: $0, filename: "voice-\(UUID().uuidString.prefix(8)).m4a", mimeType: "audio/mp4")
             } : nil
             guard !text.isEmpty || audio != nil else { throw OtsoError("No speech was heard.") }
