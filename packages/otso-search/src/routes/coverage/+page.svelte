@@ -200,8 +200,7 @@
     if (lane.source === ARCHIVED_KEY) return 'Archived';
     if (lane.members) {
       const key = lane.source.slice(GROUP_PREFIX.length);
-      const label = CATEGORIES[key]?.label ?? key;
-      return label[0].toUpperCase() + label.slice(1);
+      return CATEGORIES[key]?.name ?? key;
     }
     return getSourceInfo(lane.source).label;
   }

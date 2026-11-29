@@ -21,17 +21,18 @@ export const CATEGORIES: Record<string, { label: string; name: string; color: st
 
 // Source definitions mapping to categories
 export const SOURCES: Record<string, { label: string; cat: string; icon: string }> = {
-  // Listen (Music)
+  // Listen (Music/Podcasts/Audiobooks)
   'spotify': { label: 'Spotify', cat: 'listen', icon: '●' },
   'lastfm': { label: 'Last.fm', cat: 'listen', icon: '♪' },
   'bandcamp': { label: 'Bandcamp', cat: 'listen', icon: '◗' },
   'applemusic': { label: 'Apple Music', cat: 'listen', icon: '♫' },
 
-  // Read (Podcasts/Video/Articles)
-  'apple-podcasts': { label: 'Podcasts', cat: 'read', icon: '🎧' },
+  'apple-podcasts': { label: 'Podcasts', cat: 'listen', icon: '🎧' },
+  'audible': { label: 'Audible', cat: 'listen', icon: '🎧' },
+
+  // Read (Video/Articles/Books)
   'youtube': { label: 'YouTube', cat: 'read', icon: '▶' },
   'readwise': { label: 'Readwise', cat: 'read', icon: '📑' },
-  'audible': { label: 'Audible', cat: 'read', icon: '🎧' },
   'kindle': { label: 'Kindle', cat: 'read', icon: '📖' },
   'applebooks': { label: 'Apple Books', cat: 'read', icon: '📚' },
   'goodreads': { label: 'Goodreads', cat: 'read', icon: '📕' },
@@ -44,7 +45,7 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
   'arc': { label: 'Arc', cat: 'browse', icon: '◠' },
   'dia': { label: 'Dia', cat: 'browse', icon: '◇' },
   'chrome': { label: 'Chrome', cat: 'browse', icon: '◉' },
-  'google-search': { label: 'Google', cat: 'browse', icon: '🔍' },
+  'google-search': { label: 'Google Search', cat: 'browse', icon: '🔍' },
   'google-activity': { label: 'Google Activity', cat: 'browse', icon: '🔍' },
   'atlas': { label: 'Atlas', cat: 'browse', icon: '🗺' },
   'timing': { label: 'Timing', cat: 'browse', icon: '⏱' },
@@ -86,7 +87,7 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
   'gmail': { label: 'Gmail', cat: 'message', icon: '✉' },
   'google-groups': { label: 'Google Groups', cat: 'message', icon: '👥' },
   'contacts': { label: 'Contacts', cat: 'message', icon: '👤' },
-  'google-contacts': { label: 'Contacts', cat: 'message', icon: '👤' },
+  'google-contacts': { label: 'Google Contacts', cat: 'message', icon: '👤' },
   'fastmail': { label: 'Fastmail', cat: 'message', icon: '✉' },
   'email': { label: 'Email', cat: 'message', icon: '✉' },
   'zulip': { label: 'Zulip', cat: 'message', icon: 'Z' },
@@ -130,7 +131,7 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
   // Event (Calendar)
   'calendar': { label: 'Calendar', cat: 'event', icon: '📅' },
   'apple-calendar': { label: 'Calendar', cat: 'event', icon: '📅' },
-  'gcal': { label: 'Calendar', cat: 'event', icon: '📆' },
+  'gcal': { label: 'Google Calendar', cat: 'event', icon: '📆' },
 
   // Spend (Financial)
   'copilot': { label: 'Copilot', cat: 'spend', icon: '💰' },
@@ -150,6 +151,20 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
   '23andme': { label: '23andMe', cat: 'health', icon: '🧬' },
 };
 
+const DEVICE_WORDS: Record<string, string> = {
+  mac: 'Mac', macbook: 'MacBook', imac: 'iMac', iphone: 'iPhone', ipad: 'iPad',
+  mini: 'mini', pro: 'Pro', air: 'Air', studio: 'Studio', max: 'Max'
+};
+
+// A device suffix is the Mac's hostname ("someones-macbook-pro"). The owner's
+// name says nothing here and pushes the useful part out of view, so show the
+// model alone ("MacBook Pro"). Account suffixes are left as they are.
+function suffixLabel(suffix: string): string {
+  const model = suffix.match(/(?:^|-)((?:mac|macbook|imac|iphone|ipad)(?:-[a-z0-9]+)*)$/)?.[1];
+  if (!model) return suffix;
+  return model.split('-').map((w) => DEVICE_WORDS[w] ?? w).join(' ');
+}
+
 // Get source info with fallback for unknown sources
 // Per-device sources (safari-<device>) and per-account ones fall back to their
 // base source, with the suffix shown so you can tell the Macs apart.
@@ -157,7 +172,7 @@ export function getSourceInfo(sourceName: string) {
   if (SOURCES[sourceName]) return SOURCES[sourceName];
   for (let i = sourceName.lastIndexOf('-'); i > 0; i = sourceName.lastIndexOf('-', i - 1)) {
     const base = SOURCES[sourceName.slice(0, i)];
-    if (base) return { ...base, label: `${base.label} · ${sourceName.slice(i + 1)}` };
+    if (base) return { ...base, label: `${base.label} · ${suffixLabel(sourceName.slice(i + 1))}` };
   }
   return { label: sourceName, cat: 'files', icon: '📄' };
 }
