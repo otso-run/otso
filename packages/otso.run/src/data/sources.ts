@@ -35,8 +35,6 @@ const p = (name: string, how: How, what: string, status: SourceStatus = 'planned
 export const SOURCES: Source[] = [
         // Accounts
         s('Are.na', 'arena', 'api', 'Blocks and channels'),
-        s('Audible', 'audible', 'api', 'Library and listening time (unofficial API)'),
-        s('Bandcamp', 'bandcamp', 'api', 'Collection and wishlist (unofficial API)'),
         s('Bluesky', 'bluesky', 'api', 'Posts, reposts, likes, bookmarks'),
         s('Foursquare', 'foursquare', 'api', 'Swarm check-ins'),
         s('GitHub', 'github', 'api', 'Activity'),
@@ -58,7 +56,6 @@ export const SOURCES: Source[] = [
         s('Zulip', 'zulip', 'api', 'Your messages and DMs'),
         // Apps on the Mac
         s('Apple Calendar', 'apple-calendar', 'local', 'Events from every account'),
-        s('Contacts', 'contacts', 'local', 'People, plus any vCard file'),
         s('Apple Notes', 'apple-notes', 'local', 'Notes'),
         s('Apple Photos', 'apple-photos', 'local', 'Photo metadata'),
         s('Apple Podcasts', 'apple-podcasts', 'local', 'Listening history'),
@@ -69,24 +66,17 @@ export const SOURCES: Source[] = [
         s('Arc', 'arc', 'local', 'History, per Mac'),
         s('Dia', 'dia', 'local', 'History, per Mac'),
         s('Helium', 'helium', 'local', 'History, per Mac'),
-        s('Coding agents', 'agent-sessions', 'local', 'Claude Code, Codex, Gemini CLI sessions'),
         s('DEVONthink', 'devonthink', 'local', 'Documents, notes, bookmarks'),
-        s('Git', 'git', 'local', 'Your commits in local repositories'),
         s('iA Writer', 'ia-writer', 'local', 'Notes'),
         s('Obsidian', 'obsidian', 'local', 'Vault notes'),
         s('OmniFocus', 'omnifocus', 'local', 'Tasks and projects'),
-        s('reMarkable', 'remarkable', 'local', 'Documents, tags and highlights'),
         s('Things 3', 'things', 'local', 'Tasks'),
         s('Timing', 'timing', 'local', 'App and document usage'),
         s('Zotero', 'zotero', 'local', 'Items, notes, annotations'),
         // Exports
-        s('23andMe', '23andme', 'export', 'Raw genotype data, to query'),
-        s('Apple privacy export', 'apple-privacy', 'export', 'Game Center, purchases, sign-ins'),
         s('Claude', 'claude', 'export', 'Chats, projects, artifacts'),
-        s('Facebook', 'facebook', 'export', 'Posts, comments, reactions'),
-        s('Facebook Messenger', 'facebook-messenger', 'export', 'Chats, including encrypted ones'),
         s('Gmail', 'gmail', 'export', 'Mail from a Takeout mbox'),
-        s('Google Takeout', 'google-takeout', 'export', '16 Google products, incl. Location History'),
+        s('Google Takeout', 'google-takeout', 'export', '15 Google products'),
         s('LinkedIn', 'linkedin', 'export', 'Messages'),
         s('Twitter / X', 'twitter', 'export', 'Tweets and likes'),
         // Not built yet

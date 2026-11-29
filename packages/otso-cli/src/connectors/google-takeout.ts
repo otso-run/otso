@@ -13,8 +13,6 @@ import { CONTACTS_TABLE, contactRow, parseVcf } from './takeout/contacts.js';
 import { BLOGGER_TABLE, bloggerRows } from './takeout/blogger.js';
 import { PHOTOS_TABLE, PHOTO_SIDECAR, mergePhoto, photoRow, type PhotoRow } from './takeout/photos.js';
 import { MAIL_TABLE, ingestMbox, mailRow } from './gmail.js';
-import { parseActivityHtml } from './takeout/activity-html.js';
-import { LOCATION_TABLE, locationRows } from './takeout/location.js';
 import { stat } from 'node:fs/promises';
 
 /**
@@ -34,12 +32,9 @@ import { stat } from 'node:fs/promises';
  *   blogger        Blogger/Blogs/<blog>/feed.atom
  *   google-groups  Groups/ mbox files
  *   googlephotos   Google Photos/<album>/*.json sidecars (metadata only)
- *   google-location  Location History Records.json / on-device Timeline.json points
  * Mail is its own source (gmail.ts) because of its size.
  * Takeout often arrives as several zips; ingest each one (any order).
- * My Activity and YouTube history are read as JSON or, when Takeout sent
- * HTML (its default), from MyActivity.html / watch-history.html, which give
- * the same rows (see takeout/activity-html.ts).
+ * Only the JSON formats are read, so choose JSON for My Activity.
  */
 
 /** Google's groups messages share the Gmail columns, in their own table. */
@@ -161,7 +156,6 @@ export const googleTakeout: Connector = {
     BLOGGER_TABLE,
     GROUPS_TABLE,
     PHOTOS_TABLE,
-    LOCATION_TABLE,
   ],
   configSources: [
     'google-search',
@@ -179,15 +173,15 @@ export const googleTakeout: Connector = {
     'blogger',
     'google-groups',
     'googlephotos',
-    'google-location',
   ],
 
   exportGuide: {
     url: 'https://takeout.google.com/',
     steps: [
       'Click "Deselect all"',
-      'Tick the products you want; otso reads Blogger, Calendar, Chrome, Contacts, Gemini, Google Chat, Google Photos (metadata), Groups, Keep, Location History, Maps, Maps (your places), My Activity, NotebookLM, Saved, Timeline, Voice and YouTube',
-      'Under My Activity and YouTube, "Multiple formats" > JSON is best, but the default HTML works too',
+      'Tick the products you want; otso reads Blogger, Calendar, Chrome, Contacts, Gemini, Google Chat, Google Photos (metadata), Groups, Keep, Maps, Maps (your places), My Activity, NotebookLM, Saved, Timeline, Voice and YouTube',
+      'Under My Activity, click "Multiple formats" and choose JSON',
+      'Under YouTube, "Multiple formats" > history: JSON',
       'Next step: export once, .zip, 50 GB, then "Create export"',
       'Download every part from the email Google sends',
     ],
@@ -198,21 +192,11 @@ export const googleTakeout: Connector = {
   async ingest({ store, log }, archive) {
     const stats: RunStats = {};
     let found = 0;
-    const fileSet = new Set(archive.files);
-    // An HTML file only counts when there's no JSON twin next to it.
-    const htmlOnly = (re: RegExp) => archive.find(re).filter((f) => !fileSet.has(f.replace(/\.html$/i, '.json')));
-    const readHtml = async (file: string) => parseActivityHtml(await archive.readText(file));
 
     for (const file of archive.find(/My Activity\/Search\/MyActivity\.json$/i)) {
       const rows = searchRows(await archive.readJson(file));
       addStats(stats, 'google_search', store.upsert(GOOGLE_SEARCH, rows));
       log(`Search: ${rows.length}`);
-      found++;
-    }
-    for (const file of htmlOnly(/My Activity\/Search\/MyActivity\.html$/i)) {
-      const rows = searchRows(await readHtml(file));
-      addStats(stats, 'google_search', store.upsert(GOOGLE_SEARCH, rows));
-      log(`Search (HTML): ${rows.length}`);
       found++;
     }
     for (const file of archive.find(/Chrome\/(Browser)?History\.json$/i)) {
@@ -227,12 +211,6 @@ export const googleTakeout: Connector = {
       log(`YouTube: ${rows.length}`);
       found++;
     }
-    for (const file of htmlOnly(/history\/watch-history\.html$/i)) {
-      const rows = youtubeRows(await readHtml(file));
-      addStats(stats, 'youtube_watch', store.upsert(YOUTUBE_WATCH, rows));
-      log(`YouTube (HTML): ${rows.length}`);
-      found++;
-    }
     for (const file of archive.find(/Calendar\/[^/]+\.ics$/i)) {
       const rows = await calendarRows(archive, file);
       addStats(stats, 'calendar', store.upsert(CALENDAR, rows));
@@ -240,6 +218,7 @@ export const googleTakeout: Connector = {
       found++;
     }
 
+    const fileSet = new Set(archive.files);
     const chatFiles = archive.find(/Google Chat\/Groups\/[^/]+\/messages\.json$/i);
     let chatCount = 0;
     for (const file of chatFiles) {
@@ -288,28 +267,15 @@ export const googleTakeout: Connector = {
       const rows = timelinePlaces(await archive.readJson(file).catch(() => null));
       if (rows.length) await one(PLACES_TABLE, rows, `Timeline ${file.split('/').pop()}`);
     }
-    // Raw points: Records.json, and the on-device Timeline.json's path and signals
-    for (const file of archive.find(/(^|\/)(Records|Timeline)\.json$/i)) {
-      const rows = locationRows(await archive.readJson(file).catch(() => null));
-      if (rows.length) await one(LOCATION_TABLE, rows, `Location points ${file.split('/').pop()}`);
-    }
 
     // My Activity: Gemini, then every other product
     for (const file of archive.find(/My Activity\/Gemini Apps\/MyActivity\.json$/i)) {
       await one(GEMINI_TABLE, geminiRows(await archive.readJson(file)), 'Gemini');
     }
-    for (const file of htmlOnly(/My Activity\/Gemini Apps\/MyActivity\.html$/i)) {
-      await one(GEMINI_TABLE, geminiRows((await readHtml(file)).map((i) => ({ ...i, safeHtmlItem: i.subtitles.map((x) => ({ html: x.name })) }))), 'Gemini (HTML)');
-    }
     for (const file of archive.find(/My Activity\/[^/]+\/MyActivity\.json$/i)) {
       const product = file.split('/').slice(-2)[0];
       if (SKIPPED_ACTIVITY.test(product)) continue;
       await one(ACTIVITY_TABLE, activityRows(await archive.readJson(file), product), `My Activity ${product}`);
-    }
-    for (const file of htmlOnly(/My Activity\/[^/]+\/MyActivity\.html$/i)) {
-      const product = file.split('/').slice(-2)[0];
-      if (SKIPPED_ACTIVITY.test(product)) continue;
-      await one(ACTIVITY_TABLE, activityRows(await readHtml(file), product), `My Activity ${product} (HTML)`);
     }
 
     // NotebookLM notebooks and Gemini files (Gems)
@@ -379,7 +345,14 @@ export const googleTakeout: Connector = {
       log('Mail is in this Takeout too. It is its own source: otso ingest gmail <the same path>');
     }
 
-    if (!found) throw new Error('Found no Google product otso can read in this Takeout.');
+    if (!found) {
+      const html = archive.find(/My Activity\/.*\.html$/i).length;
+      throw new Error(
+        html
+          ? 'This Takeout has My Activity as HTML. Re-export with JSON selected under "Multiple formats".'
+          : 'Found no Google product otso can read in this Takeout.'
+      );
+    }
     return stats;
   },
 };

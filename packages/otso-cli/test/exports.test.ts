@@ -294,10 +294,9 @@ describe('export connectors produce rows the sources.toml queries can read', () 
     expect(runTomlQueries('youtube', sources)[0].title).toBe('A video');
   });
 
-  test('google takeout reads My Activity HTML too (see export-sources.test.ts); an empty one adds nothing', async () => {
+  test('google takeout with HTML My Activity explains how to re-export', async () => {
     sandbox();
     const dir = writeFiles(tmp(), { 'Takeout/My Activity/Search/MyActivity.html': '<html></html>' });
-    const [res] = await runIngest('google-takeout', [dir]);
-    expect(res.stats.google_search).toEqual({ inserted: 0, updated: 0 });
+    await expect(runIngest('google-takeout', [dir])).rejects.toThrow(/JSON/);
   });
 });
