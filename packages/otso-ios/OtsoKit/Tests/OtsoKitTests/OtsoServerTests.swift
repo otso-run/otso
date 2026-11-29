@@ -148,7 +148,8 @@ final class OtsoServerTests: XCTestCase {
             return reply(req, "audio")
         })
         let media = try JSONDecoder().decode(OtsoCapture.Media.self, from: Data(#"{"kind":"audio","contentType":"audio/mp4","size":5,"url":"/api/v1/capture/abc12345/media"}"#.utf8))
-        XCTAssertEqual(try await client.captureMedia(media), Data("audio".utf8))
+        let data = try await client.captureMedia(media)
+        XCTAssertEqual(data, Data("audio".utf8))
         let elsewhere = try JSONDecoder().decode(OtsoCapture.Media.self, from: Data(#"{"kind":"audio","contentType":"audio/mp4","size":5,"url":"https://example.org/x"}"#.utf8))
         do { _ = try await client.captureMedia(elsewhere); XCTFail() } catch {}
     }
