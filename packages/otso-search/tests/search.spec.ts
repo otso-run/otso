@@ -255,6 +255,21 @@ test.describe('Search API', () => {
     expect(exact.total).toBe(0);
   });
 
+  test('oldest first counts only the dated entries it can page through', async ({ request }) => {
+    const newest = await (await request.get('/api/search?q=&sources=lastfm&sort=newest&limit=1')).json();
+    const oldest = await (await request.get('/api/search?q=&sources=lastfm&sort=oldest&limit=1')).json();
+    expect(oldest.total).toBeLessThan(newest.total);
+    const last = await (await request.get(`/api/search?q=&sources=lastfm&sort=oldest&limit=5&offset=${oldest.total - 1}`)).json();
+    expect(last.results).toHaveLength(1);
+    expect(last.hasMore).toBe(false);
+  });
+
+  test('accents typed as combining marks stay in one word', async ({ request }) => {
+    const composed = await (await request.get(`/api/search?q=${encodeURIComponent('sourdough')}&limit=1`)).json();
+    const decomposed = await (await request.get(`/api/search?q=${encodeURIComponent('sourdo\u0301ugh')}&limit=1`)).json();
+    expect(decomposed.total).toBe(composed.total);
+  });
+
   test('sort orders results by date', async ({ request }) => {
     const dates = async (params: string) =>
       (await (await request.get(`/api/search?${params}&limit=20`)).json()).results.map((r: { ts: number }) => r.ts);

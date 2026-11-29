@@ -59,9 +59,12 @@ const RESULT_COLUMNS = `
 export function toFtsQuery(text: string): string {
   const parts: string[] = [];
   const pieces = /"([^"]*)"?|(\S+)/g;
+  text = text.normalize('NFC');
   for (let m = pieces.exec(text); m; m = pieces.exec(text)) {
     const exact = m[1] !== undefined;
-    const tokens = (exact ? m[1] : m[2]).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    // Combining marks stay inside a word, as they do in the index: a decomposed
+    // "résumé" is one token, not three
+    const tokens = (exact ? m[1] : m[2]).split(/[^\p{L}\p{N}\p{M}]+/u).filter(Boolean);
     if (tokens.length === 0) continue;
     const last = tokens[tokens.length - 1];
     const prefix = !exact && [...last].length > 1 ? '*' : '';
@@ -241,7 +244,10 @@ export class FTS5Backend implements SearchBackend {
     // No query - return recent entries sorted by timestamp (browsing mode).
     // The map picks the page from its indexes; only those rows are then
     // read from the FTS table.
-    const filterClause = filtered ? 'WHERE ' + clauses.join(' AND ') : '';
+    // Oldest first leaves undated entries out of the page (see browsePage), so
+    // they stay out of the counts too, or paging would never reach the total
+    if (sort === 'oldest') clauses.push('m.ts > 0');
+    const filterClause = clauses.length > 0 ? 'WHERE ' + clauses.join(' AND ') : '';
     const page = browsePage(sources, dateRange, limit, offset, sort === 'oldest');
 
     const [results, facets] = await Promise.all([
