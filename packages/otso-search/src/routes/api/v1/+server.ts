@@ -9,7 +9,8 @@ export const GET: RequestHandler = ({ request }) =>
     return json({
       version: API_VERSION,
       server: 'otso-search',
-      features: FEATURES,
+      // Only macOS has the launchd agent `otso schedule` installs
+      features: FEATURES.filter((f) => f !== 'schedule' || process.platform === 'darwin' || !!process.env.OTSO_CLI),
       token: { id: token.id, name: token.name, scopes: token.scopes }
     });
   });
