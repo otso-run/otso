@@ -31,7 +31,7 @@ test.describe('Otso API v1', () => {
   let all: string;
   let readOnly: string;
   test.beforeAll(() => {
-    all = addToken(['read', 'archive', 'capture']);
+    all = addToken(['read', 'archive', 'capture', 'sync']);
     readOnly = addToken(['read']);
   });
   const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
@@ -117,5 +117,48 @@ test.describe('Otso API v1', () => {
 
     const info = await (await request.get('/api/v1', { headers: auth(all) })).json();
     expect(info.features).toContain('capture');
+  });
+
+  test.describe('sync and schedule', () => {
+    // Both point away from the real CLI and the real ~/Library/LaunchAgents
+    test.skip(!process.env.OTSO_CLI || !process.env.OTSO_LAUNCH_AGENTS, 'Set OTSO_CLI to tests/fake-otso.mjs and OTSO_LAUNCH_AGENTS to a temporary folder');
+
+    test('starts one sync at a time and reports its output', async ({ request }) => {
+      const denied = await request.post('/api/v1/sync', { headers: auth(readOnly), data: {} });
+      expect(denied.status()).toBe(403);
+      const bad = await request.post('/api/v1/sync', { headers: auth(all), data: { sources: ['../etc'] } });
+      expect(bad.status()).toBe(400);
+      const started = await request.post('/api/v1/sync', { headers: auth(all), data: { sources: ['notes'] } });
+      expect(started.status()).toBe(202);
+      expect((await started.json()).sync).toMatchObject({ running: true, sources: ['notes'] });
+      const again = await request.post('/api/v1/sync', { headers: auth(all), data: {} });
+      expect(again.status()).toBe(409);
+      let sync;
+      for (let i = 0; i < 30; i++) {
+        sync = (await (await request.get('/api/v1/sync', { headers: auth(readOnly) })).json()).sync;
+        if (!sync.running) break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      expect(sync).toMatchObject({ running: false, ok: true });
+      expect(sync.output).toContain('✓ notes: 3 new');
+    });
+
+    test('turns the schedule on, changes it and turns it off', async ({ request }) => {
+      const denied = await request.put('/api/v1/schedule', { headers: auth(readOnly), data: { everyMinutes: 30 } });
+      expect(denied.status()).toBe(403);
+      const bad = await request.put('/api/v1/schedule', { headers: auth(all), data: { everyMinutes: 2 } });
+      expect(bad.status()).toBe(400);
+      const on = await (await request.put('/api/v1/schedule', { headers: auth(all), data: { everyMinutes: 30 } })).json();
+      expect(on.schedule).toMatchObject({ installed: true, everyMinutes: 30, sources: [] });
+      const read = await (await request.get('/api/v1/schedule', { headers: auth(readOnly) })).json();
+      expect(read.schedule.everyMinutes).toBe(30);
+      // Changing only the interval keeps the folders the agent was installed with
+      const plist = join(process.env.OTSO_LAUNCH_AGENTS!, 'run.otso.sync.plist');
+      writeFileSync(plist, readFileSync(plist, 'utf8').replace(/<key>OTSO_DATA_DIR<\/key>\n<string>[^<]*<\/string>/, '<key>OTSO_DATA_DIR</key>\n<string>/Volumes/Archive/otso</string>'));
+      await request.put('/api/v1/schedule', { headers: auth(all), data: { everyMinutes: 45 } });
+      expect(readFileSync(plist, 'utf8')).toContain('<string>/Volumes/Archive/otso</string>');
+      const off = await (await request.put('/api/v1/schedule', { headers: auth(all), data: { everyMinutes: null } })).json();
+      expect(off.schedule).toMatchObject({ installed: false, everyMinutes: null });
+    });
   });
 });

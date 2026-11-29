@@ -23,6 +23,7 @@ A client that is given only a server address fetches this first and uses `api` a
   - `read`: every `GET` route.
   - `archive`: archiving and unarchiving sources.
   - `capture`: saving notes and links into the `capture` source.
+  - `sync`: starting a sync and changing the sync schedule. Phones paired before it existed need `otso pair` again to get it.
 - Use HTTPS beyond the local machine, for example through `tailscale serve`. `otso pair` warns about a plain `http://` address.
 
 ## Errors
@@ -39,6 +40,7 @@ Errors use the HTTP status and a body like:
 | 401 | `unauthorized` | No token, or a token the server doesn't know |
 | 403 | `forbidden` | The token lacks the scope |
 | 404 | `not_found` | No such entry |
+| 409 | `busy` | A sync started from the API is still running |
 | 503 | `unavailable` | The search index can't be read |
 
 `message` is written for a person and may change; clients branch on `code`.
@@ -73,8 +75,8 @@ What the server offers and what the token may do.
 {
   "version": 1,
   "server": "otso-search",
-  "features": ["search", "documents", "timeline", "on-this-day", "sources", "archive", "capture"],
-  "token": { "id": "cb786f29", "name": "Phone", "scopes": ["read", "archive", "capture"] }
+  "features": ["search", "documents", "timeline", "on-this-day", "sources", "archive", "capture", "sync", "schedule"],
+  "token": { "id": "cb786f29", "name": "Phone", "scopes": ["read", "archive", "capture", "sync"] }
 }
 ```
 
@@ -166,6 +168,28 @@ Needs the `capture` scope. Saves a note or a link into your archive without publ
 ```
 
 The server writes the capture to `<sources-dir>/capture/chronicle/chronicle.db` and leaves a change marker, so the Mac that holds the index adds it within about a minute (with `otso schedule install-watch`), or at the next `otso index`. It is not in search results until then.
+
+### `GET /api/v1/sync` and `POST /api/v1/sync`
+
+`POST` needs the `sync` scope and starts `otso sync` on the Mac that runs the server, from the same checkout, exactly as if it were typed there. Body `{}` syncs the sources chosen for that Mac in `otso config sources`; `{ "sources": ["lastfm", "notes"] }` syncs those. It answers `202`, or `409` with code `busy` while a sync started this way is still running. Whether it indexes afterwards follows the Mac's index-after-sync setting.
+
+`GET` needs `read` and returns the latest sync started from the API, or `null` when there hasn't been one since the server started:
+
+```json
+{ "sync": { "running": false, "startedAt": "2026-11-29T10:40:00.000Z", "finishedAt": "2026-11-29T10:41:12.000Z", "ok": true, "sources": [], "output": ["✓ notes: 3 new"] } }
+```
+
+`output` is the last 40 lines the CLI printed, without colours. Each source's result also shows up in `lastSync` of `GET /api/v1/sources`.
+
+### `GET /api/v1/schedule` and `PUT /api/v1/schedule`
+
+How often the Mac that runs the server syncs on its own, through the launchd agent `otso schedule install` writes. `schedule` is listed in `features` only on macOS.
+
+```json
+{ "schedule": { "supported": true, "installed": true, "everyMinutes": 60, "sources": [], "index": null } }
+```
+
+`sources` empty means the sources chosen for that Mac; `index` is `true` or `false` when pinned with `--index` or `--no-index`, else `null`. `PUT` needs the `sync` scope. Body `{ "everyMinutes": 30 }` (5 to 1440) runs `otso schedule install --every 30`, keeping the sources and indexing as they were; `{ "everyMinutes": null }` runs `otso schedule uninstall`. It answers with the new schedule, or `500` with code `failed` and the CLI's last line.
 
 ## Versioning
 

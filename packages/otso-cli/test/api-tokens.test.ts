@@ -58,7 +58,7 @@ describe('pair options', () => {
   });
 
   test('scopes always include read', () => {
-    expect(parseScopes(undefined)).toEqual(['read', 'archive', 'capture']);
+    expect(parseScopes(undefined)).toEqual(['read', 'archive', 'capture', 'sync']);
     expect(parseScopes('archive')).toEqual(['read', 'archive']);
     expect(() => parseScopes('write')).toThrow();
   });

@@ -152,7 +152,7 @@ program
   .description('Pair a phone with Otso Search on this Mac: shows a QR code the Otso app scans')
   .option('--url <url>', 'The address the phone reaches Otso Search at (default: otso config set search-url)')
   .option('--name <name>', 'A name for this phone, shown by otso tokens', 'Phone')
-  .option('--scopes <list>', 'What the phone may do: read, archive, capture (default: all)')
+  .option('--scopes <list>', 'What the phone may do: read, archive, capture, sync (default: all)')
   .option('--no-qr', 'Print only the link')
   .action(async (opts) => (await import('../src/commands/pair.js')).pairCommand({ ...opts, noQr: opts.qr === false }));
 

@@ -29,7 +29,7 @@ async function readSettings(): Promise<{ sourcesDir?: unknown; dataDir?: unknown
 }
 
 /** The checkout holding data/config/sources.toml, from the working directory up. */
-function findRepoRoot(start = process.cwd()): string | null {
+export function findRepoRoot(start = process.cwd()): string | null {
   let dir = resolve(start);
   for (;;) {
     if (existsSync(join(dir, 'data', 'config', 'sources.toml'))) return dir;

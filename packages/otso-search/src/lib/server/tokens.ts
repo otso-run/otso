@@ -10,7 +10,7 @@ import { join } from 'path';
  * Only a SHA-256 hash of each token is stored.
  */
 
-export type Scope = 'read' | 'archive' | 'capture';
+export type Scope = 'read' | 'archive' | 'capture' | 'sync';
 
 export interface StoredToken {
   id: string;

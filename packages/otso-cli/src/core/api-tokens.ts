@@ -12,7 +12,7 @@ import { getConfigDir } from './paths.js';
  * packages/otso-search/src/lib/server/tokens.ts).
  */
 
-export const SCOPES = ['read', 'archive', 'capture'] as const;
+export const SCOPES = ['read', 'archive', 'capture', 'sync'] as const;
 export type Scope = (typeof SCOPES)[number];
 
 export interface ApiToken {
