@@ -1,6 +1,6 @@
-# Otso for iPhone and iPad
+# Otso for iPhone, iPad and Mac
 
-A Micropub client for iPhone and iPad. Sign in with your own website and post to it. Based on the features of [Aaron Parecki’s Quill](https://github.com/aaronpk/Quill). iOS 17 or later; Liquid Glass on iOS 26 and 27.
+A Micropub client for iPhone, iPad and Mac. Sign in with your own website and post to it. Based on the features of [Aaron Parecki’s Quill](https://github.com/aaronpk/Quill). iOS 17 or later; Liquid Glass on iOS 26 and 27.
 
 This app started as Quill Native and moved into the Otso monorepo in November 2026. It is not in the App Store yet: build it from source.
 
@@ -32,6 +32,16 @@ For a device, copy `Config/Signing.local.example.xcconfig` to `Config/Signing.lo
 ```sh
 ./scripts/install_on_device.sh YOUR_DEVICE_ID
 ```
+
+### Mac
+
+The same target runs on the Mac through Mac Catalyst (macOS 14 or later), with the share extension and the widget. Set your team in `Config/Signing.local.xcconfig` as above, then choose **My Mac** in Xcode, or:
+
+```sh
+./scripts/run_on_mac.sh
+```
+
+On the Mac the app is sandboxed (`Config/*-mac.entitlements`), and there is no camera button in the composer or QR code to scan. To pair with Otso Search on the same Mac, run `otso pair --open` in Terminal, which opens the app to connect. With Otso Search on another Mac, run `otso pair` there and paste the link in **Settings → Otso Server**.
 
 After adding source files, regenerate the project with `python3 scripts/generate_project.py`.
 

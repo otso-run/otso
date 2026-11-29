@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { renderUnicodeCompact } from 'uqr';
 import { SCOPES, createToken, pairingLink, readTokens, revokeTokens, tokensPath, type Scope } from '../core/api-tokens.js';
 import { displayPath, readSettings } from '../core/paths.js';
@@ -32,7 +33,7 @@ export function parseScopes(raw: string | undefined): Scope[] {
   return [...new Set(list)] as Scope[];
 }
 
-export async function pairCommand(opts: { url?: string; name?: string; scopes?: string; noQr?: boolean }) {
+export async function pairCommand(opts: { url?: string; name?: string; scopes?: string; noQr?: boolean; open?: boolean }) {
   const raw = opts.url ?? readSettings().searchUrl;
   if (!raw) {
     fail(
@@ -48,12 +49,26 @@ export async function pairCommand(opts: { url?: string; name?: string; scopes?: 
   } catch (err) {
     fail((err as Error).message);
   }
-  const name = (opts.name ?? 'Phone').trim().slice(0, 60) || 'Phone';
+  if (opts.open && process.platform !== 'darwin') fail('--open needs the Otso app on this Mac. On another device, run otso pair and scan the code.');
+  const fallback = opts.open ? 'Mac' : 'Phone';
+  const name = (opts.name ?? fallback).trim().slice(0, 60) || fallback;
   const { token, entry } = await createToken(name, scopes);
   const link = pairingLink(server, token, name);
 
   if (server.startsWith('http://') && !/^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(server)) {
     console.log('⚠ This address uses http://, so the token travels unencrypted. Prefer https, e.g. through tailscale serve.\n');
+  }
+  if (opts.open) {
+    // The app registers otso://, so this asks "Connect to Otso?" there. The token never lands in the terminal.
+    try {
+      execFileSync('open', [link]);
+    } catch {
+      await revokeTokens([entry.id]);
+      fail("Couldn't open the Otso app. Is it installed on this Mac? Nothing was paired.");
+    }
+    console.log(`Opened the Otso app on this Mac. Choose Connect there.`);
+    console.log(`Token ${entry.id} "${name}" can: ${scopes.join(', ')}. Revoke it with: otso tokens revoke ${entry.id}`);
+    return;
   }
   if (!opts.noQr) {
     console.log('Scan this with your phone\'s camera to open it in the Otso app:\n');
