@@ -108,6 +108,8 @@ fun ArchiveScreen(store: AppStore, push: (Screen) -> Unit, pop: (() -> Unit)?) {
     var capturing by remember { mutableStateOf(false) }
     // When the Mac can't be reached: when what's shown was saved.
     var offlineSince by remember { mutableStateOf<java.time.Instant?>(null) }
+    // The last request failed, whether or not anything saved could stand in.
+    var unreachable by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val trimmed = query.trim()
     val context = LocalContext.current
@@ -118,9 +120,10 @@ fun ArchiveScreen(store: AppStore, push: (Screen) -> Unit, pop: (() -> Unit)?) {
         // Today's saved answer shows at once; the fresh one replaces it.
         if (day == null) day = otso.archive.onThisDay()?.value
         try {
-            day = client.onThisDay(); problem = null; offlineSince = null
+            day = client.onThisDay(); problem = null; offlineSince = null; unreachable = false
             OnThisDayWidget.refresh(context)
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            unreachable = true
             val saved = otso.archive.onThisDay()
             if (saved != null) { day = saved.value; offlineSince = saved.savedAt } else if (day == null) problem = e.message ?: "Can’t reach Otso."
         }
@@ -133,8 +136,9 @@ fun ArchiveScreen(store: AppStore, push: (Screen) -> Unit, pop: (() -> Unit)?) {
         searching = true
         try {
             val next = client.search(trimmed)
-            page = next; results.clear(); results.addAll(next.results); problem = null; offlineSince = null
+            page = next; results.clear(); results.addAll(next.results); problem = null; offlineSince = null; unreachable = false
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            unreachable = true
             val saved = otso.archive.search(trimmed)
             results.clear()
             if (saved != null) { page = saved.value; results.addAll(saved.value.results); offlineSince = saved.savedAt; problem = null }
@@ -164,7 +168,7 @@ fun ArchiveScreen(store: AppStore, push: (Screen) -> Unit, pop: (() -> Unit)?) {
                     item { Text("Offline. Showing what was saved ${relative(since.toEpochMilli())}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("archive.offline")) }
                 }
                 if (trimmed.isEmpty()) {
-                    if (offlineSince != null) {
+                    if (unreachable || offlineSince != null) {
                         val saved = otso.archive.savedSearches().take(8)
                         if (saved.isNotEmpty()) {
                             item { Header("Saved searches") }

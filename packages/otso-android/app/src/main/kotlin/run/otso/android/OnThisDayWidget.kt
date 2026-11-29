@@ -51,7 +51,7 @@ class OnThisDayWidget : GlanceAppWidget() {
         val storage = Storage.get(context)
         val otso = OtsoServerState(storage)
         if (!otso.isConnected) return State.NotPaired
-        val fresh = try { otso.client?.onThisDay(limit = 5) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        val fresh = try { otso.client?.onThisDay() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         if (fresh != null) return if (fresh.highlight == null) State.Empty else State.Day(fresh, offline = false)
         val saved = storage.archive.onThisDay()?.value ?: return State.Empty
         return if (saved.highlight == null) State.Empty else State.Day(saved, offline = true)

@@ -15,6 +15,8 @@ struct ArchiveView: View {
     @State private var capturing = false
     /// When the Mac can't be reached: when what's shown was saved.
     @State private var offlineSince: Date?
+    /// The last request failed, whether or not anything saved could stand in.
+    @State private var unreachable = false
 
     private var server: OtsoServerStore { store.otso }
     private var cache: OtsoArchiveCache { SharedStorage.archive }
@@ -31,7 +33,7 @@ struct ArchiveView: View {
                 }
             }
             if trimmed.isEmpty {
-                if offlineSince != nil, !savedSearches.isEmpty {
+                if unreachable || offlineSince != nil, !savedSearches.isEmpty {
                     Section("Saved Searches") {
                         ForEach(savedSearches, id: \.self) { q in Button(q) { query = q } }
                     }
@@ -117,10 +119,11 @@ struct ArchiveView: View {
         if day == nil, let saved = cache.onThisDay() { day = saved.value }
         do {
             let fresh = try await client.onThisDay()
-            day = fresh; problem = nil; offlineSince = nil
+            day = fresh; problem = nil; offlineSince = nil; unreachable = false
             cache.saveOnThisDay(fresh)
             WidgetCenter.shared.reloadTimelines(ofKind: "OnThisDay")
         } catch {
+            unreachable = true
             if let saved = cache.onThisDay() { day = saved.value; offlineSince = saved.savedAt }
             else if day == nil { problem = error.localizedDescription }
         }
@@ -136,11 +139,12 @@ struct ArchiveView: View {
         do {
             let next = try await client.search(q)
             guard !Task.isCancelled else { return }
-            page = next; results = next.results; problem = nil; offlineSince = nil
+            page = next; results = next.results; problem = nil; offlineSince = nil; unreachable = false
             cache.saveSearch(next)
         } catch is CancellationError {
         } catch {
             guard !Task.isCancelled else { return }
+            unreachable = true
             if let saved = cache.search(q) { page = saved.value; results = saved.value.results; offlineSince = saved.savedAt; problem = nil }
             else { problem = error.localizedDescription; results = [] }
         }

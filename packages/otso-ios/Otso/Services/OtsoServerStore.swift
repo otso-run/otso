@@ -43,7 +43,12 @@ final class OtsoServerStore {
         do {
             let api = try await OtsoServerClient.discover(pairing.server)
             let info = try await OtsoServerClient(api: api, token: pairing.token).info()
-            if let old = link, old.server != pairing.server { try? Keychain.delete(Self.account(old.server)) }
+            if let old = link, old.server != pairing.server {
+                try? Keychain.delete(Self.account(old.server))
+                // What was saved came from the other Mac.
+                SharedStorage.archive.clear()
+                WidgetCenter.shared.reloadAllTimelines()
+            }
             try Keychain.save(pairing.token, for: Self.account(pairing.server))
             let link = Link(server: pairing.server, api: api, name: pairing.name)
             try SharedStorage.write(link, key: OtsoServerLink.storageKey)

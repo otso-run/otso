@@ -52,7 +52,8 @@ struct OnThisDayProvider: TimelineProvider {
         guard let link = OtsoServerLink.saved() else { return OnThisDayEntry(date: now, state: .notPaired) }
         let cache = SharedStorage.archive
         // The token can't be read while the phone is locked, so the saved copy covers that too.
-        if let client = link.client, let fresh = try? await client.onThisDay(now, limit: 5) {
+        // The full answer, as the archive asks for, since both share the saved copy.
+        if let client = link.client, let fresh = try? await client.onThisDay(now) {
             cache.saveOnThisDay(fresh, now: now)
             return OnThisDayEntry(date: now, state: fresh.highlight == nil ? .nothing : .day(fresh))
         }
