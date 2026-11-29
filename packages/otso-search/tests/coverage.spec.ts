@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { decodeLane, trimStrays } from '../src/lib/data/coverage';
 
 // Coverage view. Needs an index; the synthetic one has gaps built in:
 //   node scripts/seed-synthetic.cjs /tmp/otso-demo
@@ -26,6 +27,7 @@ test.describe('Coverage view', () => {
   });
 
   test('lists a source’s gaps and zooms to one', async ({ page }) => {
+    await page.getByRole('button', { name: 'Expand all' }).click();
     const lane = page
       .locator('.lanes > .lane:not(.group)')
       .filter({ has: page.locator('.lane-stats .gap-text') })
@@ -56,6 +58,7 @@ test.describe('Coverage view', () => {
   });
 
   test('links a source to search', async ({ page }) => {
+    await page.getByRole('button', { name: 'Expand all' }).click();
     const lane = page.locator('.lanes > .lane:not(.group)').first();
     await lane.locator('.lane-label').click();
     await lane.getByRole('link', { name: /Browse in search/ }).click();
@@ -79,6 +82,15 @@ test.describe('Coverage view', () => {
     await expect(page.locator('.lanes > .lane.member')).toHaveCount(0);
   });
 
+  test('puts every source under a category heading', async ({ page }) => {
+    await expect(page.locator('.lanes > .lane.group').first()).toBeVisible();
+    await expect(page.locator('.lanes > .lane:not(.group)')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Expand all' }).click();
+    const members = await page.locator('.lanes > .lane.group .members').allTextContents();
+    const total = members.reduce((n, m) => n + Number(m), 0);
+    await expect(page.locator('.lanes > .lane.member')).toHaveCount(total);
+  });
+
   test('archives a source into its own group and back', async ({ page }) => {
     // Keep the archived list in the page so parallel tests don't see it
     let archived: string[] = [];
@@ -92,6 +104,7 @@ test.describe('Coverage view', () => {
     await page.goto('/coverage');
     await expect(page.locator('.lanes canvas').first()).toBeVisible({ timeout: 15000 });
     await expect(page.locator('.lanes > .lane.group', { hasText: 'Archived' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Expand all' }).click();
 
     const lane = page.locator('.lanes > .lane:not(.group)').first();
     const name = (await lane.locator('.lane-label .name').textContent())!;
@@ -120,4 +133,39 @@ test('the archived list API saves to the settings file', async ({ request }) => 
   res = await request.post('/api/archived', { data: { source: name, archived: false } });
   expect((await res.json()).archived).not.toContain(name);
   expect((await request.post('/api/archived', { data: { source: name } })).status()).toBe(400);
+});
+
+test.describe('stray early dates', () => {
+  const lane = (days: number[], counts: number[]) =>
+    decodeLane({
+      source: 'x',
+      total: counts.reduce((a, b) => a + b, 0),
+      undated: 0,
+      firstDay: days[0],
+      lastDay: days[days.length - 1],
+      // The API sends each day as the distance from the one before
+      days: days.map((d, i) => (i === 0 ? d : d - days[i - 1])),
+      counts
+    });
+
+  test('leaves off a record dated decades before the rest', () => {
+    const out = trimStrays(lane([283, 12500, 12501, 12600], [1, 40, 40, 40]));
+    expect(out.firstDay).toBe(12500);
+    expect(Array.from(out.days)).toEqual([12500, 12501, 12600]);
+    expect(out.strays).toEqual({ count: 1, firstDay: 283, lastDay: 283 });
+    expect(out.gaps.every((g) => g.start >= 12500)).toBe(true);
+  });
+
+  test('leaves off a few scattered early records together', () => {
+    const out = trimStrays(lane([7800, 8000, 9300, 14000, 14001], [3, 2, 2, 500, 500]));
+    expect(out.firstDay).toBe(14000);
+    expect(out.strays).toEqual({ count: 7, firstDay: 7800, lastDay: 9300 });
+  });
+
+  test('keeps an early stretch that is a real share of the source', () => {
+    const early = lane([10000, 10001, 14000], [5, 5, 10]);
+    expect(trimStrays(early)).toBe(early);
+    const steady = lane([10000, 10400, 10800, 11200], [1, 1, 1, 100]);
+    expect(trimStrays(steady)).toBe(steady);
+  });
 });

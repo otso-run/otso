@@ -3,11 +3,13 @@
 export const CATEGORIES: Record<string, { label: string; name: string; color: string }> = {
   listen: { label: 'listen', name: 'Listening', color: '#10B981' },
   read: { label: 'read', name: 'Reading', color: '#F59E0B' },
+  watch: { label: 'watch', name: 'Watching', color: '#FDE047' },
   browse: { label: 'browse', name: 'Browsing', color: '#A78BFA' },
   bookmark: { label: 'bookmark', name: 'Bookmarks', color: '#3B82F6' },
   code: { label: 'code', name: 'Code', color: '#A855F7' },
   social: { label: 'social', name: 'Social', color: '#4ECDC4' },
   message: { label: 'message', name: 'Messages', color: '#60A5FA' },
+  people: { label: 'people', name: 'People', color: '#C4B5A0' },
   ai: { label: 'ai', name: 'AI chats', color: '#F472B6' },
   note: { label: 'note', name: 'Notes', color: '#EC4899' },
   photo: { label: 'photo', name: 'Photos', color: '#8B5CF6' },
@@ -30,8 +32,10 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
   'apple-podcasts': { label: 'Podcasts', cat: 'listen', icon: '🎧' },
   'audible': { label: 'Audible', cat: 'listen', icon: '🎧' },
 
-  // Read (Video/Articles/Books)
-  'youtube': { label: 'YouTube', cat: 'read', icon: '▶' },
+  // Watch (Video)
+  'youtube': { label: 'YouTube', cat: 'watch', icon: '▶' },
+
+  // Read (Articles/Books)
   'readwise': { label: 'Readwise', cat: 'read', icon: '📑' },
   'kindle': { label: 'Kindle', cat: 'read', icon: '📖' },
   'applebooks': { label: 'Apple Books', cat: 'read', icon: '📚' },
@@ -86,12 +90,14 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string 
   'google-voice': { label: 'Google Voice', cat: 'message', icon: '☎' },
   'gmail': { label: 'Gmail', cat: 'message', icon: '✉' },
   'google-groups': { label: 'Google Groups', cat: 'message', icon: '👥' },
-  'contacts': { label: 'Contacts', cat: 'message', icon: '👤' },
-  'google-contacts': { label: 'Google Contacts', cat: 'message', icon: '👤' },
   'fastmail': { label: 'Fastmail', cat: 'message', icon: '✉' },
   'email': { label: 'Email', cat: 'message', icon: '✉' },
   'zulip': { label: 'Zulip', cat: 'message', icon: 'Z' },
   'loomio': { label: 'Loomio', cat: 'message', icon: '🗳' },
+
+  // People (Address books)
+  'contacts': { label: 'Contacts', cat: 'people', icon: '👤' },
+  'google-contacts': { label: 'Google Contacts', cat: 'people', icon: '👤' },
 
   // AI (AI Assistants)
   'claude': { label: 'Claude', cat: 'ai', icon: '◑' },
