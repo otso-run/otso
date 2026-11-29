@@ -150,6 +150,30 @@ public struct OtsoServerInfo: Decodable, Equatable, Sendable {
     public var token: Token
     public func has(_ feature: String) -> Bool { features.contains(feature) }
     public var canArchive: Bool { token.scopes.contains("archive") && has("archive") }
+    public var canCapture: Bool { token.scopes.contains("capture") && has("capture") }
+}
+
+/// A note or link saved into the archive's capture source, without publishing it.
+public struct OtsoCapture: Decodable, Equatable, Sendable {
+    public var id: String
+    public var source: String
+    public var type: String
+    public var title: String?
+    public var text: String?
+    public var url: URL?
+    public var date: Date?
+
+    private enum CodingKeys: String, CodingKey { case id, source, type, title, text, url, date }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        source = try c.decode(String.self, forKey: .source)
+        type = try c.decode(String.self, forKey: .type)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+        text = try c.decodeIfPresent(String.self, forKey: .text)
+        url = try c.decodeIfPresent(String.self, forKey: .url).flatMap(URL.init(string:))
+        date = try c.decodeIfPresent(String.self, forKey: .date).flatMap(OtsoAPI.date)
+    }
 }
 
 public enum OtsoAPI {
@@ -249,6 +273,22 @@ public struct OtsoServerClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["archived": archived])
         return try await (send(request) as Result).archived
+    }
+
+    /// Saves a note or link into the archive. Reusing `id` for a retry never saves twice.
+    public func capture(id: UUID = UUID(), text: String? = nil, url: URL? = nil, title: String? = nil, date: Date = Date()) async throws -> OtsoCapture {
+        struct Result: Decodable { var capture: OtsoCapture }
+        let clean = { (s: String?) in s.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 } }
+        var body: [String: String] = ["id": id.uuidString.lowercased(), "date": ISO8601DateFormatter().string(from: date)]
+        body["text"] = clean(text)
+        body["title"] = clean(title)
+        body["url"] = url?.absoluteString
+        guard body["text"] != nil || body["url"] != nil else { throw OtsoError("Write something or add a link to save.") }
+        var request = self.request(path: "capture")
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        return try await (send(request) as Result).capture
     }
 
     private func request(path: String, _ items: [URLQueryItem] = []) -> URLRequest {

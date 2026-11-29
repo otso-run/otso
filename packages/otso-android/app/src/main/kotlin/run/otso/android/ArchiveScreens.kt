@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Settings
@@ -55,6 +56,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -68,6 +71,8 @@ import run.otso.core.OtsoOnThisDay
 import run.otso.core.OtsoSearchPage
 import run.otso.core.OtsoSnippet
 import run.otso.core.OtsoSource
+import run.otso.core.WebUrl
+import java.util.UUID
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -86,6 +91,7 @@ fun ArchiveScreen(store: AppStore, push: (Screen) -> Unit, pop: (() -> Unit)?) {
     var day by remember { mutableStateOf<OtsoOnThisDay?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
+    var capturing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val trimmed = query.trim()
 
@@ -107,11 +113,13 @@ fun ArchiveScreen(store: AppStore, push: (Screen) -> Unit, pop: (() -> Unit)?) {
         finally { searching = false }
     }
 
+    if (capturing) CaptureDialog(store, onDismiss = { capturing = false })
     Scaffold(topBar = {
         TopAppBar(
             title = { Text("Archive") },
             navigationIcon = { pop?.let { IconButton(onClick = it) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } } },
             actions = {
+                if (otso.canCapture) IconButton(onClick = { capturing = true }, modifier = Modifier.testTag("archive.capture")) { Icon(Icons.Outlined.EditNote, "Capture") }
                 if (pop == null) IconButton(onClick = { push(Screen.OTSO_SERVER) }) { Icon(Icons.Outlined.Settings, "Otso Server") }
             },
         )
@@ -352,4 +360,50 @@ fun PairingDialogs(store: AppStore) {
             text = { Text(message) },
         )
     }
+}
+
+/** Keeps a note or a link in the archive without publishing it. */
+@Composable
+fun CaptureDialog(store: AppStore, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var text by rememberSaveable { mutableStateOf("") }
+    var link by rememberSaveable { mutableStateOf("") }
+    var title by rememberSaveable { mutableStateOf("") }
+    // One id per capture, so tapping Save again after a dropped connection never saves twice.
+    val id = rememberSaveable { UUID.randomUUID().toString() }
+    var saving by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val url = WebUrl.parseOrNull(link.trim())
+    val linkIsBad = link.isNotBlank() && url == null
+    val canSave = !saving && !linkIsBad && (url != null || text.isNotBlank())
+
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text("Capture") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                OutlinedTextField(text, { text = it }, label = { Text("A thought, a quote, anything") }, minLines = 3, modifier = Modifier.fillMaxWidth().testTag("capture.text"))
+                OutlinedTextField(link, { link = it }, label = { Text("Link") }, singleLine = true, isError = linkIsBad,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth().testTag("capture.link"))
+                if (url != null) OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("Saved to the Capture source on your Mac. It isn’t posted anywhere.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = canSave, modifier = Modifier.testTag("capture.save"), onClick = {
+                val client = store.otso.client ?: run { problem = "Pair with your Mac in Settings → Otso Server first."; return@TextButton }
+                saving = true
+                scope.launch {
+                    try {
+                        client.capture(id, text, url, if (url == null) null else title)
+                        onDismiss()
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                        problem = e.message ?: "Couldn’t save this."
+                    } finally { saving = false }
+                }
+            }) { if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancel") } },
+    )
 }

@@ -9,6 +9,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
+import java.util.UUID
 
 // The Otso API (/api/v1 on Otso Search), as the app uses it. The contract is
 // specs/protocols/otso-api-v1.md in the repository; OtsoKit's OtsoServer.swift
@@ -91,7 +92,11 @@ data class OtsoSource(
 data class OtsoServerInfo(val version: Int, val features: List<String>, val tokenName: String, val scopes: List<String>) {
     fun has(feature: String) = feature in features
     val canArchive: Boolean get() = "archive" in scopes && has("archive")
+    val canCapture: Boolean get() = "capture" in scopes && has("capture")
 }
+
+/** A note or link saved into the archive's capture source, without publishing it. */
+data class OtsoCapture(val id: String, val source: String, val type: String, val title: String?, val text: String?, val url: String?, val date: Instant?)
 
 /** Turns an API snippet (escaped text with matches in <mark>) into text and highlighted parts. */
 object OtsoSnippet {
@@ -188,6 +193,18 @@ class OtsoServerClient(val api: String, private val token: String, private val t
         val body = JsonObject(mapOf("archived" to JsonPrimitive(archived))).toString().toByteArray()
         val request = authed(HttpRequest("$api/sources/${Form.escape(source)}/archived", "PUT", mapOf("Content-Type" to "application/json"), body, 30_000))
         return send(request)["archived"].bool ?: archived
+    }
+
+    /** Saves a note or link into the archive. Reusing [id] for a retry never saves twice. */
+    suspend fun capture(id: String = UUID.randomUUID().toString(), text: String? = null, url: String? = null, title: String? = null, date: Instant = Instant.now()): OtsoCapture {
+        val fields = linkedMapOf<String, JsonElement>("id" to JsonPrimitive(id.lowercase()), "date" to JsonPrimitive(date.toString()))
+        text?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["text"] = JsonPrimitive(it) }
+        title?.trim()?.takeIf { it.isNotEmpty() }?.let { fields["title"] = JsonPrimitive(it) }
+        url?.let { fields["url"] = JsonPrimitive(WebUrl.parse(it)) }
+        if ("text" !in fields && "url" !in fields) throw OtsoException("Write something or add a link to save.")
+        val request = authed(HttpRequest("$api/capture", "POST", mapOf("Content-Type" to "application/json"), JsonObject(fields).toString().toByteArray(), 30_000))
+        val c = send(request)["capture"].obj ?: throw OtsoException("Otso Search sent an answer this app couldn't read. Update the app or Otso.")
+        return OtsoCapture(c["id"].str ?: id, c["source"].str ?: "capture", c["type"].str ?: "", c["title"].str, c["text"].str, WebUrl.parseOrNull(c["url"].str), instant(c["date"].str))
     }
 
     private fun authed(r: HttpRequest) = r.with("Authorization", "Bearer $token").with("Accept", "application/json")

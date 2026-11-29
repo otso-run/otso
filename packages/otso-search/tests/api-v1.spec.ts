@@ -92,4 +92,30 @@ test.describe('Otso API v1', () => {
     const off = await request.put(`/api/v1/sources/${name}/archived`, { headers: auth(all), data: { archived: false } });
     expect(await off.json()).toEqual({ name, archived: false });
   });
+
+  test('captures notes and links, once per id', async ({ request }) => {
+    const denied = await request.post('/api/v1/capture', { headers: auth(readOnly), data: { text: 'hello' } });
+    expect(denied.status()).toBe(403);
+    const empty = await request.post('/api/v1/capture', { headers: auth(all), data: { title: 'nothing else' } });
+    expect(empty.status()).toBe(400);
+    const badUrl = await request.post('/api/v1/capture', { headers: auth(all), data: { url: 'javascript:alert(1)' } });
+    expect(badUrl.status()).toBe(400);
+
+    const note = await request.post('/api/v1/capture', { headers: auth(all), data: { text: 'Try 75% hydration next time' } });
+    expect(note.status()).toBe(201);
+    expect((await note.json()).capture).toMatchObject({ source: 'capture', type: 'note', text: 'Try 75% hydration next time', url: null });
+
+    const id = randomBytes(8).toString('hex');
+    const data = { id, url: 'https://example.org/notes', title: 'Notes on sourdough hydration', date: '2026-11-29T04:12:00Z' };
+    const first = await request.post('/api/v1/capture', { headers: auth(all), data });
+    expect(first.status()).toBe(201);
+    const saved = (await first.json()).capture;
+    expect(saved).toMatchObject({ id, type: 'bookmark', url: 'https://example.org/notes', date: '2026-11-29T04:12:00.000Z' });
+    const again = await request.post('/api/v1/capture', { headers: auth(all), data: { ...data, title: 'changed' } });
+    expect(again.status()).toBe(200);
+    expect((await again.json()).capture).toEqual(saved);
+
+    const info = await (await request.get('/api/v1', { headers: auth(all) })).json();
+    expect(info.features).toContain('capture');
+  });
 });

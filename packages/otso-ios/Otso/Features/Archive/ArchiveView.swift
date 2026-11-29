@@ -11,6 +11,7 @@ struct ArchiveView: View {
     @State private var loadingMore = false
     @State private var day: OtsoOnThisDay?
     @State private var problem: String?
+    @State private var capturing = false
 
     private var server: OtsoServerStore { store.otso }
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -52,8 +53,18 @@ struct ArchiveView: View {
         .overlay { overlay }
         .navigationTitle("Archive")
         .searchable(text: $query, prompt: "Search everything")
+        .toolbar {
+            if server.canCapture {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Capture", systemImage: "square.and.pencil") { capturing = true }
+                        .accessibilityIdentifier("archive.capture")
+                }
+            }
+        }
+        .sheet(isPresented: $capturing) { CaptureView() }
         .task(id: trimmed) { await search() }
         .task { await loadDay() }
+        .task { if server.info == nil { await server.refresh() } }
         .refreshable { await server.refresh(); await loadDay(); await search() }
     }
 

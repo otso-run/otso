@@ -279,6 +279,22 @@ struct ShareComposer: View {
     }
 
     private var actions: some View {
+        VStack(spacing: 4) {
+            buttons
+            if model.otso != nil {
+                Button { focus = nil; Task { await model.capture() } } label: {
+                    actionLabel("Keep in Archive", systemImage: "archivebox", for: .captured)
+                }
+                .buttonStyle(.borderless)
+                .controlSize(.regular)
+                .disabled(!model.canCapture)
+                .accessibilityIdentifier("share.capture")
+                .padding(.bottom, 4)
+            }
+        }
+    }
+
+    private var buttons: some View {
         HStack(spacing: 12) {
             Button { Task { await model.save() } } label: {
                 actionLabel("Save Draft", systemImage: "tray.and.arrow.down", for: .saved)

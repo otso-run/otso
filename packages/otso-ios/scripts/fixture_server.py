@@ -34,7 +34,7 @@ class Handler(BaseHTTPRequestHandler):
         path=urlparse(self.path).path; query=parse_qs(urlparse(self.path).query)
         if path=='/.well-known/otso': self.reply({'otso':{'api':'http://localhost:8765/api/v1','versions':[1]}}); return
         if self.headers.get('Authorization')!='Bearer otso_fixture': self.reply({'error':{'code':'unauthorized','message':'Unknown token'}},401); return
-        if path=='/api/v1': self.reply({'version':1,'server':'otso-search','features':['search','documents','timeline','on-this-day','sources','archive'],'token':{'id':'fixture1','name':'Phone','scopes':['read','archive','capture']}})
+        if path=='/api/v1': self.reply({'version':1,'server':'otso-search','features':['search','documents','timeline','on-this-day','sources','archive','capture'],'token':{'id':'fixture1','name':'Phone','scopes':['read','archive','capture']}})
         elif path=='/api/v1/search':
             q=query.get('q',[''])[0].lower(); hits=[e for e in ENTRIES if q in (e['title']+e['snippet']).lower()]
             self.reply({'query':query.get('q',[''])[0],'results':hits,'facets':[{'source':s,'count':sum(1 for e in hits if e['source']==s)} for s in sorted({e['source'] for e in hits})],'total':len(hits),'nextOffset':None})
@@ -50,6 +50,11 @@ class Handler(BaseHTTPRequestHandler):
             for s in SOURCES:
                 if s['name']==name: s['archived']=value
             self.reply({'name':name,'archived':value})
+        elif path=='/api/v1/capture' and method=='POST':
+            body=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or b'{}')
+            with LOG.open('a') as log: log.write(json.dumps({'path':path,'body':body})+'\n')
+            if not body.get('text') and not body.get('url'): self.reply({'error':{'code':'bad_request','message':'A capture needs text or a url.'}},400); return
+            self.reply({'capture':{'id':body.get('id','fixture'),'source':'capture','type':'bookmark' if body.get('url') else 'note','title':body.get('title'),'text':body.get('text'),'url':body.get('url'),'date':body.get('date')}},201)
         else: self.reply({'error':{'code':'not_found','message':'No such route'}},404)
     def do_PUT(self): self.otso('PUT')
     def do_GET(self):
@@ -69,6 +74,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(match[0] if match else {'type':['h-entry'],'properties':{'like-of':['https://example.com/article']}})
         else: self.reply({'ok':True})
     def do_POST(self):
+        if urlparse(self.path).path.startswith('/api/v1'): self.otso('POST'); return
         if self.headers.get('Authorization')!='Bearer fixture-token': self.reply({'error':'unauthorized'},401); return
         body=self.rfile.read(int(self.headers.get('Content-Length',0)))
         with LOG.open('a') as log: log.write(json.dumps({'path':self.path,'type':self.headers.get('Content-Type'),'body':body.decode(errors='replace')})+'\n')

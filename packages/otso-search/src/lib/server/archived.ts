@@ -16,7 +16,7 @@ const home = () => process.env.HOME || homedir();
 const expand = (p: string) => (p === '~' ? home() : p.startsWith('~/') ? join(home(), p.slice(2)) : p);
 const abs = (p: string) => (isAbsolute(expand(p)) ? expand(p) : resolve(expand(p)));
 
-async function sourcesDir(): Promise<string> {
+export async function sourcesDir(): Promise<string> {
   if (process.env.OTSO_SOURCES_DIR) return abs(process.env.OTSO_SOURCES_DIR);
   if (process.env.OTSO_DATA_DIR) return join(abs(process.env.OTSO_DATA_DIR), 'sources');
   const configDir = process.env.OTSO_CONFIG_DIR || join(home(), '.otso', 'config');
