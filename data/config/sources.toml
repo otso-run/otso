@@ -2093,7 +2093,8 @@ SELECT
 FROM events
 """
 
-# 23andMe: one summary entry; the variants are in the genome table for your own queries.
+# 23andMe: summary entries for raw data, ancestry and the family tree, plus one
+# entry per named relative; variants, segments and the tree are tables to query.
 [[sources]]
 name = "23andme"
 enabled = true
@@ -2111,7 +2112,7 @@ SELECT
     name as title,
     COALESCE(text, '') as content,
     startTime as occurred_at,
-    NULL as url
+    json_extract(object, '$.url') as url
 FROM events
 """
 
