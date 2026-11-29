@@ -158,4 +158,44 @@ describe('23andme', () => {
     expect(row.title).toBe('23andMe raw data: 1,500 variants');
     expect(row.content).toBe('1,350 genotyped, 22 chromosomes, reference build 37. Query the genome table by rsid.');
   });
+
+  test('ancestry segments and the family tree, with or without raw data', async () => {
+    const { sources } = sandbox();
+    const csv = ['Ancestry,Copy,Chromosome,Start Point,End Point', 'Example Region,1,chr1,100,5000', 'Example Region,2,chr1,100,900', 'Other Region,1,chr2,10,20'].join('\n');
+    const tree = {
+      trees: [
+        {
+          nodes: [
+            { id: 'a', parent_ids: [], partner_ids: [], relationship_id: 'self', first_name: null, last_name: null },
+            { id: 'b', parent_ids: [], partner_ids: [], relationship_id: 'maternal_grandmother', first_name: 'Ada', last_name: 'Example', url: 'https://example.com/b' },
+          ],
+        },
+      ],
+      health_trees: [],
+      annotations: [],
+      sharing: [],
+    };
+    const [res] = await runIngest('23andme', [
+      folder({ 'Test_ancestry_composition_0.5.csv': csv, 'test_family_tree_download.json': JSON.stringify(tree) }),
+    ]);
+    expect(res.stats.ancestry_segments.inserted).toBe(3);
+    expect(res.stats.family_tree.inserted).toBe(2);
+    const rows = runTomlQueries('23andme', sources);
+    const byTitle = Object.fromEntries(rows.map((r: any) => [r.title, r]));
+    expect(byTitle['23andMe ancestry composition: 3 segments'].content).toBe(
+      'Example Region, Other Region (confidence 0.5). Query the ancestry_segments table by chromosome.'
+    );
+    expect(byTitle['23andMe family tree: 2 people'].content).toBe('1 with a name. Query the family_tree table.');
+    expect(byTitle['Ada Example'].content).toBe('Family tree: maternal grandmother');
+    expect(byTitle['Ada Example'].url).toBe('https://example.com/b');
+
+    // A newer download replaces the old segments and people.
+    const csv2 = ['Ancestry,Copy,Chromosome,Start Point,End Point', 'Example Region,1,chr1,100,9000'].join('\n');
+    const tree2 = { trees: [{ nodes: [tree.trees[0].nodes[0]] }] };
+    await runIngest('23andme', [
+      folder({ 'Test_ancestry_composition_0.5.csv': csv2, 'test_family_tree_download.json': JSON.stringify(tree2) }),
+    ]);
+    const titles = runTomlQueries('23andme', sources).map((r: any) => r.title).sort();
+    expect(titles).toEqual(['23andMe ancestry composition: 1 segments', '23andMe family tree: 1 people']);
+  });
 });
