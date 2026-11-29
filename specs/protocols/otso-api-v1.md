@@ -75,7 +75,7 @@ What the server offers and what the token may do.
 {
   "version": 1,
   "server": "otso-search",
-  "features": ["search", "documents", "timeline", "on-this-day", "sources", "archive", "capture", "capture-media", "sync", "schedule"],
+  "features": ["search", "documents", "timeline", "on-this-day", "day", "sources", "archive", "capture", "capture-media", "sync", "schedule", "mcp"],
   "token": { "id": "cb786f29", "name": "Phone", "scopes": ["read", "archive", "capture", "sync"] }
 }
 ```
@@ -126,6 +126,20 @@ Counts per month and source, for `q` and `sources` as in search.
 ```
 
 Years before `date`'s year that have entries on that day, oldest first. On 29 February, years without one are left out.
+
+### `GET /api/v1/day`
+
+| Parameter | Default | |
+| --- | --- | --- |
+| `date` | required | `YYYY-MM-DD` |
+| `tzOffset` | 0 | The caller's offset from UTC in minutes on that day, east positive |
+| `limit` | 200 | Entries to list, 1 to 2000 |
+
+```json
+{ "date": "2019-07-04", "tzOffset": -240, "total": 44, "sources": [{ "source": "lastfm", "count": 7 }], "entries": [/* entries, earliest first */] }
+```
+
+Everything from one local day, in the order it happened. `total` and `sources` count the whole day, which can be more than `entries` holds.
 
 ### `GET /api/v1/sources`
 
@@ -203,6 +217,10 @@ How often the Mac that runs the server syncs on its own, through the launchd age
 ```
 
 `sources` empty means the sources chosen for that Mac; `index` is `true` or `false` when pinned with `--index` or `--no-index`, else `null`. `PUT` needs the `sync` scope. Body `{ "everyMinutes": 30 }` (5 to 1440) runs `otso schedule install --every 30`, keeping the sources and indexing as they were; `{ "everyMinutes": null }` runs `otso schedule uninstall`. It answers with the new schedule, or `500` with code `failed` and the CLI's last line.
+
+## MCP
+
+`/mcp` (outside `/api/v1`) is an [MCP](https://modelcontextprotocol.io/) server over Streamable HTTP, listed in `features` as `mcp`. It takes the same tokens: a client sends `Authorization: Bearer <token>`, and each of its tools is one request to the routes above, made with that token. The `read` scope gives search, documents, a day, on this day, the timeline and sources; `capture` adds a tool that saves a note or a link. The tools are in `packages/plugin-archive`.
 
 ## Versioning
 
