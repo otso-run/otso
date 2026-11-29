@@ -31,9 +31,9 @@ struct MainTabs: View {
                     NavigationStack { PublishTab(zoom: zoom) }
                 }
                 Tab(value: AppTab.search, role: .search) {
-                    // The search tab's field has to be on its navigation stack to sit at the bottom.
+                    // Always shown, not tucked under the large title until the list is pulled down.
                     NavigationStack { SearchTab() }
-                        .searchable(text: $store.searchQuery, prompt: "Search everything")
+                        .searchable(text: $store.searchQuery, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search everything")
                 }
             }
             .tabViewStyle(.sidebarAdaptable)
