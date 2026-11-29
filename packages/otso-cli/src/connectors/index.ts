@@ -11,6 +11,13 @@ import { foursquare } from './foursquare.js';
 import { notion } from './notion.js';
 import { todoist } from './todoist.js';
 import { granola } from './granola.js';
+import { oura } from './oura.js';
+import { loomio } from './loomio.js';
+import { lunchMoney } from './lunchmoney.js';
+import { rescueTime } from './rescuetime.js';
+import { zulip } from './zulip.js';
+import { microblog } from './microblog.js';
+import { fastmail } from './fastmail.js';
 import { spotify } from './spotify.js';
 import { claude } from './claude.js';
 import { linkedin } from './linkedin.js';
@@ -43,6 +50,13 @@ export const CONNECTORS: Connector[] = [
   notion,
   todoist,
   granola,
+  oura,
+  loomio,
+  lunchMoney,
+  rescueTime,
+  zulip,
+  microblog,
+  fastmail,
   // Archive exports
   spotify,
   claude,

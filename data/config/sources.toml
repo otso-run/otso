@@ -1630,3 +1630,178 @@ SELECT
 FROM messages
 WHERE ',' || COALESCE(labels, '') || ',' NOT LIKE '%,Spam,%'
 """
+
+# ============================================================================
+# MORE ACCOUNTS (official APIs)
+# ============================================================================
+
+# Oura: one row per daily score, sleep period, workout, session and tag.
+[[sources]]
+name = "oura"
+enabled = true
+db_path = "oura/chronicle/chronicle.db"
+category = "health"
+
+[[sources.queries]]
+table = "events"
+entry_type = "health"
+action_type = "ExerciseAction"
+object_type = "Thing"
+sql = """
+SELECT
+    source_id as external_id,
+    additionalType || ': ' || name as title,
+    name as content,
+    startTime as occurred_at,
+    NULL as url,
+    json_object('kind', json_extract(object, '$.kind'), 'day', json_extract(object, '$.day')) as metadata
+FROM events
+"""
+
+# Loomio: each discussion carries its whole thread as Markdown; polls are their own rows.
+[[sources]]
+name = "loomio"
+enabled = true
+db_path = "loomio/chronicle/chronicle.db"
+category = "comms"
+
+[[sources.queries]]
+table = "events"
+entry_type = "discussion"
+action_type = "CreateAction"
+object_type = "DiscussionForumPosting"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(COALESCE(json_extract(object, '$.group'), '') || char(10) || COALESCE(description, '') || char(10) || COALESCE(text, '')) as content,
+    startTime as occurred_at,
+    json_extract(object, '$.url') as url,
+    json_object('kind', additionalType, 'group', json_extract(object, '$.group'), 'status', actionStatus) as metadata
+FROM events
+"""
+
+# Lunch Money transactions.
+[[sources]]
+name = "lunchmoney"
+enabled = true
+db_path = "lunchmoney/chronicle/chronicle.db"
+category = "finance"
+
+[[sources.queries]]
+table = "events"
+entry_type = "transaction"
+action_type = "PayAction"
+object_type = "MonetaryAmount"
+sql = """
+SELECT
+    source_id as external_id,
+    name || ' ' || printf('%.2f', json_extract(object, '$.amount')) || ' ' || COALESCE(json_extract(object, '$.currency'), '') as title,
+    TRIM(COALESCE(description, '') || char(10) || COALESCE(json_extract(object, '$.account'), '') || ' ' ||
+      COALESCE((SELECT group_concat(t.value, ' ') FROM json_each(json_extract(object, '$.tags')) t), '')) as content,
+    startTime as occurred_at,
+    NULL as url,
+    json_object('amount', json_extract(object, '$.amount'), 'currency', json_extract(object, '$.currency'), 'category', json_extract(object, '$.category')) as metadata
+FROM events
+"""
+
+# RescueTime: one row per day with that day's top apps and sites.
+[[sources]]
+name = "rescuetime"
+enabled = true
+db_path = "rescuetime/chronicle/chronicle.db"
+category = "browse"
+
+[[sources.queries]]
+table = "events"
+entry_type = "usage"
+action_type = "UseAction"
+object_type = "SoftwareApplication"
+sql = """
+SELECT
+    source_id as external_id,
+    'RescueTime ' || json_extract(object, '$.day') || ': ' || name as title,
+    COALESCE(text, '') as content,
+    startTime as occurred_at,
+    NULL as url
+FROM events
+"""
+
+# Zulip: messages you sent and your direct messages.
+[[sources]]
+name = "zulip"
+enabled = true
+db_path = "zulip/chronicle/chronicle.db"
+category = "comms"
+
+[[sources.queries]]
+table = "events"
+entry_type = "message"
+action_type = "SendAction"
+object_type = "Message"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(COALESCE(json_extract(agent, '$.name'), '') || ': ' || COALESCE(text, '')) as content,
+    startTime as occurred_at,
+    json_extract(object, '$.url') as url,
+    json_object('from', json_extract(agent, '$.name'), 'channel', json_extract(object, '$.channel'), 'topic', json_extract(object, '$.topic')) as metadata
+FROM events
+"""
+
+# Micro.blog posts (Markdown source) and bookmarks.
+[[sources]]
+name = "microblog"
+enabled = true
+db_path = "microblog/chronicle/chronicle.db"
+category = "social"
+
+[[sources.queries]]
+table = "events"
+entry_type = "post"
+action_type = "CreateAction"
+object_type = "SocialMediaPosting"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(COALESCE(text, '') || COALESCE(description, '') || ' ' ||
+      COALESCE((SELECT group_concat(k.value, ' ') FROM json_each(json_extract(object, '$.keywords')) k), '')) as content,
+    startTime as occurred_at,
+    json_extract(object, '$.url') as url,
+    json_object('kind', additionalType) as metadata
+FROM events
+WHERE COALESCE(actionStatus, 'published') != 'draft'
+"""
+
+# Fastmail over JMAP: same columns as Gmail; the Junk mailbox is labelled Spam.
+[[sources]]
+name = "fastmail"
+enabled = true
+db_path = "fastmail/chronicle/chronicle.db"
+category = "comms"
+
+[[sources.queries]]
+table = "messages"
+entry_type = "email"
+action_type = "SendAction"
+object_type = "EmailMessage"
+sql = """
+SELECT
+    source_id as external_id,
+    CASE WHEN COALESCE(subject, '') = '' THEN '(no subject)' ELSE subject END as title,
+    TRIM(
+        'From: ' || COALESCE(sender, '') || char(10) ||
+        'To: ' || COALESCE(recipients, '') || char(10) ||
+        COALESCE(body, '') || char(10) ||
+        COALESCE((SELECT group_concat(value, ' ') FROM json_each(attachments)), '')
+    ) as content,
+    date as occurred_at,
+    CASE WHEN message_id IS NOT NULL
+        THEN 'https://app.fastmail.com/mail/search:msgid%3A' || replace(replace(message_id, '%', '%25'), '@', '%40')
+    END as url,
+    json_object('from', sender, 'to', recipients, 'cc', cc, 'labels', labels, 'attachments', json(attachments)) as metadata
+FROM messages
+WHERE ',' || COALESCE(labels, '') || ',' NOT LIKE '%,Spam,%'
+"""
