@@ -33,8 +33,16 @@ export interface ContentStore {
 }
 
 export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
+/** What one request brings to a store or an auth check: its deadline, and a replacement `fetch` in tests. */
+export interface RequestScope { signal?: AbortSignal; fetcher?: Fetcher }
 /** Makes a store for one request, so the request's deadline bounds the store's own calls. */
-export type ContentStoreFactory = (fetcher?: Fetcher) => ContentStore;
+export type ContentStoreFactory = (scope?: RequestScope) => ContentStore;
+
+/** `fetcher` with `signal` added to every call. */
+export function scopedFetcher(fetcher: Fetcher, signal?: AbortSignal): Fetcher {
+	if (!signal) return fetcher;
+	return (url, init) => fetcher(url, { ...init, signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal });
+}
 
 /** Refuses paths that could leave the store's root or confuse a URL. */
 export function safeContentPath(path: string): boolean {
