@@ -98,4 +98,27 @@ final class OtsoServerTests: XCTestCase {
         XCTAssertEqual(doc.details, ["tags": "a, b", "words": "120", "pinned": "Yes"])
         XCTAssertNil(doc.date)
     }
+
+    func testCaptureSendsIdAndDecodes() async throws {
+        let id = UUID(uuidString: "6F1C2A9E-8D4B-4C1E-9A57-2F0B3D6E1A44")!
+        let client = OtsoServerClient(api: api, token: "otso_t", transport: { [self] req in
+            XCTAssertEqual(req.httpMethod, "POST")
+            XCTAssertEqual(req.url?.path, "/api/v1/capture")
+            let body = try JSONSerialization.jsonObject(with: req.httpBody!) as! [String: String]
+            XCTAssertEqual(body["id"], "6f1c2a9e-8d4b-4c1e-9a57-2f0b3d6e1a44")
+            XCTAssertEqual(body["url"], "https://example.org/notes")
+            XCTAssertEqual(body["text"], "Try 75% hydration")
+            XCTAssertNil(body["title"])
+            return reply(req, #"{"capture":{"id":"6f1c2a9e-8d4b-4c1e-9a57-2f0b3d6e1a44","source":"capture","type":"bookmark","title":null,"text":"Try 75% hydration","url":"https://example.org/notes","date":"2026-11-29T04:12:00.000Z"}}"#, 201)
+        })
+        let saved = try await client.capture(id: id, text: "  Try 75% hydration\n", url: URL(string: "https://example.org/notes"), title: "  ")
+        XCTAssertEqual(saved.type, "bookmark")
+        XCTAssertEqual(saved.url?.host, "example.org")
+        XCTAssertNotNil(saved.date)
+    }
+
+    func testCaptureNeedsTextOrLink() async {
+        let client = OtsoServerClient(api: api, token: "otso_t", transport: { _ in XCTFail("nothing to send"); throw URLError(.badURL) })
+        do { _ = try await client.capture(text: "   "); XCTFail() } catch {}
+    }
 }
