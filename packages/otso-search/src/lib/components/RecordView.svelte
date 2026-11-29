@@ -21,8 +21,8 @@
   let error = $state<string | null>(null);
   let showAll = $state(false);
   let copied = $state('');
-  /** Which picture is showing: the record's own, its copy in the other library, or none. */
-  let photoStage = $state<'own' | 'twin' | 'none'>('own');
+  /** Which picture is showing: the preferred one, the fallback, or none. */
+  let photoStage = $state<'first' | 'second' | 'none'>('first');
 
   // Long records (a whole article, a long chat) open at this much text
   const PREVIEW_CHARS = 6000;
@@ -33,7 +33,7 @@
     const id = documentId;
     showAll = false;
     copied = '';
-    photoStage = 'own';
+    photoStage = 'first';
     if (id === null) {
       record = null;
       error = null;
@@ -92,6 +92,11 @@
     const content = text(record.content).trim();
     const twin = twinOf(record.photo_twin);
     const twinUrl = safeHref(twin?.url ?? '');
+    // Apple Photos often keeps only a small render on this Mac (originals
+    // stay in iCloud), so its Google copy, from the full original, is the
+    // better picture to show large. The other one is the fallback.
+    const order = twin ? (source === 'apple-photos' ? [twin, record] : [record, twin]) : [record];
+    const shown = photoStage === 'none' ? null : (order[photoStage === 'second' ? 1 : 0] ?? null);
     return {
       label: info.label,
       color: CATEGORIES[info.cat]?.color ?? '#737373',
@@ -104,8 +109,9 @@
       openLabel: OPEN_LABELS[safeHref(text(record.url)) ? source : (twin?.source ?? source)] ?? 'Open original',
       // A photo the server can't read (Apple Photos without Full Disk Access,
       // a Google photo missing from the zips) falls back to its other copy
-      photo: photoStage === 'twin' && twin ? photoSrc(twin, 'large') : photoSrc(record, 'large'),
-      thumb: photoStage === 'twin' && twin ? photoSrc(twin, 'thumb') : photoSrc(record, 'thumb'),
+      photo: shown ? photoSrc(shown, 'large') : null,
+      // The list already loaded this one, so it shows while the big one loads
+      thumb: photoSrc(record, 'thumb'),
       details: detailsOf(record.metadata)
     };
   });
@@ -180,7 +186,7 @@
           alt={view.title}
           decoding="async"
           style:background-image={view.thumb ? `url("${view.thumb}")` : undefined}
-          onerror={() => (photoStage = photoStage === 'own' && twinOf(record?.photo_twin) ? 'twin' : 'none')}
+          onerror={() => (photoStage = photoStage === 'first' && twinOf(record?.photo_twin) ? 'second' : 'none')}
         />
       </a>
     {/if}
