@@ -16,7 +16,13 @@ struct AppCommands: Commands {
         CommandMenu("Go") {
             Button("Vault") { store.tab = .vault }.keyboardShortcut("1")
             Button("Publish") { store.tab = .publish }.keyboardShortcut("2")
-            Button("Search") { store.tab = .search; store.searchFocused = true }.keyboardShortcut("f")
+            Button("Search") {
+                // Before iOS 18 there is no Search tab, and the Vault has the field.
+                if #available(iOS 18.0, *) { store.tab = .search } else { store.tab = .vault }
+                store.searchFocused = true
+            }
+            .keyboardShortcut("f")
+            .disabled(!store.otso.isConnected)
         }
     }
 }

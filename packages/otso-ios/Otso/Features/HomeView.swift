@@ -29,7 +29,8 @@ struct HomeView: View {
 
     var body: some View {
         List {
-            if kinds.count > 1 {
+            // Kept while a kind is picked, so a search that narrows the kinds can't hide the way back to All.
+            if kinds.count > 1 || kind != nil {
                 Section {
                     KindChips(kinds: kinds, total: allPosts.count, selected: $kind)
                 }

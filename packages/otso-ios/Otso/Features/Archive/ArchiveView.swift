@@ -144,7 +144,8 @@ struct ArchiveView: View {
         }
         .overlay { overlay }
         .navigationTitle(searchOnly ? "Search" : "Vault")
-        .modifier(SearchField(enabled: searchField && !searchOnly, text: Binding(get: { query }, set: { query = $0 })))
+        .modifier(SearchField(enabled: searchField && !searchOnly, text: Binding(get: { query }, set: { query = $0 }),
+                              focused: Binding(get: { store.searchFocused }, set: { store.searchFocused = $0 })))
         .toolbar {
             // On an iPhone with iOS 26, Capture is in the glass bar above the tabs instead.
             if server.canCapture, !searchOnly, !showsActionBar(sizeClass) {
@@ -285,8 +286,9 @@ struct ArchiveView: View {
 private struct SearchField: ViewModifier {
     let enabled: Bool
     @Binding var text: String
+    @Binding var focused: Bool
     @ViewBuilder func body(content: Content) -> some View {
-        if enabled { content.searchable(text: $text, prompt: "Search everything") } else { content }
+        if enabled { content.searchable(text: $text, isPresented: $focused, prompt: "Search everything") } else { content }
     }
 }
 
