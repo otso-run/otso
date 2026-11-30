@@ -60,7 +60,14 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var store = store
-        MainTabs(zoom: zoom)
+        Group {
+            // Until one half is set up, the Welcome screen offers both ways in.
+            if store.account == nil && !store.otso.isConnected {
+                NavigationStack { WelcomeView() }
+            } else {
+                MainTabs(zoom: zoom)
+            }
+        }
             .sheet(item: Binding(get: { store.otso.pending.map(PendingPairing.init) }, set: { if $0 == nil { store.otso.pending = nil } })) { item in
                 PairingSheet(pairing: item.pairing).environment(store)
             }

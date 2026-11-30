@@ -14,7 +14,7 @@ banner:
 import Planned from '../../../../components/Planned.astro';
 import Status from '../../../../components/Status.astro';
 
-The Otso app has two halves, each a tab: **Vault** searches the archive Otso keeps on your Mac, and **Publish** posts to your own website over Micropub. Either works on its own, and the other can be added later from its tab. On iPhone with iOS 26 a glass bar above the tabs holds the main action, Capture in Vault and New Post in Publish; on iPad and the Mac the tabs become a sidebar and those actions sit in the toolbar. It started as Quill Native, a native app based on the features of Aaron Parecki's [Quill](https://github.com/aaronpk/Quill), and moved into the Otso repository in November 2026. The code is in [`packages/otso-ios`](https://github.com/otso-run/otso/tree/main/packages/otso-ios).
+The Otso app has two halves, each a tab: **Vault** searches the archive Otso keeps on your Mac, and **Publish** posts to your own website over Micropub. Either works on its own: the first time you open the app, Welcome offers both, and the one you skip can be added later from its tab. On iPhone with iOS 26 a glass bar above the tabs holds the main action, Capture in Vault and New Post in Publish; on iPad and the Mac the tabs become a sidebar and those actions sit in the toolbar. It started as Quill Native, a native app based on the features of Aaron Parecki's [Quill](https://github.com/aaronpk/Quill), and moved into the Otso repository in November 2026. The code is in [`packages/otso-ios`](https://github.com/otso-run/otso/tree/main/packages/otso-ios).
 
 ## Publishing <Status is="in progress" />
 
@@ -44,7 +44,7 @@ The Vault tab connects to Otso Search on your Mac, alongside your website or on 
    otso pair
    ```
 
-2. Scan the code it shows with the phone's camera, or paste the link it prints in the Vault tab (or **Settings → Otso Server**), and confirm.
+2. In the app, choose **Pair with otso** (on Welcome, or in the Vault tab), then scan the code it shows or paste the link it prints, and confirm. You can also scan the code with the Camera app, or paste the link in **Settings → Otso Server**.
 
 `otso pair` makes a new token for the phone. Only a hash of it stays on the Mac, and the phone keeps it in the Keychain. Nothing goes through a cloud service: the phone talks straight to your Mac, so it needs to reach that address, for example over [Tailscale](https://tailscale.com/). `otso tokens` lists paired phones, and `otso tokens revoke <id>` removes one.
 
