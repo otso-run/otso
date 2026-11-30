@@ -389,8 +389,10 @@ public struct OtsoServerClient {
     }
 
     /// One day in the phone's time zone, from its first record to its last.
-    public func day(_ date: Date = Date(), timeZone: TimeZone = .current, limit: Int = 200) async throws -> OtsoDay {
-        try await get("day", OtsoServerClient.dayQuery(date, timeZone: timeZone) + [URLQueryItem(name: "limit", value: String(limit))])
+    /// `latest` asks for the last `limit` records of the day instead of the first, still in the order they happened.
+    public func day(_ date: Date = Date(), timeZone: TimeZone = .current, limit: Int = 200, latest: Bool = false) async throws -> OtsoDay {
+        try await get("day", OtsoServerClient.dayQuery(date, timeZone: timeZone) + [URLQueryItem(name: "limit", value: String(limit))]
+            + (latest ? [URLQueryItem(name: "latest", value: "1")] : []))
     }
 
     static func dayQuery(_ date: Date, timeZone: TimeZone) -> [URLQueryItem] {

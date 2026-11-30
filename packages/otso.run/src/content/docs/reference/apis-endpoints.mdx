@@ -31,6 +31,7 @@ Every route except discovery needs `Authorization: Bearer <token>`.
 | `GET /api/v1/search?q=&sources=&from=&to=&limit=&offset=` | read | Matching entries, counts per source, and the next page's offset |
 | `GET /api/v1/documents/{id}` | read | One entry in full |
 | `GET /api/v1/timeline?q=&sources=` | read | Counts per month and source |
+| `GET /api/v1/day?date=&tzOffset=&limit=&latest=` | read | Everything from one day in the order it happened, with counts per source. `latest=1` gives the day's last `limit` records instead of its first |
 | `GET /api/v1/on-this-day?date=&tzOffset=` | read | Entries from the same day in earlier years |
 | `GET /api/v1/sources` | read | Every source's name, label and category, size, date range, archived state and last sync |
 | `PUT /api/v1/sources/{name}/archived` | archive | Archive or unarchive a source |

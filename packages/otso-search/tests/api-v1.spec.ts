@@ -82,6 +82,17 @@ test.describe('Otso API v1', () => {
     expect(years.every((y: number) => y < 2026)).toBe(true);
   });
 
+  test('a day gives its first or its last records, in order', async ({ request }) => {
+    const { results } = await (await request.get('/api/v1/search?q=a&limit=1', { headers: auth(readOnly) })).json();
+    const date = String(results[0].date).slice(0, 10);
+    const day = (q: string) => request.get(`/api/v1/day?date=${date}&tzOffset=0${q}`, { headers: auth(readOnly) }).then((r) => r.json());
+    const whole = await day('&limit=2000');
+    const ids = (d: { entries: { id: string }[] }) => d.entries.map((e) => e.id);
+    expect(ids(await day('&limit=2'))).toEqual(ids(whole).slice(0, 2));
+    expect(ids(await day('&limit=2&latest=1'))).toEqual(ids(whole).slice(-2));
+    expect((await day('&limit=2&latest=1')).total).toBe(whole.total);
+  });
+
   test('archives with the archive scope only', async ({ request }) => {
     const { sources } = await (await request.get('/api/v1/sources', { headers: auth(readOnly) })).json();
     const name = sources[0].name;

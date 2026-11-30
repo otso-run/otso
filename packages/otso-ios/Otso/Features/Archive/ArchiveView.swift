@@ -90,7 +90,7 @@ struct ArchiveView: View {
                 }
                 if !searchOnly, let yesterday, !yesterday.entries.isEmpty {
                     Section("Yesterday") {
-                        ForEach(yesterday.entries.reversed().prefix(5)) { EntryLink(entry: $0, time: true) }
+                        ForEach(yesterday.entries.suffix(5).reversed()) { EntryLink(entry: $0, time: true) }
                         if yesterday.total > 5 {
                             NavigationLink("See All \(yesterday.total.formatted())") { DayView(date: Self.yesterdayDate) }
                                 .accessibilityIdentifier("vault.yesterday")
@@ -191,7 +191,7 @@ struct ArchiveView: View {
     private func loadDays() async {
         guard !searchOnly, server.offers("day"), let client = server.client else { return }
         async let now = try? client.day(Date())
-        async let before = try? client.day(Self.yesterdayDate)
+        async let before = try? client.day(Self.yesterdayDate, limit: 5, latest: true)
         let (t, y) = await (now, before)
         if let t { today = t }
         if let y { yesterday = y }
@@ -253,7 +253,8 @@ struct ArchiveView: View {
             let next = try await client.search(q, sources: source.map { [$0] } ?? [], from: month, to: month, sort: sort)
             guard !Task.isCancelled else { return }
             page = next; results = next.results; problem = nil; offlineSince = nil; unreachable = false
-            if !filtered { facets = next.facets; total = next.total; cache.saveSearch(next) }
+            if source == nil, month == nil { facets = next.facets; total = next.total }
+            if !filtered { cache.saveSearch(next) }
         } catch is CancellationError {
         } catch {
             guard !Task.isCancelled else { return }
@@ -266,7 +267,10 @@ struct ArchiveView: View {
     private func loadMore() async {
         guard offlineSince == nil, let page, let offset = page.nextOffset, !loadingMore, let client = server.client else { return }
         loadingMore = true; defer { loadingMore = false }
-        if let next = try? await client.search(page.query, sources: source.map { [$0] } ?? [], from: month, to: month, sort: sort, offset: offset), next.query == trimmed {
+        // A page for a selection that has since changed is dropped.
+        let key = (page.query, source, month, sort)
+        if let next = try? await client.search(key.0, sources: key.1.map { [$0] } ?? [], from: key.2, to: key.2, sort: key.3, offset: offset),
+           next.query == trimmed, key.1 == source, key.2 == month, key.3 == sort {
             self.page = next
             results += next.results.filter { r in !results.contains { $0.id == r.id } }
         }

@@ -58,7 +58,7 @@ struct DayView: View {
     }
 
     private func step(_ days: Int) {
-        guard let next = calendar.date(byAdding: .day, value: days, to: date), next <= Date() else { return }
+        guard let next = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: date)), next <= Date() else { return }
         day = nil; problem = nil; date = next
     }
 

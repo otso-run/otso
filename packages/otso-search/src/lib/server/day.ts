@@ -9,7 +9,7 @@ export interface Day {
   /** Everything recorded that day, which can be more than `entries` holds. */
   total: number;
   sources: { source: string; count: number }[];
-  /** In the order they happened. */
+  /** In the order they happened. With `latest`, the last `limit` of the day, still in that order. */
   entries: Entry[];
   /** The same day in earlier years, when asked for. */
   years?: OnThisDayYear[];
@@ -37,7 +37,8 @@ export async function readDay(
   range: DayRange,
   tzOffsetMinutes: number,
   limit: number,
-  perYear = 0
+  perYear = 0,
+  latest = false
 ): Promise<Day> {
   const { start, end } = range;
 
@@ -50,7 +51,7 @@ export async function readDay(
       `SELECT search_entries.content_rowid AS id, search_entries.source, search_entries.entry_type,
               search_entries.title, substr(search_entries.content, 1, 200) AS snippet,
               search_entries.ts, search_entries.url, search_entries.external_id
-       FROM (SELECT rowid AS r, ts FROM search_entry_map WHERE ts >= ? AND ts < ? ORDER BY ts ASC LIMIT ?) page
+       FROM (SELECT rowid AS r, ts FROM search_entry_map WHERE ts >= ? AND ts < ? ORDER BY ts ${latest ? 'DESC' : 'ASC'} LIMIT ?) page
        CROSS JOIN search_entries ON search_entries.rowid = page.r
        ORDER BY page.ts ASC`,
       [start, end, limit]
