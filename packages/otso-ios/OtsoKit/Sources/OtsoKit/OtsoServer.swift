@@ -126,6 +126,17 @@ public struct OtsoOnThisDay: Codable, Equatable, Sendable {
     public var years: [OtsoDayYear]
 }
 
+/// Everything from one day, in the order it happened, with a count per source.
+public struct OtsoDay: Codable, Equatable, Sendable {
+    public var date: String
+    public var total: Int
+    public var sources: [OtsoFacet]
+    public var entries: [OtsoEntry]
+    public init(date: String, total: Int, sources: [OtsoFacet], entries: [OtsoEntry]) {
+        self.date = date; self.total = total; self.sources = sources; self.entries = entries
+    }
+}
+
 public struct OtsoSource: Decodable, Identifiable, Equatable, Sendable {
     public struct LastSync: Decodable, Equatable, Sendable {
         public var at: Date?
@@ -324,6 +335,11 @@ public struct OtsoServerClient {
     /// The same day as `date` in the phone's time zone, in earlier years.
     public func onThisDay(_ date: Date = Date(), timeZone: TimeZone = .current, limit: Int = 20) async throws -> OtsoOnThisDay {
         try await get("on-this-day", OtsoServerClient.dayQuery(date, timeZone: timeZone) + [URLQueryItem(name: "limit", value: String(limit))])
+    }
+
+    /// One day in the phone's time zone, from its first record to its last.
+    public func day(_ date: Date = Date(), timeZone: TimeZone = .current, limit: Int = 200) async throws -> OtsoDay {
+        try await get("day", OtsoServerClient.dayQuery(date, timeZone: timeZone) + [URLQueryItem(name: "limit", value: String(limit))])
     }
 
     static func dayQuery(_ date: Date, timeZone: TimeZone) -> [URLQueryItem] {

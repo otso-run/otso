@@ -3,7 +3,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 import email.parser, email.policy, json, time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 LOG=Path('/private/tmp/otso-fixture-requests.jsonl')
 POSTS=[
@@ -18,6 +18,12 @@ ENTRIES=[
     {'id':1,'source':'notes','type':'note','title':'Sourdough starter, day 4','snippet':'Fed the <mark>starter</mark> at 9 and it doubled by noon','date':'2021-11-29T15:00:00.000Z','url':None},
     {'id':2,'source':'safari','type':'visit','title':'Bread hydration calculator','snippet':'baker’s percentages for a 75% <mark>dough</mark>','date':'2019-11-29T20:12:00.000Z','url':'https://example.com/hydration'},
     {'id':3,'source':'photos','type':'photo','title':'Prospect Park, first snow','snippet':'','date':'2019-11-29T17:40:00.000Z','url':None},
+]
+DAY_ENTRIES=[
+    {'source':'notes','type':'note','title':'Starter feeding schedule','snippet':'Bump hydration to 78% and feed at 9pm','url':None},
+    {'source':'music','type':'play','title':'Quiet Rivers','snippet':'The Northern Tides','url':None},
+    {'source':'safari','type':'visit','title':'Analog Notebooks','snippet':'','url':'https://example.org/notebooks'},
+    {'source':'music','type':'play','title':'Slow Light','snippet':'The Northern Tides','url':None},
 ]
 SOURCES=[
     {'name':'notes','total':4210,'undated':0,'firstDate':'2012-02-01','lastDate':'2026-11-28','archived':False,'lastSync':{'at':'2026-11-29T03:00:00Z','ok':True,'device':'studio-mac'}},
@@ -40,7 +46,7 @@ class Handler(BaseHTTPRequestHandler):
         path=urlparse(self.path).path; query=parse_qs(urlparse(self.path).query)
         if path=='/.well-known/otso': self.reply({'otso':{'api':'http://localhost:8765/api/v1','versions':[1]}}); return
         if self.headers.get('Authorization')!='Bearer otso_fixture': self.reply({'error':{'code':'unauthorized','message':'Unknown token'}},401); return
-        if path=='/api/v1': self.reply({'version':1,'server':'otso-search','features':['search','documents','timeline','on-this-day','sources','archive','capture','capture-media','sync','schedule'],'token':{'id':'fixture1','name':'Phone','scopes':['read','archive','capture','sync']}})
+        if path=='/api/v1': self.reply({'version':1,'server':'otso-search','features':['search','documents','timeline','on-this-day','day','sources','archive','capture','capture-media','sync','schedule'],'token':{'id':'fixture1','name':'Phone','scopes':['read','archive','capture','sync']}})
         elif path=='/api/v1/sync' and method=='POST':
             SYNC.update({'running':True,'startedAt':now(),'finishedAt':None,'ok':None,'output':[],'until':time.time()+3})
             self.reply({'sync':public(SYNC)},202)
@@ -61,6 +67,14 @@ class Handler(BaseHTTPRequestHandler):
         elif path=='/api/v1/on-this-day':
             years=sorted({int(e['date'][:4]) for e in ENTRIES})
             self.reply({'date':query.get('date',[''])[0],'tzOffset':0,'years':[{'year':y,'count':sum(1 for e in ENTRIES if e['date'].startswith(str(y))),'entries':[e for e in ENTRIES if e['date'].startswith(str(y))]} for y in years]})
+        elif path=='/api/v1/day':
+            # Today and yesterday get made-up records at fixed times, so the Vault home has something to show.
+            date=query.get('date',[''])[0]; tz=int(query.get('tzOffset',['0'])[0])
+            today=(datetime.now(timezone.utc)+timedelta(minutes=tz)).date()
+            entries=[e for e in ENTRIES if e['date'][:10]==date]
+            if date in (today.isoformat(),(today-timedelta(days=1)).isoformat()):
+                entries=[{**e,'id':100+i if date==today.isoformat() else 200+i,'date':f'{date}T{h:02d}:00:00.000Z'} for i,(e,h) in enumerate(zip(DAY_ENTRIES,(13,15,17,19)))]
+            self.reply({'date':date,'total':len(entries),'sources':[{'source':s,'count':sum(1 for e in entries if e['source']==s)} for s in sorted({e['source'] for e in entries})],'entries':entries,'tzOffset':tz})
         elif path=='/api/v1/sources': self.reply({'sources':SOURCES})
         elif path.startswith('/api/v1/sources/') and path.endswith('/archived') and method=='PUT':
             name=path.split('/')[4]; value=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or b'{}').get('archived',False)

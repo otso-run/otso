@@ -475,6 +475,25 @@ extension OtsoUITests {
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Sample entry")).firstMatch.waitForExistence(timeout: 5))
     }
 
+    func testVaultHomeShowsTodayAndStepsThroughDays() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--fixture", "--otso-fixture"]
+        app.launch()
+        openTab("Vault", in: app)
+        let today = app.buttons["vault.today"]
+        guard today.waitForExistence(timeout: 8) else { throw XCTSkip("Start scripts/fixture_server.py for the Vault home test.") }
+        // Yesterday's records are listed under Today's tiles and On This Day.
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Analog Notebooks")).firstMatch.waitForExistence(timeout: 5))
+        today.tap()
+        let previous = app.buttons["day.previous"], next = app.buttons["day.next"]
+        XCTAssertTrue(previous.waitForExistence(timeout: 5))
+        XCTAssertFalse(next.isEnabled, "There is no day after today")
+        XCTAssertTrue(row("Starter feeding schedule", in: app).waitForExistence(timeout: 5))
+        previous.tap()
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: next)
+        waitForExpectations(timeout: 5)
+    }
+
     func testCaptureFromArchive() throws {
         let app = XCUIApplication()
         app.launchArguments = ["--fixture", "--otso-fixture"]

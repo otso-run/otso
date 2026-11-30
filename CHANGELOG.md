@@ -8,6 +8,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Changed
 
+- The Vault opens on a home: Today shows what your busiest sources recorded so far, then On This Day, with how many records each earlier year has, then yesterday's last few records. Each opens the whole day, listed in the order it happened, and you can step to the day before or after. [#PR3]
 - The iPhone, iPad and Mac app opens on a Welcome screen with its two ways in, pairing with otso for the Vault or signing in to your website to publish, instead of the sign-in form. Pair with otso shows the steps, scans the code `otso pair` shows with the camera, and takes a pasted link; the link is still shown for you to confirm before anything connects. [#132](https://github.com/otso-run/otso/pull/132)
 - The iPhone, iPad and Mac app is organised as two tabs, Vault (your archive on the Mac) and Publish (your website), plus a Search tab. You no longer have to sign in to a website first: until you sign in, Publish shows the sign-in form, and until you pair, Vault shows how to pair. On iPhone with iOS 26 the tabs are a Liquid Glass bar with Capture or New Post in a glass bar above it; on iPad and the Mac they become a sidebar. The share sheet's Keep in Archive button is now Save to Vault. [#122](https://github.com/otso-run/otso/pull/122)
 

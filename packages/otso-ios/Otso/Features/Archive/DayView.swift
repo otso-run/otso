@@ -1,0 +1,82 @@
+import SwiftUI
+import OtsoKit
+
+/// Everything from one day, in the order it happened. The arrows step to the day before or after.
+struct DayView: View {
+    @Environment(AppStore.self) private var store
+    @State var date: Date
+    @State private var day: OtsoDay?
+    @State private var problem: String?
+
+    private var calendar: Calendar { .current }
+    private var isToday: Bool { calendar.isDateInToday(date) }
+
+    var body: some View {
+        List {
+            if let day, !day.sources.isEmpty {
+                Section {
+                    Text(summary(day)).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            if let day {
+                Section {
+                    ForEach(day.entries) { EntryLink(entry: $0, time: true) }
+                    if day.total > day.entries.count {
+                        Text("\((day.total - day.entries.count).formatted()) more that day").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .overlay {
+            if let problem, day == nil {
+                ContentUnavailableView {
+                    Label("Can’t Reach Otso", systemImage: "wifi.exclamationmark")
+                } description: { Text(problem) } actions: {
+                    Button("Try Again") { Task { await load() } }
+                }
+            } else if day == nil {
+                ProgressView()
+            } else if day?.entries.isEmpty == true {
+                ContentUnavailableView("Nothing This Day", systemImage: "calendar", description: Text("otso has nothing from \(date.formatted(.dateTime.month(.wide).day().year()))."))
+            }
+        }
+        .navigationTitle(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button("Day Before", systemImage: "chevron.left") { step(-1) }
+                    .keyboardShortcut("[", modifiers: .command)
+                    .accessibilityIdentifier("day.previous")
+                Button("Day After", systemImage: "chevron.right") { step(1) }
+                    .keyboardShortcut("]", modifiers: .command)
+                    .disabled(isToday)
+                    .accessibilityIdentifier("day.next")
+            }
+        }
+        .task(id: calendar.startOfDay(for: date)) { await load() }
+        .refreshable { await load() }
+    }
+
+    private func step(_ days: Int) {
+        guard let next = calendar.date(byAdding: .day, value: days, to: date), next <= Date() else { return }
+        day = nil; problem = nil; date = next
+    }
+
+    private func summary(_ day: OtsoDay) -> String {
+        let top = day.sources.prefix(4).map { "\($0.source) \($0.count.formatted())" }.joined(separator: ", ")
+        return "\(day.total.formatted()) \(day.total == 1 ? "record" : "records") · \(top)"
+    }
+
+    private func load() async {
+        guard let client = store.otso.client else { return }
+        do {
+            let fresh = try await client.day(date)
+            guard !Task.isCancelled else { return }
+            day = fresh; problem = nil
+        } catch is CancellationError {
+        } catch {
+            guard !Task.isCancelled else { return }
+            problem = error.localizedDescription
+        }
+    }
+}

@@ -21,6 +21,9 @@ struct ArchiveView: View {
     @State private var searching = false
     @State private var loadingMore = false
     @State private var day: OtsoOnThisDay?
+    /// The Vault home: today so far and yesterday, when the server offers whole days.
+    @State private var today: OtsoDay?
+    @State private var yesterday: OtsoDay?
     @State private var problem: String?
     /// When the Mac can't be reached: when what's shown was saved.
     @State private var offlineSince: Date?
@@ -47,6 +50,14 @@ struct ArchiveView: View {
                         ForEach(savedSearches, id: \.self) { q in Button(q) { query = q } }
                     }
                 }
+                if !searchOnly, let today, !today.entries.isEmpty {
+                    Section {
+                        NavigationLink { DayView(date: Date()) } label: { TodayTiles(day: today) }
+                            .accessibilityIdentifier("vault.today")
+                    } header: {
+                        Text("Today · \(Date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))")
+                    }
+                }
                 if !searchOnly, server.offers("sources") {
                     Section {
                         NavigationLink { SourcesView() } label: { Label("Sources", systemImage: "tray.2") }
@@ -58,10 +69,23 @@ struct ArchiveView: View {
                         Section {
                             ForEach(year.entries) { EntryLink(entry: $0) }
                             if year.count > year.entries.count {
-                                Text("\(year.count - year.entries.count) more that day").font(.footnote).foregroundStyle(.secondary)
+                                if server.offers("day"), let date = Calendar.current.date(byAdding: .year, value: year.year - Calendar.current.component(.year, from: Date()), to: Date()) {
+                                    NavigationLink("See All \(year.count.formatted()) That Day") { DayView(date: date) }
+                                } else {
+                                    Text("\(year.count - year.entries.count) more that day").font(.footnote).foregroundStyle(.secondary)
+                                }
                             }
                         } header: {
-                            Text(yearTitle(year.year))
+                            Text(yearTitle(year.year, count: year.count))
+                        }
+                    }
+                }
+                if !searchOnly, let yesterday, !yesterday.entries.isEmpty {
+                    Section("Yesterday") {
+                        ForEach(yesterday.entries.reversed().prefix(5)) { EntryLink(entry: $0, time: true) }
+                        if yesterday.total > 5 {
+                            NavigationLink("See All \(yesterday.total.formatted())") { DayView(date: Self.yesterdayDate) }
+                                .accessibilityIdentifier("vault.yesterday")
                         }
                     }
                 }
@@ -92,8 +116,9 @@ struct ArchiveView: View {
         }
         .task(id: trimmed) { await search() }
         .task { await loadDay() }
+        .task { await loadDays() }
         .task { if server.info == nil { await server.refresh() } }
-        .refreshable { await server.refresh(); await loadDay(); await search() }
+        .refreshable { await server.refresh(); await loadDay(); await loadDays(); await search() }
     }
 
     @ViewBuilder private var overlay: some View {
@@ -109,14 +134,26 @@ struct ArchiveView: View {
             if searching { ProgressView() } else if page != nil { ContentUnavailableView.search(text: trimmed) }
         } else if searchOnly, trimmed.isEmpty, savedSearches.isEmpty {
             ContentUnavailableView("Search Everything", systemImage: "magnifyingglass", description: Text("Notes, messages, pages you visited, music, and every other source otso keeps."))
-        } else if !searchOnly, trimmed.isEmpty, let day, day.years.isEmpty {
+        } else if !searchOnly, trimmed.isEmpty, let day, day.years.isEmpty, today?.entries.isEmpty ?? true, yesterday?.entries.isEmpty ?? true {
             ContentUnavailableView("Nothing on This Day", systemImage: "calendar", description: Text("Nothing from earlier years on \(Date().formatted(.dateTime.month(.wide).day())) yet. Search above to find anything."))
         }
     }
 
-    private func yearTitle(_ year: Int) -> String {
+    private func yearTitle(_ year: Int, count: Int) -> String {
         let ago = Calendar.current.component(.year, from: Date()) - year
-        return "\(String(year)) · \(ago == 1 ? "1 year ago" : "\(ago) years ago")"
+        return "\(String(year)) · \(ago == 1 ? "1 year ago" : "\(ago) years ago") · \(count == 1 ? "1 record" : "\(count.formatted()) records")"
+    }
+
+    private static var yesterdayDate: Date { Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date() }
+
+    /// Today so far and yesterday. Not saved for offline: they change through the day.
+    private func loadDays() async {
+        guard !searchOnly, server.offers("day"), let client = server.client else { return }
+        async let now = try? client.day(Date())
+        async let before = try? client.day(Self.yesterdayDate)
+        let (t, y) = await (now, before)
+        if let t { today = t }
+        if let y { yesterday = y }
     }
 
     private func summary(_ page: OtsoSearchPage) -> String {
@@ -183,13 +220,16 @@ private struct SearchField: ViewModifier {
 /// A result row that opens the whole entry.
 struct EntryLink: View {
     let entry: OtsoEntry
+    /// Show the time of day instead of the date, in a list of one day.
+    var time = false
     var body: some View {
-        NavigationLink { DocumentView(entry: entry) } label: { EntryRow(entry: entry) }
+        NavigationLink { DocumentView(entry: entry) } label: { EntryRow(entry: entry, time: time) }
     }
 }
 
 struct EntryRow: View {
     let entry: OtsoEntry
+    var time = false
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(entry.title.isEmpty ? OtsoSnippet.plain(entry.snippet) : entry.title)
@@ -203,7 +243,10 @@ struct EntryRow: View {
             }
             HStack(spacing: 6) {
                 Text(entry.source)
-                if let date = entry.date { Text(date, format: .dateTime.year().month(.abbreviated).day()) }
+                if let date = entry.date {
+                    if time { Text(date, format: .dateTime.hour().minute()) }
+                    else { Text(date, format: .dateTime.year().month(.abbreviated).day()) }
+                }
             }
             .font(.caption)
             .foregroundStyle(.tertiary)
@@ -218,5 +261,31 @@ struct EntryRow: View {
             if part.highlighted { run.font = .subheadline.weight(.semibold); run.foregroundColor = .primary }
             text += run
         }
+    }
+}
+
+/// Today so far, a tile for each of the busiest sources.
+struct TodayTiles: View {
+    let day: OtsoDay
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+            ForEach(day.sources.prefix(4), id: \.source) { facet in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(facet.source).font(.caption.weight(.semibold)).foregroundStyle(.tint)
+                    Text(facet.count == 1 ? "1 record" : "\(facet.count.formatted()) records").font(.headline)
+                    if let latest = day.entries.last(where: { $0.source == facet.source }) {
+                        Text(latest.title.isEmpty ? OtsoSnippet.plain(latest.snippet) : latest.title)
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .background(Color(uiColor: .tertiarySystemFill), in: .rect(cornerRadius: 12))
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Today so far: \(day.total) records")
     }
 }
