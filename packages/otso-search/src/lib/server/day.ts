@@ -18,6 +18,8 @@ export interface Day {
 /** Which records of a busy day to send: the first (the default), the last, or those nearest a moment. */
 export interface DayPick {
   latest?: boolean;
+  /** Skip this many from the start, to page through a busy day. */
+  offset?: number;
   /** Unix seconds; half the records from before or at it, half from after. */
   around?: number;
 }
@@ -56,7 +58,7 @@ export async function readDay(
           `SELECT * FROM (${ids} AND ts <= ? ORDER BY ts DESC LIMIT ?) UNION ALL SELECT * FROM (${ids} AND ts > ? ORDER BY ts ASC LIMIT ?)`,
           [start, end, pick.around, Math.ceil(limit / 2), start, end, pick.around, Math.floor(limit / 2)]
         ]
-      : [`${ids} ORDER BY ts ${pick.latest ? 'DESC' : 'ASC'} LIMIT ?`, [start, end, limit]];
+      : [`${ids} ORDER BY ts ${pick.latest ? 'DESC' : 'ASC'} LIMIT ? OFFSET ?`, [start, end, limit, pick.offset ?? 0]];
 
   const [sources, rows, years] = await Promise.all([
     query<{ source: string; count: number }[]>(

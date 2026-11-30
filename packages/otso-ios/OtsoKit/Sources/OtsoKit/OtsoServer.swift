@@ -389,10 +389,11 @@ public struct OtsoServerClient {
     }
 
     /// One day in the phone's time zone, from its first record to its last.
-    /// `latest` asks for the last `limit` records of the day instead of the first, and `around` for the `limit` nearest
+    /// `offset` pages through a busy day. `latest` asks for the last `limit` records of the day instead of the first, and `around` for the `limit` nearest
     /// that moment; either way they come in the order they happened.
-    public func day(_ date: Date = Date(), timeZone: TimeZone = .current, limit: Int = 200, latest: Bool = false, around: Date? = nil) async throws -> OtsoDay {
+    public func day(_ date: Date = Date(), timeZone: TimeZone = .current, limit: Int = 200, offset: Int = 0, latest: Bool = false, around: Date? = nil) async throws -> OtsoDay {
         try await get("day", OtsoServerClient.dayQuery(date, timeZone: timeZone) + [URLQueryItem(name: "limit", value: String(limit))]
+            + (offset > 0 ? [URLQueryItem(name: "offset", value: String(offset))] : [])
             + (latest ? [URLQueryItem(name: "latest", value: "1")] : [])
             + (around.map { [URLQueryItem(name: "around", value: String(Int($0.timeIntervalSince1970)))] } ?? []))
     }

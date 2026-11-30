@@ -7,6 +7,7 @@ struct DayView: View {
     @State var date: Date
     @State private var day: OtsoDay?
     @State private var problem: String?
+    @State private var loadingMore = false
 
     private var calendar: Calendar { .current }
     private var isToday: Bool { calendar.isDateInToday(date) }
@@ -20,9 +21,13 @@ struct DayView: View {
             }
             if let day {
                 Section {
-                    ForEach(day.entries) { EntryLink(entry: $0, time: true) }
+                    ForEach(day.entries) { entry in
+                        EntryLink(entry: entry, time: true)
+                            .onAppear { if entry.id == day.entries.last?.id { Task { await loadMore() } } }
+                    }
                     if day.total > day.entries.count {
-                        Text("\((day.total - day.entries.count).formatted()) more that day").font(.footnote).foregroundStyle(.secondary)
+                        if loadingMore { ProgressView().frame(maxWidth: .infinity) }
+                        else { Button("Show More") { Task { await loadMore() } }.accessibilityIdentifier("day.more") }
                     }
                 }
             }
@@ -65,6 +70,15 @@ struct DayView: View {
     private func summary(_ day: OtsoDay) -> String {
         let top = day.sources.prefix(4).map { "\($0.source) \($0.count.formatted())" }.joined(separator: ", ")
         return "\(day.total.formatted()) \(day.total == 1 ? "record" : "records") · \(top)"
+    }
+
+    /// The next part of a day with more than one page.
+    private func loadMore() async {
+        guard let current = day, current.total > current.entries.count, !loadingMore, let client = store.otso.client else { return }
+        loadingMore = true; defer { loadingMore = false }
+        let shown = date
+        guard let next = try? await client.day(shown, offset: current.entries.count), shown == date, day?.entries.count == current.entries.count else { return }
+        day?.entries += next.entries.filter { e in !current.entries.contains { $0.id == e.id } }
     }
 
     private func load() async {

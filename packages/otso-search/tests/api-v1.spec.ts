@@ -90,6 +90,7 @@ test.describe('Otso API v1', () => {
     const ids = (d: { entries: { id: string }[] }) => d.entries.map((e) => e.id);
     expect(ids(await day('&limit=2'))).toEqual(ids(whole).slice(0, 2));
     expect(ids(await day('&limit=2&latest=1'))).toEqual(ids(whole).slice(-2));
+    expect(ids(await day('&limit=2&offset=1'))).toEqual(ids(whole).slice(1, 3));
     expect((await day('&limit=2&latest=1')).total).toBe(whole.total);
     const middle = whole.entries[Math.floor(whole.entries.length / 2)];
     const at = Math.floor(new Date(middle.date).getTime() / 1000);

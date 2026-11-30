@@ -91,7 +91,9 @@ class Handler(BaseHTTPRequestHandler):
                 at=datetime.fromtimestamp(int(around),timezone.utc)
                 when=lambda e: abs((datetime.fromisoformat(e['date'].replace('Z','+00:00'))-at).total_seconds())
                 keep={id(e) for e in sorted(entries,key=when)[:limit]}; entries=[e for e in entries if id(e) in keep]
-            else: entries=entries[-limit:] if query.get('latest',['0'])[0]=='1' else entries[:limit]
+            else:
+                offset=int(query.get('offset',['0'])[0])
+                entries=entries[-limit:] if query.get('latest',['0'])[0]=='1' else entries[offset:offset+limit]
             self.reply({'date':date,'total':total,'sources':[{'source':s,'count':sum(1 for e in entries if e['source']==s)} for s in sorted({e['source'] for e in entries})],'entries':entries,'tzOffset':tz})
         elif path=='/api/v1/sources': self.reply({'sources':SOURCES})
         elif path.startswith('/api/v1/sources/') and path.endswith('/archived') and method=='PUT':
