@@ -60,7 +60,18 @@ class Handler(BaseHTTPRequestHandler):
         elif path=='/api/v1/schedule': self.reply({'schedule':SCHEDULE})
         elif path=='/api/v1/search':
             q=query.get('q',[''])[0].lower(); hits=[e for e in ENTRIES if q in (e['title']+e['snippet']).lower()]
-            self.reply({'query':query.get('q',[''])[0],'results':hits,'facets':[{'source':s,'count':sum(1 for e in hits if e['source']==s)} for s in sorted({e['source'] for e in hits})],'total':len(hits),'nextOffset':None})
+            facets=[{'source':s,'count':sum(1 for e in hits if e['source']==s)} for s in sorted({e['source'] for e in hits})]
+            sources=[s for s in query.get('sources',[''])[0].split(',') if s]
+            if sources: hits=[e for e in hits if e['source'] in sources]
+            if 'from' in query: hits=[e for e in hits if e['date'][:7]>=query['from'][0]]
+            if 'to' in query: hits=[e for e in hits if e['date'][:7]<=query['to'][0]]
+            if query.get('sort',[''])[0] in ('newest','oldest'): hits=sorted(hits,key=lambda e:e['date'],reverse=query['sort'][0]=='newest')
+            self.reply({'query':query.get('q',[''])[0],'results':hits,'facets':facets,'total':len(hits),'nextOffset':None})
+        elif path=='/api/v1/timeline':
+            q=query.get('q',[''])[0].lower(); hits=[e for e in ENTRIES if q in (e['title']+e['snippet']).lower()]
+            months=sorted({(e['date'][:7],e['source']) for e in hits})
+            buckets=[{'month':m,'source':s,'count':sum(1 for e in hits if e['date'][:7]==m and e['source']==s)} for m,s in months]
+            self.reply({'months':buckets,'first':months[0][0] if months else None,'last':months[-1][0] if months else None,'totals':[]})
         elif path.startswith('/api/v1/documents/'):
             e=next((e for e in ENTRIES if str(e['id'])==path.rsplit('/',1)[1]),None)
             self.reply({**e,'content':e['title']+'\n\nSample entry from the fixture server.','metadata':{'tags':['baking']}} if e else {'error':{'code':'not_found','message':'No entry'}},200 if e else 404)

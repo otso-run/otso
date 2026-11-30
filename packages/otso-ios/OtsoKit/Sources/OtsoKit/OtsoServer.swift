@@ -126,6 +126,35 @@ public struct OtsoOnThisDay: Codable, Equatable, Sendable {
     public var years: [OtsoDayYear]
 }
 
+public enum OtsoSort: String, CaseIterable, Sendable { case relevance, newest, oldest }
+
+/// Entry counts per month and source.
+public struct OtsoTimeline: Decodable, Equatable, Sendable {
+    public struct Bucket: Decodable, Equatable, Sendable { public var month: String; public var source: String; public var count: Int }
+    public struct Month: Equatable, Sendable, Identifiable { public var month: String; public var count: Int; public var id: String { month } }
+    public var months: [Bucket]
+    public var first: String?
+    public var last: String?
+
+    public init(months: [Bucket], first: String?, last: String?) { self.months = months; self.first = first; self.last = last }
+
+    /// Every month from the first to the last, empty ones included, with all sources added up.
+    public var perMonth: [Month] {
+        guard let first, let last, first <= last else { return [] }
+        var counts: [String: Int] = [:]
+        for b in months { counts[b.month, default: 0] += b.count }
+        var out: [Month] = []
+        var (y, m) = (Int(first.prefix(4)) ?? 0, Int(first.suffix(2)) ?? 1)
+        while out.count < 1200 {
+            let key = String(format: "%04d-%02d", y, m)
+            out.append(Month(month: key, count: counts[key] ?? 0))
+            if key >= last { break }
+            m += 1; if m > 12 { m = 1; y += 1 }
+        }
+        return out
+    }
+}
+
 /// Everything from one day, in the order it happened, with a count per source.
 public struct OtsoDay: Codable, Equatable, Sendable {
     public var date: String
@@ -324,10 +353,21 @@ public struct OtsoServerClient {
 
     public func info() async throws -> OtsoServerInfo { try await get("") }
 
-    public func search(_ query: String, sources: [String] = [], limit: Int = 50, offset: Int = 0) async throws -> OtsoSearchPage {
+    /// `from` and `to` are months like 2024-03; `sort` is relevance (the default), newest or oldest.
+    public func search(_ query: String, sources: [String] = [], from: String? = nil, to: String? = nil, sort: OtsoSort = .relevance, limit: Int = 50, offset: Int = 0) async throws -> OtsoSearchPage {
         var items = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "limit", value: String(limit)), URLQueryItem(name: "offset", value: String(offset))]
         if !sources.isEmpty { items.append(URLQueryItem(name: "sources", value: sources.joined(separator: ","))) }
+        if let from { items.append(URLQueryItem(name: "from", value: from)) }
+        if let to { items.append(URLQueryItem(name: "to", value: to)) }
+        if sort != .relevance { items.append(URLQueryItem(name: "sort", value: sort.rawValue)) }
         return try await get("search", items)
+    }
+
+    /// How many entries each month has, for a query.
+    public func timeline(_ query: String, sources: [String] = []) async throws -> OtsoTimeline {
+        var items = [URLQueryItem(name: "q", value: query)]
+        if !sources.isEmpty { items.append(URLQueryItem(name: "sources", value: sources.joined(separator: ","))) }
+        return try await get("timeline", items)
     }
 
     public func document(_ id: Int) async throws -> OtsoDocument { try await get("documents/\(id)") }

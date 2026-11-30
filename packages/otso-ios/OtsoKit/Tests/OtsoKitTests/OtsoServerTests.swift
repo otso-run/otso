@@ -82,6 +82,27 @@ final class OtsoServerTests: XCTestCase {
         XCTAssertEqual(day.entries.map(\.id), [1, 2])
     }
 
+    func testSearchFiltersAndSorts() async throws {
+        let client = OtsoServerClient(api: api, token: "otso_t", transport: { [self] req in
+            let q = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)!.queryItems!
+            XCTAssertEqual(q.first { $0.name == "from" }?.value, "2019-11")
+            XCTAssertEqual(q.first { $0.name == "to" }?.value, "2019-11")
+            XCTAssertEqual(q.first { $0.name == "sort" }?.value, "newest")
+            return reply(req, #"{"query":"x","results":[],"facets":[],"total":0,"nextOffset":null}"#)
+        })
+        _ = try await client.search("x", from: "2019-11", to: "2019-11", sort: .newest)
+    }
+
+    func testTimelineFillsEmptyMonths() async throws {
+        let client = OtsoServerClient(api: api, token: "otso_t", transport: { [self] req in
+            XCTAssertEqual(req.url?.path, "/api/v1/timeline")
+            return reply(req, #"{"months":[{"month":"2019-11","source":"notes","count":2},{"month":"2019-11","source":"safari","count":1},{"month":"2020-02","source":"notes","count":4}],"first":"2019-11","last":"2020-02","totals":[{"source":"notes","count":6}]}"#)
+        })
+        let t = try await client.timeline("dough")
+        XCTAssertEqual(t.perMonth.map(\.month), ["2019-11", "2019-12", "2020-01", "2020-02"])
+        XCTAssertEqual(t.perMonth.map(\.count), [3, 0, 0, 4])
+    }
+
     func testSourcesAndArchive() async throws {
         let client = OtsoServerClient(api: api, token: "otso_t", transport: { [self] req in
             if req.httpMethod == "PUT" {

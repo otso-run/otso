@@ -48,7 +48,7 @@ The Vault tab connects to Otso Search on your Mac, alongside your website or on 
 
 `otso pair` makes a new token for the phone. Only a hash of it stays on the Mac, and the phone keeps it in the Keychain. Nothing goes through a cloud service: the phone talks straight to your Mac, so it needs to reach that address, for example over [Tailscale](https://tailscale.com/). `otso tokens` lists paired phones, and `otso tokens revoke <id>` removes one.
 
-- **Search** everything Otso has saved from the Search tab, with matches highlighted, and open any entry in full.
+- **Search** everything Otso has saved from the Search tab, with matches highlighted, and open any entry in full. Chips above the results narrow them to one source, a timeline of matches per month narrows them to a month, and Newest or Oldest lists them by day.
 - **Today** at the top of the Vault: what each of your busiest sources recorded so far today, and below On This Day, yesterday's last few records.
 - **On this day**: the same day in earlier years, across all your sources.
 - **A day** in full: open Today, See All under Yesterday, or See All under an earlier year to list everything from that day in the order it happened, and step to the day before or after with the arrows (⌘[ and ⌘] on a keyboard). This needs an Otso Search that offers `GET /api/v1/day`.

@@ -475,6 +475,26 @@ extension OtsoUITests {
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Sample entry")).firstMatch.waitForExistence(timeout: 5))
     }
 
+    func testSearchChipsTimelineAndDays() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--fixture", "--otso-fixture"]
+        app.launch()
+        if #available(iOS 18.0, *) { openTab("Search", in: app) } else { openTab("Vault", in: app) }
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap(); field.typeText("dough")
+        let safari = app.buttons["search.chip.safari"]
+        guard safari.waitForExistence(timeout: 8) else { throw XCTSkip("Start scripts/fixture_server.py for the search test.") }
+        XCTAssertTrue(app.descendants(matching: .any)["search.timeline"].waitForExistence(timeout: 5))
+        XCTAssertTrue(row("Sourdough starter", in: app).exists)
+        safari.tap()
+        XCTAssertTrue(row("Bread hydration", in: app).waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: row("Sourdough starter", in: app))
+        waitForExpectations(timeout: 5)
+        app.buttons["search.chip.all"].tap()
+        XCTAssertTrue(row("Sourdough starter", in: app).waitForExistence(timeout: 5))
+    }
+
     func testVaultHomeShowsTodayAndStepsThroughDays() throws {
         let app = XCUIApplication()
         app.launchArguments = ["--fixture", "--otso-fixture"]

@@ -20,6 +20,14 @@ struct ArchiveView: View {
     @State private var results: [OtsoEntry] = []
     @State private var searching = false
     @State private var loadingMore = false
+    /// Filters on a search: one source, one month, and the order.
+    @State private var source: String?
+    @State private var month: String?
+    @State private var sort: OtsoSort = .relevance
+    /// The unfiltered search's sources, so the chips stay put while one is picked.
+    @State private var facets: [OtsoFacet] = []
+    @State private var total = 0
+    @State private var timeline: OtsoTimeline?
     @State private var day: OtsoOnThisDay?
     /// The Vault home: today so far and yesterday, when the server offers whole days.
     @State private var today: OtsoDay?
@@ -90,13 +98,43 @@ struct ArchiveView: View {
                     }
                 }
             } else {
-                if let page, !page.facets.isEmpty {
-                    Section { Text(summary(page)).font(.footnote).foregroundStyle(.secondary) }
+                if !facets.isEmpty {
+                    Section {
+                        SourceChips(facets: facets, total: total, selected: $source)
+                        if let timeline, timeline.perMonth.count > 1 {
+                            TimelineStrip(months: timeline.perMonth, selected: $month)
+                        }
+                        Picker("Order", selection: $sort) {
+                            Text("Best Match").tag(OtsoSort.relevance)
+                            Text("Newest").tag(OtsoSort.newest)
+                            Text("Oldest").tag(OtsoSort.oldest)
+                        }
+                        .accessibilityIdentifier("search.sort")
+                    } footer: {
+                        if let page { Text(summary(page)) }
+                    }
                 }
-                Section {
-                    ForEach(results) { entry in
-                        EntryLink(entry: entry)
-                            .onAppear { if entry.id == results.last?.id { Task { await loadMore() } } }
+                if sort == .relevance {
+                    Section {
+                        ForEach(results) { row($0) }
+                        if loadingMore { ProgressView().frame(maxWidth: .infinity) }
+                    }
+                } else {
+                    // In date order, the results fall into days.
+                    ForEach(Self.days(results), id: \.day) { group in
+                        Section {
+                            ForEach(group.entries) { row($0, time: group.day != nil) }
+                        } header: {
+                            if let day = group.day {
+                                if server.offers("day") {
+                                    NavigationLink { DayView(date: day) } label: { Text(day, format: .dateTime.weekday(.wide).month(.wide).day().year()) }
+                                } else {
+                                    Text(day, format: .dateTime.weekday(.wide).month(.wide).day().year())
+                                }
+                            } else {
+                                Text("No Date")
+                            }
+                        }
                     }
                     if loadingMore { ProgressView().frame(maxWidth: .infinity) }
                 }
@@ -114,7 +152,9 @@ struct ArchiveView: View {
                 }
             }
         }
-        .task(id: trimmed) { await search() }
+        .task(id: SearchKey(query: trimmed, source: source, month: month, sort: sort)) { await search() }
+        .task(id: trimmed) { await loadTimeline() }
+        .onChange(of: trimmed) { source = nil; month = nil }
         .task { await loadDay() }
         .task { await loadDays() }
         .task { if server.info == nil { await server.refresh() } }
@@ -177,23 +217,47 @@ struct ArchiveView: View {
         }
     }
 
+    private func row(_ entry: OtsoEntry, time: Bool = false) -> some View {
+        EntryLink(entry: entry, time: time)
+            .onAppear { if entry.id == results.last?.id { Task { await loadMore() } } }
+    }
+
+    /// Consecutive results from the same day, in the order they came.
+    static func days(_ entries: [OtsoEntry]) -> [(day: Date?, entries: [OtsoEntry])] {
+        var out: [(day: Date?, entries: [OtsoEntry])] = []
+        for e in entries {
+            let day = e.date.map { Calendar.current.startOfDay(for: $0) }
+            if let last = out.last, last.day == day { out[out.count - 1].entries.append(e) } else { out.append((day, [e])) }
+        }
+        return out
+    }
+
+    private var filtered: Bool { source != nil || month != nil || sort != .relevance }
+
+    private func loadTimeline() async {
+        guard !trimmed.isEmpty, server.offers("timeline"), let client = server.client else { timeline = nil; return }
+        try? await Task.sleep(for: .milliseconds(300))
+        guard !Task.isCancelled else { return }
+        timeline = try? await client.timeline(trimmed)
+    }
+
     private func search() async {
         let q = trimmed
-        guard !q.isEmpty, let client = server.client else { page = nil; results = []; return }
+        guard !q.isEmpty, let client = server.client else { page = nil; results = []; facets = []; return }
         // Wait for typing to pause; a new keystroke cancels this task.
         try? await Task.sleep(for: .milliseconds(300))
         guard !Task.isCancelled else { return }
         searching = true; defer { searching = false }
         do {
-            let next = try await client.search(q)
+            let next = try await client.search(q, sources: source.map { [$0] } ?? [], from: month, to: month, sort: sort)
             guard !Task.isCancelled else { return }
             page = next; results = next.results; problem = nil; offlineSince = nil; unreachable = false
-            cache.saveSearch(next)
+            if !filtered { facets = next.facets; total = next.total; cache.saveSearch(next) }
         } catch is CancellationError {
         } catch {
             guard !Task.isCancelled else { return }
             unreachable = true
-            if let saved = cache.search(q) { page = saved.value; results = saved.value.results; offlineSince = saved.savedAt; problem = nil }
+            if !filtered, let saved = cache.search(q) { page = saved.value; results = saved.value.results; facets = saved.value.facets; total = saved.value.total; offlineSince = saved.savedAt; problem = nil }
             else { problem = error.localizedDescription; results = [] }
         }
     }
@@ -201,7 +265,7 @@ struct ArchiveView: View {
     private func loadMore() async {
         guard offlineSince == nil, let page, let offset = page.nextOffset, !loadingMore, let client = server.client else { return }
         loadingMore = true; defer { loadingMore = false }
-        if let next = try? await client.search(page.query, offset: offset), next.query == trimmed {
+        if let next = try? await client.search(page.query, sources: source.map { [$0] } ?? [], from: month, to: month, sort: sort, offset: offset), next.query == trimmed {
             self.page = next
             results += next.results.filter { r in !results.contains { $0.id == r.id } }
         }
@@ -287,5 +351,111 @@ struct TodayTiles: View {
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Today so far: \(day.total) records")
+    }
+}
+
+private struct SearchKey: Hashable { var query: String; var source: String?; var month: String?; var sort: OtsoSort }
+
+/// One chip per source in the results; tap one to see only it, tap All for everything again.
+struct SourceChips: View {
+    let facets: [OtsoFacet]
+    let total: Int
+    @Binding var selected: String?
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip("All", count: total, on: selected == nil) { selected = nil }
+                    .accessibilityIdentifier("search.chip.all")
+                ForEach(facets, id: \.source) { facet in
+                    chip(facet.source, count: facet.count, on: selected == facet.source) {
+                        selected = selected == facet.source ? nil : facet.source
+                    }
+                    .accessibilityIdentifier("search.chip.\(facet.source)")
+                }
+            }
+            .padding(.vertical, 2)
+        }
+        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+    }
+
+    @ViewBuilder private func chip(_ title: String, count: Int, on: Bool, action: @escaping () -> Void) -> some View {
+        let label = Text("\(title) \(Text(count.formatted()).foregroundStyle(on ? .primary : .secondary))")
+        if on {
+            Button(action: action) { label }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
+                .accessibilityAddTraits(.isSelected)
+        } else {
+            Button(action: action) { label }.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).tint(.secondary)
+        }
+    }
+}
+
+/// A bar for each month with matches; tap one to see only that month.
+struct TimelineStrip: View {
+    let months: [OtsoTimeline.Month]
+    @Binding var selected: String?
+
+    private var peak: Int { max(months.map(\.count).max() ?? 1, 1) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            GeometryReader { geo in
+                HStack(alignment: .bottom, spacing: months.count > 120 ? 0 : 1) {
+                    ForEach(months) { m in
+                        Rectangle()
+                            .fill(m.month == selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.tint.opacity(selected == nil ? 0.6 : 0.25)))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: m.count == 0 ? 1 : max(3, geo.size.height * CGFloat(m.count) / CGFloat(peak)))
+                    }
+                }
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .contentShape(.rect)
+                .onTapGesture { point in
+                    let i = min(max(Int(point.x / geo.size.width * CGFloat(months.count)), 0), months.count - 1)
+                    let m = months[i]
+                    guard m.count > 0 else { return }
+                    selected = selected == m.month ? nil : m.month
+                }
+            }
+            .frame(height: 44)
+            .accessibilityElement()
+            .accessibilityLabel("Timeline")
+            .accessibilityValue(selected.map(Self.title) ?? "\(Self.title(months.first!.month)) to \(Self.title(months.last!.month))")
+            .accessibilityAdjustableAction { direction in
+                let busy = months.filter { $0.count > 0 }.map(\.month)
+                guard !busy.isEmpty else { return }
+                let at = selected.flatMap { busy.firstIndex(of: $0) }
+                switch direction {
+                case .increment: selected = busy[at.map { min($0 + 1, busy.count - 1) } ?? 0]
+                case .decrement: selected = busy[at.map { max($0 - 1, 0) } ?? busy.count - 1]
+                @unknown default: break
+                }
+            }
+            .accessibilityIdentifier("search.timeline")
+
+            HStack {
+                if let selected, let m = months.first(where: { $0.month == selected }) {
+                    Text("\(Self.title(selected)) · \(m.count.formatted())").foregroundStyle(.primary)
+                    Spacer()
+                    Button("Clear Month", systemImage: "xmark.circle.fill") { self.selected = nil }
+                        .labelStyle(.iconOnly)
+                        .accessibilityIdentifier("search.timeline.clear")
+                } else {
+                    Text(String(months.first!.month.prefix(4)))
+                    Spacer()
+                    Text(String(months.last!.month.prefix(4)))
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .buttonStyle(.borderless)
+        .padding(.vertical, 4)
+    }
+
+    static func title(_ month: String) -> String {
+        var c = DateComponents(); c.year = Int(month.prefix(4)); c.month = Int(month.suffix(2)); c.day = 1
+        guard let date = Calendar.current.date(from: c) else { return month }
+        return date.formatted(.dateTime.month(.abbreviated).year())
     }
 }
