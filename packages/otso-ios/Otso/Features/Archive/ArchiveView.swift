@@ -156,7 +156,8 @@ struct ArchiveView: View {
         .task(id: trimmed) { await loadTimeline() }
         .onChange(of: trimmed) { source = nil; month = nil }
         .task { await loadDay() }
-        .task { await loadDays() }
+        // Again once the server says what it offers: before that, whole days aren't assumed.
+        .task(id: server.info) { await loadDays() }
         .task { if server.info == nil { await server.refresh() } }
         .refreshable { await server.refresh(); await loadDay(); await loadDays(); await search() }
     }
@@ -336,14 +337,13 @@ struct TodayTiles: View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
             ForEach(day.sources.prefix(4), id: \.source) { facet in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(facet.source).font(.caption.weight(.semibold)).foregroundStyle(.tint)
-                    Text(facet.count == 1 ? "1 record" : "\(facet.count.formatted()) records").font(.headline)
-                    if let latest = day.entries.last(where: { $0.source == facet.source }) {
-                        Text(latest.title.isEmpty ? OtsoSnippet.plain(latest.snippet) : latest.title)
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
+                    Text(facet.source).font(.caption.weight(.semibold)).foregroundStyle(.tint).lineLimit(1)
+                    Text(facet.count == 1 ? "1 record" : "\(facet.count.formatted()) records")
+                        .font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(day.entries.last(where: { $0.source == facet.source }).map { $0.title.isEmpty ? OtsoSnippet.plain($0.snippet) : $0.title } ?? " ")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 64, alignment: .topLeading)
                 .padding(10)
                 .background(Color(uiColor: .tertiarySystemFill), in: .rect(cornerRadius: 12))
             }
