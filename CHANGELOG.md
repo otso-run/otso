@@ -8,8 +8,8 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Changed
 
-- On the Mac and a wide iPad, the app's Vault and Search show an entry, a day or Sources beside the list instead of on top of it, and the menu bar and keyboard have New Post (⌘N), Capture a Thought (⇧⌘N), and a Go menu with Vault (⌘1), Publish (⌘2) and Search (⌘F). [#PR8]
-- Publish in the app groups your posts into Today, Yesterday, This Week and then months, has a chip for each kind of post, and says under Drafts when they were last backed up to GitHub, or why that failed. [#PR7]
+- On the Mac and a wide iPad, the app's Vault and Search show an entry, a day or Sources beside the list instead of on top of it, and the menu bar and keyboard have New Post (⌘N), Capture a Thought (⇧⌘N), and a Go menu with Vault (⌘1), Publish (⌘2) and Search (⌘F). [#134](https://github.com/otso-run/otso/pull/134)
+- Publish in the app groups your posts into Today, Yesterday, This Week and then months, has a chip for each kind of post, and says under Drafts when they were last backed up to GitHub, or why that failed. [#134](https://github.com/otso-run/otso/pull/134)
 - Sources in the app are grouped by kind, such as Listening, Messages and Browsing, with each source's own name, and the ones whose last sync failed or that have gone quiet for a month come first under Needs Attention. `GET /api/v1/sources` now gives each source a `label` and a `category`. [#133](https://github.com/otso-run/otso/pull/133)
 - An entry in the app shows its source and type, links its date to that day, and lists up to five other records from around the same time; its raw details fold away under Details. [#133](https://github.com/otso-run/otso/pull/133)
 - Search in the app has chips for each source in the results, a timeline of matches per month that you can tap to see one month, and a Newest or Oldest order that groups results by day. The Otso API client in the app sends `from`, `to` and `sort` with a search and reads `GET /api/v1/timeline`. [#133](https://github.com/otso-run/otso/pull/133)
