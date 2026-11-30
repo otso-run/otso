@@ -28,6 +28,8 @@ function addToken(scopes: string[]): string {
 }
 
 test.describe('Otso API v1', () => {
+  // One worker: the tokens file and the archived list are shared, so parallel workers would overwrite each other.
+  test.describe.configure({ mode: 'serial' });
   let all: string;
   let readOnly: string;
   test.beforeAll(() => {
