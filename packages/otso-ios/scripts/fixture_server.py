@@ -3,7 +3,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 import email.parser, email.policy, json, time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 LOG=Path('/private/tmp/otso-fixture-requests.jsonl')
 POSTS=[
@@ -19,10 +19,16 @@ ENTRIES=[
     {'id':2,'source':'safari','type':'visit','title':'Bread hydration calculator','snippet':'baker’s percentages for a 75% <mark>dough</mark>','date':'2019-11-29T20:12:00.000Z','url':'https://example.com/hydration'},
     {'id':3,'source':'photos','type':'photo','title':'Prospect Park, first snow','snippet':'','date':'2019-11-29T17:40:00.000Z','url':None},
 ]
+DAY_ENTRIES=[
+    {'source':'notes','type':'note','title':'Starter feeding schedule','snippet':'Bump hydration to 78% and feed at 9pm','url':None},
+    {'source':'music','type':'play','title':'Quiet Rivers','snippet':'The Northern Tides','url':None},
+    {'source':'safari','type':'visit','title':'Analog Notebooks','snippet':'','url':'https://example.org/notebooks'},
+    {'source':'music','type':'play','title':'Slow Light','snippet':'The Northern Tides','url':None},
+]
 SOURCES=[
-    {'name':'notes','total':4210,'undated':0,'firstDate':'2012-02-01','lastDate':'2026-11-28','archived':False,'lastSync':{'at':'2026-11-29T03:00:00Z','ok':True,'device':'studio-mac'}},
-    {'name':'safari','total':48211,'undated':12,'firstDate':'2014-12-03','lastDate':'2026-11-28','archived':False,'lastSync':{'at':'2026-11-29T03:00:00Z','ok':False,'error':'Full Disk Access is off','device':'studio-mac'}},
-    {'name':'old-blog','total':312,'undated':0,'firstDate':'2008-05-01','lastDate':'2013-07-09','archived':True},
+    {'name':'notes','label':'Notes','category':'Notes','total':4210,'undated':0,'firstDate':'2012-02-01','lastDate':'2026-11-28','archived':False,'lastSync':{'at':'2026-11-29T03:00:00Z','ok':True,'device':'studio-mac'}},
+    {'name':'safari','label':'Safari','category':'Browsing','total':48211,'undated':12,'firstDate':'2014-12-03','lastDate':'2026-11-28','archived':False,'lastSync':{'at':'2026-11-29T03:00:00Z','ok':False,'error':'Full Disk Access is off','device':'studio-mac'}},
+    {'name':'old-blog','label':'Old blog','category':'Reading','total':312,'undated':0,'firstDate':'2008-05-01','lastDate':'2013-07-09','archived':True},
 ]
 # The sync started from the app, and the Mac's schedule. Made up, like the rest.
 SYNC={}
@@ -40,7 +46,7 @@ class Handler(BaseHTTPRequestHandler):
         path=urlparse(self.path).path; query=parse_qs(urlparse(self.path).query)
         if path=='/.well-known/otso': self.reply({'otso':{'api':'http://localhost:8765/api/v1','versions':[1]}}); return
         if self.headers.get('Authorization')!='Bearer otso_fixture': self.reply({'error':{'code':'unauthorized','message':'Unknown token'}},401); return
-        if path=='/api/v1': self.reply({'version':1,'server':'otso-search','features':['search','documents','timeline','on-this-day','sources','archive','capture','capture-media','sync','schedule'],'token':{'id':'fixture1','name':'Phone','scopes':['read','archive','capture','sync']}})
+        if path=='/api/v1': self.reply({'version':1,'server':'otso-search','features':['search','documents','timeline','on-this-day','day','sources','archive','capture','capture-media','sync','schedule'],'token':{'id':'fixture1','name':'Phone','scopes':['read','archive','capture','sync']}})
         elif path=='/api/v1/sync' and method=='POST':
             SYNC.update({'running':True,'startedAt':now(),'finishedAt':None,'ok':None,'output':[],'until':time.time()+3})
             self.reply({'sync':public(SYNC)},202)
@@ -54,13 +60,41 @@ class Handler(BaseHTTPRequestHandler):
         elif path=='/api/v1/schedule': self.reply({'schedule':SCHEDULE})
         elif path=='/api/v1/search':
             q=query.get('q',[''])[0].lower(); hits=[e for e in ENTRIES if q in (e['title']+e['snippet']).lower()]
-            self.reply({'query':query.get('q',[''])[0],'results':hits,'facets':[{'source':s,'count':sum(1 for e in hits if e['source']==s)} for s in sorted({e['source'] for e in hits})],'total':len(hits),'nextOffset':None})
+            facets=[{'source':s,'count':sum(1 for e in hits if e['source']==s)} for s in sorted({e['source'] for e in hits})]
+            sources=[s for s in query.get('sources',[''])[0].split(',') if s]
+            if sources: hits=[e for e in hits if e['source'] in sources]
+            if 'from' in query: hits=[e for e in hits if e['date'][:7]>=query['from'][0]]
+            if 'to' in query: hits=[e for e in hits if e['date'][:7]<=query['to'][0]]
+            if query.get('sort',[''])[0] in ('newest','oldest'): hits=sorted(hits,key=lambda e:e['date'],reverse=query['sort'][0]=='newest')
+            self.reply({'query':query.get('q',[''])[0],'results':hits,'facets':facets,'total':len(hits),'nextOffset':None})
+        elif path=='/api/v1/timeline':
+            q=query.get('q',[''])[0].lower(); hits=[e for e in ENTRIES if q in (e['title']+e['snippet']).lower()]
+            months=sorted({(e['date'][:7],e['source']) for e in hits})
+            buckets=[{'month':m,'source':s,'count':sum(1 for e in hits if e['date'][:7]==m and e['source']==s)} for m,s in months]
+            self.reply({'months':buckets,'first':months[0][0] if months else None,'last':months[-1][0] if months else None,'totals':[]})
         elif path.startswith('/api/v1/documents/'):
             e=next((e for e in ENTRIES if str(e['id'])==path.rsplit('/',1)[1]),None)
             self.reply({**e,'content':e['title']+'\n\nSample entry from the fixture server.','metadata':{'tags':['baking']}} if e else {'error':{'code':'not_found','message':'No entry'}},200 if e else 404)
         elif path=='/api/v1/on-this-day':
             years=sorted({int(e['date'][:4]) for e in ENTRIES})
             self.reply({'date':query.get('date',[''])[0],'tzOffset':0,'years':[{'year':y,'count':sum(1 for e in ENTRIES if e['date'].startswith(str(y))),'entries':[e for e in ENTRIES if e['date'].startswith(str(y))]} for y in years]})
+        elif path=='/api/v1/day':
+            # Today and yesterday get made-up records at fixed times, so the Vault home has something to show.
+            date=query.get('date',[''])[0]; tz=int(query.get('tzOffset',['0'])[0])
+            today=(datetime.now(timezone.utc)+timedelta(minutes=tz)).date()
+            entries=[e for e in ENTRIES if e['date'][:10]==date]
+            if date in (today.isoformat(),(today-timedelta(days=1)).isoformat()):
+                entries=[{**e,'id':100+i if date==today.isoformat() else 200+i,'date':f'{date}T{h:02d}:00:00.000Z'} for i,(e,h) in enumerate(zip(DAY_ENTRIES,(13,15,17,19)))]
+            total=len(entries)
+            limit=int(query.get('limit',['200'])[0]); around=query.get('around',[None])[0]
+            if around:
+                at=datetime.fromtimestamp(int(around),timezone.utc)
+                when=lambda e: abs((datetime.fromisoformat(e['date'].replace('Z','+00:00'))-at).total_seconds())
+                keep={id(e) for e in sorted(entries,key=when)[:limit]}; entries=[e for e in entries if id(e) in keep]
+            else:
+                offset=int(query.get('offset',['0'])[0])
+                entries=entries[-limit:] if query.get('latest',['0'])[0]=='1' else entries[offset:offset+limit]
+            self.reply({'date':date,'total':total,'sources':[{'source':s,'count':sum(1 for e in entries if e['source']==s)} for s in sorted({e['source'] for e in entries})],'entries':entries,'tzOffset':tz})
         elif path=='/api/v1/sources': self.reply({'sources':SOURCES})
         elif path.startswith('/api/v1/sources/') and path.endswith('/archived') and method=='PUT':
             name=path.split('/')[4]; value=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or b'{}').get('archived',False)

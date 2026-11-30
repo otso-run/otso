@@ -9,10 +9,19 @@ export interface Day {
   /** Everything recorded that day, which can be more than `entries` holds. */
   total: number;
   sources: { source: string; count: number }[];
-  /** In the order they happened. */
+  /** In the order they happened. With a `DayPick`, the last `limit` of the day or those around a moment, still in that order. */
   entries: Entry[];
   /** The same day in earlier years, when asked for. */
   years?: OnThisDayYear[];
+}
+
+/** Which records of a busy day to send: the first (the default), the last, or those nearest a moment. */
+export interface DayPick {
+  latest?: boolean;
+  /** Skip this many from the start, to page through a busy day. */
+  offset?: number;
+  /** Unix seconds; half the records from before or at it, half from after. */
+  around?: number;
 }
 
 /** A day as the reader's clock has it: 23 or 25 hours long when the clocks change. */
@@ -28,6 +37,23 @@ export function fixedRange(date: string, tzOffsetMinutes: number): DayRange | nu
   return start === null ? null : { start, end: start + 86400 };
 }
 
+const HOUR = 3600;
+
+/**
+ * A day's own edges, its two local midnights in epoch seconds, as a caller sends
+ * them so the day is 23 or 25 hours when the clocks change. Null when they are
+ * not the two ends of one day on that date (give or take any time zone).
+ */
+export function edgesRange(date: string, startRaw: string | null, endRaw: string | null): DayRange | null {
+  const start = Number(startRaw);
+  const end = Number(endRaw);
+  const length = end - start;
+  if (!Number.isInteger(start) || !Number.isInteger(end) || length < 22 * HOUR || length > 26 * HOUR) return null;
+  const utc = fixedRange(date, 0);
+  if (!utc || Math.abs(start - utc.start) > 15 * HOUR) return null;
+  return { start, end };
+}
+
 /**
  * Everything from one local day. Both reads are ranges of the (ts) index on
  * the map table, so a day costs the same whatever the size of the archive.
@@ -37,9 +63,19 @@ export async function readDay(
   range: DayRange,
   tzOffsetMinutes: number,
   limit: number,
-  perYear = 0
+  perYear = 0,
+  pick: DayPick = {}
 ): Promise<Day> {
   const { start, end } = range;
+  const ids = 'SELECT rowid AS r, ts FROM search_entry_map WHERE ts >= ? AND ts < ?';
+  // Each half is its own ranged read of the (ts) index, so a busy day costs the same.
+  const [page, params] =
+    pick.around !== undefined
+      ? [
+          `SELECT * FROM (${ids} AND ts <= ? ORDER BY ts DESC LIMIT ?) UNION ALL SELECT * FROM (${ids} AND ts > ? ORDER BY ts ASC LIMIT ?)`,
+          [start, end, pick.around, Math.ceil(limit / 2), start, end, pick.around, Math.floor(limit / 2)]
+        ]
+      : [`${ids} ORDER BY ts ${pick.latest ? 'DESC' : 'ASC'} LIMIT ? OFFSET ?`, [start, end, limit, pick.offset ?? 0]];
 
   const [sources, rows, years] = await Promise.all([
     query<{ source: string; count: number }[]>(
@@ -50,10 +86,10 @@ export async function readDay(
       `SELECT search_entries.content_rowid AS id, search_entries.source, search_entries.entry_type,
               search_entries.title, substr(search_entries.content, 1, 200) AS snippet,
               search_entries.ts, search_entries.url, search_entries.external_id
-       FROM (SELECT rowid AS r, ts FROM search_entry_map WHERE ts >= ? AND ts < ? ORDER BY ts ASC LIMIT ?) page
+       FROM (${page}) page
        CROSS JOIN search_entries ON search_entries.rowid = page.r
        ORDER BY page.ts ASC`,
-      [start, end, limit]
+      params
     ),
     perYear > 0 ? onThisDay(date, tzOffsetMinutes, perYear) : Promise.resolve(undefined)
   ]);

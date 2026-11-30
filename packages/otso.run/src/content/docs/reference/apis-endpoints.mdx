@@ -31,8 +31,9 @@ Every route except discovery needs `Authorization: Bearer <token>`.
 | `GET /api/v1/search?q=&sources=&from=&to=&limit=&offset=` | read | Matching entries, counts per source, and the next page's offset |
 | `GET /api/v1/documents/{id}` | read | One entry in full |
 | `GET /api/v1/timeline?q=&sources=` | read | Counts per month and source |
+| `GET /api/v1/day?date=&tzOffset=&start=&end=&limit=&offset=&latest=&around=` | read | Everything from one day in the order it happened, with counts per source. `start` and `end`, the day's local midnights in Unix seconds, keep a day the clocks change on whole. `offset` pages through a busy day, `latest=1` gives the day's last `limit` records instead of its first, and `around=` (Unix seconds) the ones nearest that moment |
 | `GET /api/v1/on-this-day?date=&tzOffset=` | read | Entries from the same day in earlier years |
-| `GET /api/v1/sources` | read | Every source's size, date range, archived state and last sync |
+| `GET /api/v1/sources` | read | Every source's name, label and category, size, date range, archived state and last sync |
 | `PUT /api/v1/sources/{name}/archived` | archive | Archive or unarchive a source |
 | `POST /api/v1/capture` | capture | Saves a note or a link into the `capture` source, or a photo or recording up to 50 MB sent as a form with a `file`. Send the same `id` again to retry without saving twice |
 | `GET /api/v1/capture/{id}/media` | read | The photo or recording kept with a capture |

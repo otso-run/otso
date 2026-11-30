@@ -126,6 +126,46 @@ public struct OtsoOnThisDay: Codable, Equatable, Sendable {
     public var years: [OtsoDayYear]
 }
 
+public enum OtsoSort: String, CaseIterable, Sendable { case relevance, newest, oldest }
+
+/// Entry counts per month and source.
+public struct OtsoTimeline: Decodable, Equatable, Sendable {
+    public struct Bucket: Decodable, Equatable, Sendable { public var month: String; public var source: String; public var count: Int }
+    public struct Month: Equatable, Sendable, Identifiable { public var month: String; public var count: Int; public var id: String { month } }
+    public var months: [Bucket]
+    public var first: String?
+    public var last: String?
+
+    public init(months: [Bucket], first: String?, last: String?) { self.months = months; self.first = first; self.last = last }
+
+    /// Every month from the first to the last, empty ones included, with all sources added up.
+    public var perMonth: [Month] {
+        guard let first, let last, first <= last else { return [] }
+        var counts: [String: Int] = [:]
+        for b in months { counts[b.month, default: 0] += b.count }
+        var out: [Month] = []
+        var (y, m) = (Int(first.prefix(4)) ?? 0, Int(first.suffix(2)) ?? 1)
+        while out.count < 1200 {
+            let key = String(format: "%04d-%02d", y, m)
+            out.append(Month(month: key, count: counts[key] ?? 0))
+            if key >= last { break }
+            m += 1; if m > 12 { m = 1; y += 1 }
+        }
+        return out
+    }
+}
+
+/// Everything from one day, in the order it happened, with a count per source.
+public struct OtsoDay: Codable, Equatable, Sendable {
+    public var date: String
+    public var total: Int
+    public var sources: [OtsoFacet]
+    public var entries: [OtsoEntry]
+    public init(date: String, total: Int, sources: [OtsoFacet], entries: [OtsoEntry]) {
+        self.date = date; self.total = total; self.sources = sources; self.entries = entries
+    }
+}
+
 public struct OtsoSource: Decodable, Identifiable, Equatable, Sendable {
     public struct LastSync: Decodable, Equatable, Sendable {
         public var at: Date?
@@ -142,6 +182,9 @@ public struct OtsoSource: Decodable, Identifiable, Equatable, Sendable {
         }
     }
     public var name: String
+    /// What people call it and its group, such as Listening; older servers don't send them.
+    public var label: String?
+    public var category: String?
     public var total: Int
     public var undated: Int
     public var firstDate: String?
@@ -149,6 +192,14 @@ public struct OtsoSource: Decodable, Identifiable, Equatable, Sendable {
     public var archived: Bool
     public var lastSync: LastSync?
     public var id: String { name }
+
+    public var title: String { label ?? name }
+
+    /// Failed its last sync, or has had nothing new for a month.
+    public func needsAttention(now: Date = Date()) -> Bool {
+        guard !archived else { return false }
+        return lastSync?.ok == false || (quietDays(now: now) ?? 0) >= 30
+    }
 
     /// Days since the newest entry, from `lastDate` (YYYY-MM-DD, UTC).
     public func quietDays(now: Date = Date()) -> Int? {
@@ -313,10 +364,21 @@ public struct OtsoServerClient {
 
     public func info() async throws -> OtsoServerInfo { try await get("") }
 
-    public func search(_ query: String, sources: [String] = [], limit: Int = 50, offset: Int = 0) async throws -> OtsoSearchPage {
+    /// `from` and `to` are months like 2024-03; `sort` is relevance (the default), newest or oldest.
+    public func search(_ query: String, sources: [String] = [], from: String? = nil, to: String? = nil, sort: OtsoSort = .relevance, limit: Int = 50, offset: Int = 0) async throws -> OtsoSearchPage {
         var items = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "limit", value: String(limit)), URLQueryItem(name: "offset", value: String(offset))]
         if !sources.isEmpty { items.append(URLQueryItem(name: "sources", value: sources.joined(separator: ","))) }
+        if let from { items.append(URLQueryItem(name: "from", value: from)) }
+        if let to { items.append(URLQueryItem(name: "to", value: to)) }
+        if sort != .relevance { items.append(URLQueryItem(name: "sort", value: sort.rawValue)) }
         return try await get("search", items)
+    }
+
+    /// How many entries each month has, for a query.
+    public func timeline(_ query: String, sources: [String] = []) async throws -> OtsoTimeline {
+        var items = [URLQueryItem(name: "q", value: query)]
+        if !sources.isEmpty { items.append(URLQueryItem(name: "sources", value: sources.joined(separator: ","))) }
+        return try await get("timeline", items)
     }
 
     public func document(_ id: Int) async throws -> OtsoDocument { try await get("documents/\(id)") }
@@ -324,6 +386,25 @@ public struct OtsoServerClient {
     /// The same day as `date` in the phone's time zone, in earlier years.
     public func onThisDay(_ date: Date = Date(), timeZone: TimeZone = .current, limit: Int = 20) async throws -> OtsoOnThisDay {
         try await get("on-this-day", OtsoServerClient.dayQuery(date, timeZone: timeZone) + [URLQueryItem(name: "limit", value: String(limit))])
+    }
+
+    /// One day in the phone's time zone, from its first record to its last.
+    /// `offset` pages through a busy day. `latest` asks for the last `limit` records of the day instead of the first, and `around` for the `limit` nearest
+    /// that moment; either way they come in the order they happened.
+    public func day(_ date: Date = Date(), timeZone: TimeZone = .current, limit: Int = 200, offset: Int = 0, latest: Bool = false, around: Date? = nil) async throws -> OtsoDay {
+        try await get("day", OtsoServerClient.dayQuery(date, timeZone: timeZone) + OtsoServerClient.dayEdges(date, timeZone: timeZone) + [URLQueryItem(name: "limit", value: String(limit))]
+            + (offset > 0 ? [URLQueryItem(name: "offset", value: String(offset))] : [])
+            + (latest ? [URLQueryItem(name: "latest", value: "1")] : [])
+            + (around.map { [URLQueryItem(name: "around", value: String(Int($0.timeIntervalSince1970)))] } ?? []))
+    }
+
+    /// The day's two local midnights, so a day the clocks change on is 23 or 25 hours long.
+    static func dayEdges(_ date: Date, timeZone: TimeZone) -> [URLQueryItem] {
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = timeZone
+        let start = calendar.startOfDay(for: date)
+        guard let end = calendar.date(byAdding: .day, value: 1, to: start) else { return [] }
+        return [URLQueryItem(name: "start", value: String(Int(start.timeIntervalSince1970))),
+                URLQueryItem(name: "end", value: String(Int(end.timeIntervalSince1970)))]
     }
 
     static func dayQuery(_ date: Date, timeZone: TimeZone) -> [URLQueryItem] {

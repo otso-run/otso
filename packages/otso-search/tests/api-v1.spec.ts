@@ -28,6 +28,8 @@ function addToken(scopes: string[]): string {
 }
 
 test.describe('Otso API v1', () => {
+  // One worker: the tokens file and the archived list are shared, so parallel workers would overwrite each other.
+  test.describe.configure({ mode: 'serial' });
   let all: string;
   let readOnly: string;
   test.beforeAll(() => {
@@ -82,9 +84,34 @@ test.describe('Otso API v1', () => {
     expect(years.every((y: number) => y < 2026)).toBe(true);
   });
 
+  test('a day gives its first or its last records, in order', async ({ request }) => {
+    const { results } = await (await request.get('/api/v1/search?q=a&limit=1', { headers: auth(readOnly) })).json();
+    const date = String(results[0].date).slice(0, 10);
+    const day = (q: string) => request.get(`/api/v1/day?date=${date}&tzOffset=0${q}`, { headers: auth(readOnly) }).then((r) => r.json());
+    const whole = await day('&limit=2000');
+    const ids = (d: { entries: { id: string }[] }) => d.entries.map((e) => e.id);
+    expect(ids(await day('&limit=2'))).toEqual(ids(whole).slice(0, 2));
+    expect(ids(await day('&limit=2&latest=1'))).toEqual(ids(whole).slice(-2));
+    expect(ids(await day('&limit=2&offset=1'))).toEqual(ids(whole).slice(1, 3));
+    // The day's own edges: a 25-hour day takes in the hour after a fixed 24.
+    const midnight = Math.floor(Date.parse(`${date}T00:00:00Z`) / 1000);
+    const long = await day(`&limit=2000&start=${midnight}&end=${midnight + 25 * 3600}`);
+    expect(long.total).toBeGreaterThanOrEqual(whole.total);
+    expect((await request.get(`/api/v1/day?date=${date}&start=${midnight}&end=${midnight + 3600}`, { headers: auth(readOnly) })).status()).toBe(400);
+    expect((await day('&limit=2&latest=1')).total).toBe(whole.total);
+    const middle = whole.entries[Math.floor(whole.entries.length / 2)];
+    const at = Math.floor(new Date(middle.date).getTime() / 1000);
+    const near = await day(`&limit=4&around=${at}`);
+    const secs = (e: { date: string }) => Math.floor(new Date(e.date).getTime() / 1000);
+    expect(near.entries.some((e: { date: string }) => secs(e) === at)).toBe(true);
+    expect(ids(near)).toEqual(ids(whole).filter((id: string) => ids(near).includes(id)));
+  });
+
   test('archives with the archive scope only', async ({ request }) => {
     const { sources } = await (await request.get('/api/v1/sources', { headers: auth(readOnly) })).json();
     const name = sources[0].name;
+    expect(typeof sources[0].label).toBe('string');
+    expect(typeof sources[0].category).toBe('string');
     const denied = await request.put(`/api/v1/sources/${name}/archived`, { headers: auth(readOnly), data: { archived: true } });
     expect(denied.status()).toBe(403);
     const on = await request.put(`/api/v1/sources/${name}/archived`, { headers: auth(all), data: { archived: true } });

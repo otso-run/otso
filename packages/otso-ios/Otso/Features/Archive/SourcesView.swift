@@ -11,11 +11,37 @@ struct SourcesView: View {
     private var canArchive: Bool { store.otso.info?.canArchive == true }
     private var active: [OtsoSource] { sources.filter { !$0.archived } }
     private var archived: [OtsoSource] { sources.filter(\.archived) }
+    private var attention: [OtsoSource] { active.filter { $0.needsAttention() } }
+    /// The rest in groups such as Listening and Messages, the biggest group first.
+    private var groups: [(name: String, sources: [OtsoSource])] {
+        let fine = active.filter { !$0.needsAttention() }
+        return Dictionary(grouping: fine) { $0.category ?? "Other" }
+            .map { (name: $0.key, sources: $0.value.sorted { $0.total > $1.total }) }
+            .sorted { $0.sources.reduce(0) { $0 + $1.total } > $1.sources.reduce(0) { $0 + $1.total } }
+    }
 
     var body: some View {
         List {
             SyncSection { await load() }
-            if !active.isEmpty { Section { ForEach(active) { row($0) } } footer: { Text(footer) } }
+            if !attention.isEmpty {
+                Section {
+                    ForEach(attention) { row($0) }
+                } header: {
+                    Label("Needs Attention", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+            }
+            ForEach(groups, id: \.name) { group in
+                Section {
+                    ForEach(group.sources) { row($0) }
+                } header: {
+                    HStack {
+                        Text(group.name)
+                        Spacer()
+                        Text(group.sources.reduce(0) { $0 + $1.total }.formatted()).monospacedDigit()
+                    }
+                }
+            }
+            if !active.isEmpty { Section { } footer: { Text(footer) } }
             if !archived.isEmpty { Section("Archived") { ForEach(archived) { row($0) } } }
         }
         .overlay {
@@ -36,7 +62,7 @@ struct SourcesView: View {
     private func row(_ source: OtsoSource) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text(source.name).font(.body.weight(.medium))
+                Text(source.title).font(.body.weight(.medium))
                 Spacer()
                 Text(source.total.formatted()).foregroundStyle(.secondary).monospacedDigit()
             }

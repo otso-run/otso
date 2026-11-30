@@ -461,8 +461,11 @@ extension OtsoUITests {
         let sources = app.buttons["archive.sources"]
         XCTAssertTrue(sources.waitForExistence(timeout: 5))
         sources.tap()
-        guard app.staticTexts["safari"].waitForExistence(timeout: 8) else { throw XCTSkip("Start scripts/fixture_server.py for the archive test.") }
+        guard app.staticTexts["Safari"].waitForExistence(timeout: 8) else { throw XCTSkip("Start scripts/fixture_server.py for the archive test.") }
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Full Disk Access")).firstMatch.exists)
+        // Safari's failed sync puts it under Needs Attention; Notes sits in its group.
+        XCTAssertTrue(app.staticTexts["Needs Attention"].exists)
+        XCTAssertTrue(app.staticTexts["Notes"].exists)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         // iOS 18 and later have a Search tab; on iOS 17 the Vault keeps its own field.
         if #available(iOS 18.0, *) { openTab("Search", in: app) }
@@ -473,6 +476,48 @@ extension OtsoUITests {
         XCTAssertTrue(result.waitForExistence(timeout: 8))
         result.tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Sample entry")).firstMatch.waitForExistence(timeout: 5))
+        // The photo from the same day is listed under Around the Same Time.
+        XCTAssertTrue(row("Prospect Park", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["entry.day"].exists)
+    }
+
+    func testSearchChipsTimelineAndDays() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--fixture", "--otso-fixture"]
+        app.launch()
+        if #available(iOS 18.0, *) { openTab("Search", in: app) } else { openTab("Vault", in: app) }
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap(); field.typeText("dough")
+        let safari = app.buttons["search.chip.safari"]
+        guard safari.waitForExistence(timeout: 8) else { throw XCTSkip("Start scripts/fixture_server.py for the search test.") }
+        XCTAssertTrue(app.descendants(matching: .any)["search.timeline"].waitForExistence(timeout: 5))
+        XCTAssertTrue(row("Sourdough starter", in: app).exists)
+        safari.tap()
+        XCTAssertTrue(row("Bread hydration", in: app).waitForExistence(timeout: 5))
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: row("Sourdough starter", in: app))
+        waitForExpectations(timeout: 5)
+        app.buttons["search.chip.all"].tap()
+        XCTAssertTrue(row("Sourdough starter", in: app).waitForExistence(timeout: 5))
+    }
+
+    func testVaultHomeShowsTodayAndStepsThroughDays() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--fixture", "--otso-fixture"]
+        app.launch()
+        openTab("Vault", in: app)
+        let today = app.buttons["vault.today"]
+        guard today.waitForExistence(timeout: 8) else { throw XCTSkip("Start scripts/fixture_server.py for the Vault home test.") }
+        // Yesterday's records are listed under Today's tiles and On This Day.
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Analog Notebooks")).firstMatch.waitForExistence(timeout: 5))
+        today.tap()
+        let previous = app.buttons["day.previous"], next = app.buttons["day.next"]
+        XCTAssertTrue(previous.waitForExistence(timeout: 5))
+        XCTAssertFalse(next.isEnabled, "There is no day after today")
+        XCTAssertTrue(row("Starter feeding schedule", in: app).waitForExistence(timeout: 5))
+        previous.tap()
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: next)
+        waitForExpectations(timeout: 5)
     }
 
     func testCaptureFromArchive() throws {
