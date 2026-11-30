@@ -8,6 +8,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Changed
 
+- Sources in the app are grouped by kind, such as Listening, Messages and Browsing, with each source's own name, and the ones whose last sync failed or that have gone quiet for a month come first under Needs Attention. `GET /api/v1/sources` now gives each source a `label` and a `category`. [#PR6]
 - An entry in the app shows its source and type, links its date to that day, and lists up to five other records from around the same time; its raw details fold away under Details. [#PR5]
 - Search in the app has chips for each source in the results, a timeline of matches per month that you can tap to see one month, and a Newest or Oldest order that groups results by day. The Otso API client in the app sends `from`, `to` and `sort` with a search and reads `GET /api/v1/timeline`. [#PR4]
 - The Vault opens on a home: Today shows what your busiest sources recorded so far, then On This Day, with how many records each earlier year has, then yesterday's last few records. Each opens the whole day, listed in the order it happened, and you can step to the day before or after. [#PR3]

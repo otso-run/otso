@@ -32,7 +32,7 @@ Every route except discovery needs `Authorization: Bearer <token>`.
 | `GET /api/v1/documents/{id}` | read | One entry in full |
 | `GET /api/v1/timeline?q=&sources=` | read | Counts per month and source |
 | `GET /api/v1/on-this-day?date=&tzOffset=` | read | Entries from the same day in earlier years |
-| `GET /api/v1/sources` | read | Every source's size, date range, archived state and last sync |
+| `GET /api/v1/sources` | read | Every source's name, label and category, size, date range, archived state and last sync |
 | `PUT /api/v1/sources/{name}/archived` | archive | Archive or unarchive a source |
 | `POST /api/v1/capture` | capture | Saves a note or a link into the `capture` source, or a photo or recording up to 50 MB sent as a form with a `file`. Send the same `id` again to retry without saving twice |
 | `GET /api/v1/capture/{id}/media` | read | The photo or recording kept with a capture |

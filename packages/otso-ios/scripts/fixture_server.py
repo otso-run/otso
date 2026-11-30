@@ -26,9 +26,9 @@ DAY_ENTRIES=[
     {'source':'music','type':'play','title':'Slow Light','snippet':'The Northern Tides','url':None},
 ]
 SOURCES=[
-    {'name':'notes','total':4210,'undated':0,'firstDate':'2012-02-01','lastDate':'2026-11-28','archived':False,'lastSync':{'at':'2026-11-29T03:00:00Z','ok':True,'device':'studio-mac'}},
-    {'name':'safari','total':48211,'undated':12,'firstDate':'2014-12-03','lastDate':'2026-11-28','archived':False,'lastSync':{'at':'2026-11-29T03:00:00Z','ok':False,'error':'Full Disk Access is off','device':'studio-mac'}},
-    {'name':'old-blog','total':312,'undated':0,'firstDate':'2008-05-01','lastDate':'2013-07-09','archived':True},
+    {'name':'notes','label':'Notes','category':'Notes','total':4210,'undated':0,'firstDate':'2012-02-01','lastDate':'2026-11-28','archived':False,'lastSync':{'at':'2026-11-29T03:00:00Z','ok':True,'device':'studio-mac'}},
+    {'name':'safari','label':'Safari','category':'Browsing','total':48211,'undated':12,'firstDate':'2014-12-03','lastDate':'2026-11-28','archived':False,'lastSync':{'at':'2026-11-29T03:00:00Z','ok':False,'error':'Full Disk Access is off','device':'studio-mac'}},
+    {'name':'old-blog','label':'Old blog','category':'Reading','total':312,'undated':0,'firstDate':'2008-05-01','lastDate':'2013-07-09','archived':True},
 ]
 # The sync started from the app, and the Mac's schedule. Made up, like the rest.
 SYNC={}

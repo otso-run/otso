@@ -461,8 +461,11 @@ extension OtsoUITests {
         let sources = app.buttons["archive.sources"]
         XCTAssertTrue(sources.waitForExistence(timeout: 5))
         sources.tap()
-        guard app.staticTexts["safari"].waitForExistence(timeout: 8) else { throw XCTSkip("Start scripts/fixture_server.py for the archive test.") }
+        guard app.staticTexts["Safari"].waitForExistence(timeout: 8) else { throw XCTSkip("Start scripts/fixture_server.py for the archive test.") }
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Full Disk Access")).firstMatch.exists)
+        // Safari's failed sync puts it under Needs Attention; Notes sits in its group.
+        XCTAssertTrue(app.staticTexts["Needs Attention"].exists)
+        XCTAssertTrue(app.staticTexts["Notes"].exists)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         // iOS 18 and later have a Search tab; on iOS 17 the Vault keeps its own field.
         if #available(iOS 18.0, *) { openTab("Search", in: app) }

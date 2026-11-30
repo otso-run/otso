@@ -3,10 +3,14 @@ import { homedir } from 'os';
 import { dirname, join } from 'path';
 import { getCoverage } from '$lib/search/coverage';
 import { getArchived, isArchived } from '../archived';
+import { getCategoryInfo, getSourceInfo } from '$lib/data/sources';
 
 /** What the API says about one source. */
 export interface SourceStatus {
   name: string;
+  /** What people call the source, and the group it belongs to, such as Listening or Messages. */
+  label: string;
+  category: string;
   /** Entries with a date, and without one. */
   total: number;
   undated: number;
@@ -73,13 +77,18 @@ function syncFor(name: string, runs: Map<string, SourceStatus['lastSync']>): Sou
 
 export async function sourceStatuses(): Promise<SourceStatus[]> {
   const [coverage, archived, runs] = await Promise.all([getCoverage(), getArchived(), lastSyncs()]);
-  return coverage.sources.map((s) => ({
-    name: s.source,
-    total: s.total,
-    undated: s.undated,
-    firstDate: s.days.length ? dayToIso(s.firstDay) : null,
-    lastDate: s.days.length ? dayToIso(s.lastDay) : null,
-    archived: isArchived(s.source, archived),
-    lastSync: syncFor(s.source, runs)
-  }));
+  return coverage.sources.map((s) => {
+    const info = getSourceInfo(s.source);
+    return {
+      name: s.source,
+      label: info.label,
+      category: getCategoryInfo(info.cat).name,
+      total: s.total,
+      undated: s.undated,
+      firstDate: s.days.length ? dayToIso(s.firstDay) : null,
+      lastDate: s.days.length ? dayToIso(s.lastDay) : null,
+      archived: isArchived(s.source, archived),
+      lastSync: syncFor(s.source, runs)
+    };
+  });
 }

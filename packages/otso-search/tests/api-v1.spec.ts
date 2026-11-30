@@ -85,6 +85,8 @@ test.describe('Otso API v1', () => {
   test('archives with the archive scope only', async ({ request }) => {
     const { sources } = await (await request.get('/api/v1/sources', { headers: auth(readOnly) })).json();
     const name = sources[0].name;
+    expect(typeof sources[0].label).toBe('string');
+    expect(typeof sources[0].category).toBe('string');
     const denied = await request.put(`/api/v1/sources/${name}/archived`, { headers: auth(readOnly), data: { archived: true } });
     expect(denied.status()).toBe(403);
     const on = await request.put(`/api/v1/sources/${name}/archived`, { headers: auth(all), data: { archived: true } });

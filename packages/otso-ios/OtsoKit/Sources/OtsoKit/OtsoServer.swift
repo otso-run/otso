@@ -182,6 +182,9 @@ public struct OtsoSource: Decodable, Identifiable, Equatable, Sendable {
         }
     }
     public var name: String
+    /// What people call it and its group, such as Listening; older servers don't send them.
+    public var label: String?
+    public var category: String?
     public var total: Int
     public var undated: Int
     public var firstDate: String?
@@ -189,6 +192,14 @@ public struct OtsoSource: Decodable, Identifiable, Equatable, Sendable {
     public var archived: Bool
     public var lastSync: LastSync?
     public var id: String { name }
+
+    public var title: String { label ?? name }
+
+    /// Failed its last sync, or has had nothing new for a month.
+    public func needsAttention(now: Date = Date()) -> Bool {
+        guard !archived else { return false }
+        return lastSync?.ok == false || (quietDays(now: now) ?? 0) >= 30
+    }
 
     /// Days since the newest entry, from `lastDate` (YYYY-MM-DD, UTC).
     public func quietDays(now: Date = Date()) -> Int? {
