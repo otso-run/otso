@@ -68,6 +68,15 @@ final class OtsoServerTests: XCTestCase {
         XCTAssertEqual(items.first { $0.name == "tzOffset" }?.value, "-300")
     }
 
+    func testDayEdgesFollowTheClockChange() {
+        // November 1, 2026 is 25 hours long in New York.
+        let date = ISO8601DateFormatter().date(from: "2026-11-01T17:00:00Z")!
+        let items = OtsoServerClient.dayEdges(date, timeZone: TimeZone(identifier: "America/New_York")!)
+        let start = Int(items.first { $0.name == "start" }!.value!)!, end = Int(items.first { $0.name == "end" }!.value!)!
+        XCTAssertEqual(start, Int(ISO8601DateFormatter().date(from: "2026-11-01T04:00:00Z")!.timeIntervalSince1970))
+        XCTAssertEqual(end - start, 25 * 3600)
+    }
+
     func testDayAsksForThePhonesDayAndDecodes() async throws {
         let client = OtsoServerClient(api: api, token: "otso_t", transport: { [self] req in
             XCTAssertEqual(req.url?.path, "/api/v1/day")

@@ -37,6 +37,23 @@ export function fixedRange(date: string, tzOffsetMinutes: number): DayRange | nu
   return start === null ? null : { start, end: start + 86400 };
 }
 
+const HOUR = 3600;
+
+/**
+ * A day's own edges, its two local midnights in epoch seconds, as a caller sends
+ * them so the day is 23 or 25 hours when the clocks change. Null when they are
+ * not the two ends of one day on that date (give or take any time zone).
+ */
+export function edgesRange(date: string, startRaw: string | null, endRaw: string | null): DayRange | null {
+  const start = Number(startRaw);
+  const end = Number(endRaw);
+  const length = end - start;
+  if (!Number.isInteger(start) || !Number.isInteger(end) || length < 22 * HOUR || length > 26 * HOUR) return null;
+  const utc = fixedRange(date, 0);
+  if (!utc || Math.abs(start - utc.start) > 15 * HOUR) return null;
+  return { start, end };
+}
+
 /**
  * Everything from one local day. Both reads are ranges of the (ts) index on
  * the map table, so a day costs the same whatever the size of the archive.

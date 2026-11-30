@@ -392,10 +392,19 @@ public struct OtsoServerClient {
     /// `offset` pages through a busy day. `latest` asks for the last `limit` records of the day instead of the first, and `around` for the `limit` nearest
     /// that moment; either way they come in the order they happened.
     public func day(_ date: Date = Date(), timeZone: TimeZone = .current, limit: Int = 200, offset: Int = 0, latest: Bool = false, around: Date? = nil) async throws -> OtsoDay {
-        try await get("day", OtsoServerClient.dayQuery(date, timeZone: timeZone) + [URLQueryItem(name: "limit", value: String(limit))]
+        try await get("day", OtsoServerClient.dayQuery(date, timeZone: timeZone) + OtsoServerClient.dayEdges(date, timeZone: timeZone) + [URLQueryItem(name: "limit", value: String(limit))]
             + (offset > 0 ? [URLQueryItem(name: "offset", value: String(offset))] : [])
             + (latest ? [URLQueryItem(name: "latest", value: "1")] : [])
             + (around.map { [URLQueryItem(name: "around", value: String(Int($0.timeIntervalSince1970)))] } ?? []))
+    }
+
+    /// The day's two local midnights, so a day the clocks change on is 23 or 25 hours long.
+    static func dayEdges(_ date: Date, timeZone: TimeZone) -> [URLQueryItem] {
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = timeZone
+        let start = calendar.startOfDay(for: date)
+        guard let end = calendar.date(byAdding: .day, value: 1, to: start) else { return [] }
+        return [URLQueryItem(name: "start", value: String(Int(start.timeIntervalSince1970))),
+                URLQueryItem(name: "end", value: String(Int(end.timeIntervalSince1970)))]
     }
 
     static func dayQuery(_ date: Date, timeZone: TimeZone) -> [URLQueryItem] {
