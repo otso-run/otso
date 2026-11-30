@@ -473,6 +473,9 @@ extension OtsoUITests {
         XCTAssertTrue(result.waitForExistence(timeout: 8))
         result.tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Sample entry")).firstMatch.waitForExistence(timeout: 5))
+        // The photo from the same day is listed under Around the Same Time.
+        XCTAssertTrue(row("Prospect Park", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["entry.day"].exists)
     }
 
     func testSearchChipsTimelineAndDays() throws {
