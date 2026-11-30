@@ -197,9 +197,9 @@ struct VaultSetupView: View {
         ContentUnavailableView {
             Label("Pair with otso", systemImage: "archivebox")
         } description: {
-            Text("The Vault searches everything otso keeps on your Mac. Run otso pair there, then scan its code with the Camera, or paste the link it prints.")
+            Text("The Vault searches everything otso keeps on your Mac. Run otso pair there, then scan its code or paste the link it prints.")
         } actions: {
-            NavigationLink("Paste a Pairing Link") { OtsoServerSettingsView() }
+            NavigationLink("Pair with otso") { PairView() }
                 .prominentAction()
                 .accessibilityIdentifier("vault.pair")
         }

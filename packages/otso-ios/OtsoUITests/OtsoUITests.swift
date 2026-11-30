@@ -27,10 +27,19 @@ final class OtsoUITests: XCTestCase {
         app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
+    /// Before anything is set up, the Welcome screen offers both ways in.
+    private func welcome(_ way: String, in app: XCUIApplication) throws {
+        let card = app.buttons["welcome.\(way)"]
+        guard card.waitForExistence(timeout: 5) else { throw XCTSkip("This simulator is already signed in or paired.") }
+        XCTAssertTrue(app.buttons[way == "vault" ? "welcome.publish" : "welcome.vault"].exists)
+        card.tap()
+    }
+
     func testSignInTakesABareDomainAndNothingElse() throws {
         let app = launch(fixture: false)
+        try welcome("publish", in: app)
         let site = app.textFields["login.site"]
-        guard site.waitForExistence(timeout: 5) else { throw XCTSkip("This simulator is already signed in.") }
+        XCTAssertTrue(site.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["login.button"].isEnabled)
         XCTAssertFalse(app.textFields["login.clientID"].exists)
         site.tap(); site.typeText("example.com")
@@ -38,6 +47,19 @@ final class OtsoUITests: XCTestCase {
         app.buttons["login.mode"].tap()
         XCTAssertTrue(app.secureTextFields["login.token"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["login.button"].isEnabled)
+    }
+
+    func testWelcomePairsWithAPastedLink() throws {
+        let app = launch(fixture: false)
+        try welcome("vault", in: app)
+        let field = app.textFields["otso.pairLink"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["otso.pairConnect"].isEnabled)
+        field.tap(); field.typeText("otso://pair?server=https%3A%2F%2Fmac.example.ts.net%3A5180&token=otso_example&name=Test")
+        app.buttons["otso.pairConnect"].tap()
+        // The link is only shown for confirmation; nothing connects until Connect is tapped.
+        XCTAssertTrue(app.buttons["otso.connect"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "mac.example.ts.net")).firstMatch.exists)
     }
 
     func testDraftSavesOnCloseAndResumes() {
@@ -404,7 +426,11 @@ final class OtsoUITests: XCTestCase {
         app = launch(["--dark"])
         XCTAssertTrue(app.buttons["compose"].waitForExistence(timeout: 5)); capture(app, "home-dark"); app.terminate()
         app = launch(fixture: false)
-        if app.textFields["login.site"].waitForExistence(timeout: 5) { capture(app, "sign-in-light") }
+        if app.buttons["welcome.vault"].waitForExistence(timeout: 5) {
+            capture(app, "welcome-light")
+            app.buttons["welcome.publish"].tap()
+            if app.textFields["login.site"].waitForExistence(timeout: 5) { capture(app, "sign-in-light") }
+        }
         app.terminate()
     }
 

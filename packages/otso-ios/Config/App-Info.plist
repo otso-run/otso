@@ -16,7 +16,7 @@
 <key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>run.otso.app</string><key>CFBundleURLSchemes</key><array><string>otso</string></array></dict></array>
 <key>NSLocationWhenInUseUsageDescription</key><string>Adds your location to a post.</string>
-<key>NSCameraUsageDescription</key><string>Takes a photo for a post.</string>
+<key>NSCameraUsageDescription</key><string>Takes a photo for a post, and scans the code that otso pair shows.</string>
 <key>NSMicrophoneUsageDescription</key><string>Records voice notes.</string>
 <key>NSSpeechRecognitionUsageDescription</key><string>Turns voice notes into text on this iPhone.</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
