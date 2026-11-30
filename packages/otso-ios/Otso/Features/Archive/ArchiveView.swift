@@ -348,6 +348,7 @@ struct TodayTiles: View {
                 .background(Color(uiColor: .tertiarySystemFill), in: .rect(cornerRadius: 12))
             }
         }
+        .frame(maxWidth: .infinity)
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Today so far: \(day.total) records")
