@@ -34,7 +34,7 @@ struct MainTabs: View {
                 Tab(value: AppTab.search, role: .search) {
                     // Always shown, not tucked under the large title until the list is pulled down.
                     Columns { SearchTab() }
-                        .searchable(text: $store.searchQuery, placement: sizeClass == .regular ? .automatic : .navigationBarDrawer(displayMode: .always), prompt: "Search everything")
+                        .searchable(text: $store.searchQuery, isPresented: $store.searchFocused, placement: sizeClass == .regular ? .automatic : .navigationBarDrawer(displayMode: .always), prompt: "Search everything")
                 }
             }
             .tabViewStyle(.sidebarAdaptable)

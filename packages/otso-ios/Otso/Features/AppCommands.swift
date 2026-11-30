@@ -16,7 +16,7 @@ struct AppCommands: Commands {
         CommandMenu("Go") {
             Button("Vault") { store.tab = .vault }.keyboardShortcut("1")
             Button("Publish") { store.tab = .publish }.keyboardShortcut("2")
-            Button("Search") { store.tab = .search }.keyboardShortcut("f")
+            Button("Search") { store.tab = .search; store.searchFocused = true }.keyboardShortcut("f")
         }
     }
 }

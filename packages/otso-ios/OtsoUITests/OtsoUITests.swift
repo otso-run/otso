@@ -216,7 +216,10 @@ final class OtsoUITests: XCTestCase {
         waitForExpectations(timeout: 5)
         XCTAssertTrue(row("A heron on the river", in: app).exists)
         app.buttons["posts.kind.all"].tap()
-        XCTAssertTrue(row("Trying the new café", in: app).waitForExistence(timeout: 5))
+        // Drafts left by earlier tests can sit above the posts, so scroll down to find it.
+        let cafe = row("Trying the new café", in: app)
+        for _ in 0..<5 where !cafe.waitForExistence(timeout: 2) { app.swipeUp() }
+        XCTAssertTrue(cafe.exists)
     }
 
     func testEditingAPostKeepsItsPhotoAndSavesAParagraphDescription() throws {

@@ -20,9 +20,11 @@ struct HomeView: View {
         return store.library.search(search).filter { !hidden.contains($0.kind) }
     }
     private var posts: [Post] { kind.map { k in allPosts.filter { $0.kind == k } } ?? allPosts }
-    /// The kinds in the list, the most used first.
+    /// The kinds in the list, the most used first, and ties in the order kinds are listed everywhere else.
     private var kinds: [(kind: PostKind, count: Int)] {
-        Dictionary(grouping: allPosts, by: \.kind).map { (kind: $0.key, count: $0.value.count) }.sorted { $0.count > $1.count }
+        let order = PostKind.allCases
+        return Dictionary(grouping: allPosts, by: \.kind).map { (kind: $0.key, count: $0.value.count) }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : order.firstIndex(of: $0.kind)! < order.firstIndex(of: $1.kind)! }
     }
 
     var body: some View {

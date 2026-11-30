@@ -31,6 +31,8 @@ final class AppStore {
     var capturing = false
     /// What the Search tab is looking for; the field belongs to the tab, the results to its archive view.
     var searchQuery = ""
+    /// Whether the Search tab's field has the cursor, so ⌘F can put it there.
+    var searchFocused = false
     /// Asks for the address of a post to edit, from New Post's menu.
     var askingToEditURL = false
     /// Opens the next composer straight into recording.
