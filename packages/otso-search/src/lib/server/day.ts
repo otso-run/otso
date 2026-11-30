@@ -9,10 +9,17 @@ export interface Day {
   /** Everything recorded that day, which can be more than `entries` holds. */
   total: number;
   sources: { source: string; count: number }[];
-  /** In the order they happened. With `latest`, the last `limit` of the day, still in that order. */
+  /** In the order they happened. With a `DayPick`, the last `limit` of the day or those around a moment, still in that order. */
   entries: Entry[];
   /** The same day in earlier years, when asked for. */
   years?: OnThisDayYear[];
+}
+
+/** Which records of a busy day to send: the first (the default), the last, or those nearest a moment. */
+export interface DayPick {
+  latest?: boolean;
+  /** Unix seconds; half the records from before or at it, half from after. */
+  around?: number;
 }
 
 /** A day as the reader's clock has it: 23 or 25 hours long when the clocks change. */
@@ -38,9 +45,18 @@ export async function readDay(
   tzOffsetMinutes: number,
   limit: number,
   perYear = 0,
-  latest = false
+  pick: DayPick = {}
 ): Promise<Day> {
   const { start, end } = range;
+  const ids = 'SELECT rowid AS r, ts FROM search_entry_map WHERE ts >= ? AND ts < ?';
+  // Each half is its own ranged read of the (ts) index, so a busy day costs the same.
+  const [page, params] =
+    pick.around !== undefined
+      ? [
+          `SELECT * FROM (${ids} AND ts <= ? ORDER BY ts DESC LIMIT ?) UNION ALL SELECT * FROM (${ids} AND ts > ? ORDER BY ts ASC LIMIT ?)`,
+          [start, end, pick.around, Math.ceil(limit / 2), start, end, pick.around, Math.floor(limit / 2)]
+        ]
+      : [`${ids} ORDER BY ts ${pick.latest ? 'DESC' : 'ASC'} LIMIT ?`, [start, end, limit]];
 
   const [sources, rows, years] = await Promise.all([
     query<{ source: string; count: number }[]>(
@@ -51,10 +67,10 @@ export async function readDay(
       `SELECT search_entries.content_rowid AS id, search_entries.source, search_entries.entry_type,
               search_entries.title, substr(search_entries.content, 1, 200) AS snippet,
               search_entries.ts, search_entries.url, search_entries.external_id
-       FROM (SELECT rowid AS r, ts FROM search_entry_map WHERE ts >= ? AND ts < ? ORDER BY ts ${latest ? 'DESC' : 'ASC'} LIMIT ?) page
+       FROM (${page}) page
        CROSS JOIN search_entries ON search_entries.rowid = page.r
        ORDER BY page.ts ASC`,
-      [start, end, limit]
+      params
     ),
     perYear > 0 ? onThisDay(date, tzOffsetMinutes, perYear) : Promise.resolve(undefined)
   ]);

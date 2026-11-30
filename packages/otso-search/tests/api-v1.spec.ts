@@ -91,6 +91,12 @@ test.describe('Otso API v1', () => {
     expect(ids(await day('&limit=2'))).toEqual(ids(whole).slice(0, 2));
     expect(ids(await day('&limit=2&latest=1'))).toEqual(ids(whole).slice(-2));
     expect((await day('&limit=2&latest=1')).total).toBe(whole.total);
+    const middle = whole.entries[Math.floor(whole.entries.length / 2)];
+    const at = Math.floor(new Date(middle.date).getTime() / 1000);
+    const near = await day(`&limit=4&around=${at}`);
+    const secs = (e: { date: string }) => Math.floor(new Date(e.date).getTime() / 1000);
+    expect(near.entries.some((e: { date: string }) => secs(e) === at)).toBe(true);
+    expect(ids(near)).toEqual(ids(whole).filter((id: string) => ids(near).includes(id)));
   });
 
   test('archives with the archive scope only', async ({ request }) => {

@@ -86,7 +86,12 @@ class Handler(BaseHTTPRequestHandler):
             if date in (today.isoformat(),(today-timedelta(days=1)).isoformat()):
                 entries=[{**e,'id':100+i if date==today.isoformat() else 200+i,'date':f'{date}T{h:02d}:00:00.000Z'} for i,(e,h) in enumerate(zip(DAY_ENTRIES,(13,15,17,19)))]
             total=len(entries)
-            limit=int(query.get('limit',['200'])[0]); entries=entries[-limit:] if query.get('latest',['0'])[0]=='1' else entries[:limit]
+            limit=int(query.get('limit',['200'])[0]); around=query.get('around',[None])[0]
+            if around:
+                at=datetime.fromtimestamp(int(around),timezone.utc)
+                when=lambda e: abs((datetime.fromisoformat(e['date'].replace('Z','+00:00'))-at).total_seconds())
+                keep={id(e) for e in sorted(entries,key=when)[:limit]}; entries=[e for e in entries if id(e) in keep]
+            else: entries=entries[-limit:] if query.get('latest',['0'])[0]=='1' else entries[:limit]
             self.reply({'date':date,'total':total,'sources':[{'source':s,'count':sum(1 for e in entries if e['source']==s)} for s in sorted({e['source'] for e in entries})],'entries':entries,'tzOffset':tz})
         elif path=='/api/v1/sources': self.reply({'sources':SOURCES})
         elif path.startswith('/api/v1/sources/') and path.endswith('/archived') and method=='PUT':

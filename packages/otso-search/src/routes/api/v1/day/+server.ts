@@ -5,7 +5,8 @@ import { DATE_PATTERN, fixedRange, readDay } from '$lib/server/day';
 
 // Everything from one day, in the order it happened, with a count per source.
 // The caller sends its own date and time zone offset, as for on-this-day.
-// `latest=1` gives the last `limit` records of the day instead of the first.
+// `latest=1` gives the last `limit` records of the day instead of the first, and
+// `around=<unix seconds>` the `limit` records nearest that moment.
 export const GET: RequestHandler = ({ request, url }) =>
   handle(async () => {
     await authorize(request, 'read');
@@ -16,6 +17,7 @@ export const GET: RequestHandler = ({ request, url }) =>
     const range = fixedRange(date, tzOffset);
     if (!range) throw new ApiError(400, 'bad_request', 'There is no such day.');
     const latest = url.searchParams.get('latest') === '1';
-    const day = await readDay(date, range, tzOffset, limit, 0, latest);
+    const around = url.searchParams.has('around') ? intParam(url, 'around', 0, range.start, range.end) : undefined;
+    const day = await readDay(date, range, tzOffset, limit, 0, { latest, around });
     return json({ ...day, tzOffset });
   });

@@ -130,7 +130,7 @@ struct DocumentView: View {
     /// Up to five other records from the same day, the closest in time first, shown in time order.
     private func loadNear() async {
         guard let date = entry.date, store.otso.offers("day"), let client = store.otso.client,
-              let day = try? await client.day(date) else { return }
+              let day = try? await client.day(date, limit: 12, around: date) else { return }
         near = day.entries
             .filter { $0.id != entry.id && $0.date != nil }
             .sorted { abs($0.date!.timeIntervalSince(date)) < abs($1.date!.timeIntervalSince(date)) }
