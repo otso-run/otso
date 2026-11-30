@@ -33,6 +33,7 @@ struct OtsoApp: App {
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .otsoRoute)) { _ in consumeIntent() }
         }
+        .commands { AppCommands(store: store) }
     }
 
     private var debugColorScheme: ColorScheme? {
