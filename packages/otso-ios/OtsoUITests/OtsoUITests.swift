@@ -206,6 +206,22 @@ final class OtsoUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Trying the new café")).count, 1)
     }
 
+    func testKindChipsNarrowThePosts() throws {
+        let app = launch()
+        XCTAssertTrue(row("A heron on the river", in: app).waitForExistence(timeout: 15), "Is scripts/fixture_server.py running?")
+        let photos = app.buttons["posts.kind.photo"]
+        XCTAssertTrue(photos.waitForExistence(timeout: 5))
+        photos.tap()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: row("Trying the new café", in: app))
+        waitForExpectations(timeout: 5)
+        XCTAssertTrue(row("A heron on the river", in: app).exists)
+        app.buttons["posts.kind.all"].tap()
+        // Drafts left by earlier tests can sit above the posts, so scroll down to find it.
+        let cafe = row("Trying the new café", in: app)
+        for _ in 0..<5 where !cafe.waitForExistence(timeout: 2) { app.swipeUp() }
+        XCTAssertTrue(cafe.exists)
+    }
+
     func testEditingAPostKeepsItsPhotoAndSavesAParagraphDescription() throws {
         let app = launch()
         search("heron", in: app)

@@ -9,19 +9,34 @@ struct HomeView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var deleting: Post?
     @State private var syndicating: Post?
+    /// One kind of post, picked from the chips above the list.
+    @State private var kind: PostKind?
 
     private var drafts: [Draft] {
-        store.drafts.filter { search.isEmpty || $0.displayTitle.localizedCaseInsensitiveContains(search) }
+        store.drafts.filter { (search.isEmpty || $0.displayTitle.localizedCaseInsensitiveContains(search)) && (kind == nil || $0.kind == kind) }
     }
-    private var posts: [Post] {
+    private var allPosts: [Post] {
         let hidden = Set(store.preferences.hiddenKinds)
         return store.library.search(search).filter { !hidden.contains($0.kind) }
+    }
+    private var posts: [Post] { kind.map { k in allPosts.filter { $0.kind == k } } ?? allPosts }
+    /// The kinds in the list, the most used first, and ties in the order kinds are listed everywhere else.
+    private var kinds: [(kind: PostKind, count: Int)] {
+        let order = PostKind.allCases
+        return Dictionary(grouping: allPosts, by: \.kind).map { (kind: $0.key, count: $0.value.count) }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : order.firstIndex(of: $0.kind)! < order.firstIndex(of: $1.kind)! }
     }
 
     var body: some View {
         List {
+            // Kept while a kind is picked, so a search that narrows the kinds can't hide the way back to All.
+            if kinds.count > 1 || kind != nil {
+                Section {
+                    KindChips(kinds: kinds, total: allPosts.count, selected: $kind)
+                }
+            }
             if !drafts.isEmpty {
-                Section("Drafts") {
+                Section {
                     ForEach(drafts) { draft in
                         Button { store.open(draft) } label: {
                             PostRow(symbol: draft.kind.symbol, title: draft.displayTitle, date: draft.modified, photo: draft.attachments.first { !$0.isAudio }.map { Thumbnail.local($0.data) })
@@ -38,11 +53,15 @@ struct HomeView: View {
                             Button(role: .destructive) { store.remove(draft) } label: { Label("Delete", systemImage: "trash") }
                         }
                     }
+                } header: {
+                    Text("Drafts")
+                } footer: {
+                    backup
                 }
             }
-            if !posts.isEmpty {
-                Section("Posts") {
-                    ForEach(posts) { post in
+            ForEach(PostGroup.make(posts)) { group in
+                Section(group.title) {
+                    ForEach(group.posts) { post in
                         Button { open(post) } label: {
                             PostRow(symbol: post.kind.symbol, title: post.displayTitle, date: post.published, status: post.isDraft ? "Draft" : post.citeName.flatMap { $0 == post.displayTitle || post.displayTitle.hasPrefix($0) ? nil : $0 }, photo: post.photo.map(Thumbnail.remote), loading: store.opening == post.id)
                         }
@@ -116,6 +135,22 @@ struct HomeView: View {
         .sheet(item: $syndicating) { post in SyndicateSheet(post: post) }
     }
 
+    /// Where drafts are backed up, under the Drafts.
+    @ViewBuilder private var backup: some View {
+        let github = store.github
+        if github.isOn {
+            Group {
+                if github.syncing { Label("Backing up to GitHub…", systemImage: "arrow.triangle.2.circlepath") }
+                else if let problem = github.problem { Label("Not backed up: \(problem)", systemImage: "exclamationmark.icloud").foregroundStyle(.orange) }
+                else if let synced = github.synced { Label("Backed up to GitHub \(synced.formatted(.relative(presentation: .named)))", systemImage: "checkmark.icloud") }
+                else { Label("Backed up to GitHub", systemImage: "checkmark.icloud") }
+            }
+            .accessibilityIdentifier("drafts.backup")
+        } else {
+            Text("Drafts stay on this \(Device.name). Back them up to GitHub in Settings.")
+        }
+    }
+
     /// Editable posts open in the composer. Others open on the site.
     private func open(_ post: Post) {
         if post.kind.isEditable { Task { await store.edit(post) } } else { openURL(post.url) }
@@ -174,6 +209,72 @@ private struct SyncBar: View {
         .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(SyncBar.text(progress))
+    }
+}
+
+/// Posts by when they were published: Today, Yesterday, This Week, then each month.
+struct PostGroup: Identifiable {
+    var title: String
+    var posts: [Post]
+    var id: String { title }
+
+    static func make(_ posts: [Post], now: Date = Date(), calendar: Calendar = .current) -> [PostGroup] {
+        var out: [PostGroup] = []
+        for post in posts {
+            let title = Self.title(post.published, now: now, calendar: calendar)
+            if out.last?.title == title { out[out.count - 1].posts.append(post) }
+            else if let i = out.firstIndex(where: { $0.title == title }) { out[i].posts.append(post) }
+            else { out.append(PostGroup(title: title, posts: [post])) }
+        }
+        return out
+    }
+
+    static func title(_ date: Date?, now: Date, calendar: Calendar) -> String {
+        guard let date else { return "Undated" }
+        if calendar.isDate(date, inSameDayAs: now) { return "Today" }
+        if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: y) { return "Yesterday" }
+        if let week = calendar.date(byAdding: .day, value: -7, to: calendar.startOfDay(for: now)), date >= week, date <= now { return "This Week" }
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+        return date.formatted(sameYear ? .dateTime.month(.wide) : .dateTime.month(.wide).year())
+    }
+}
+
+/// One chip per kind of post; tap one to see only that kind.
+private struct KindChips: View {
+    let kinds: [(kind: PostKind, count: Int)]
+    let total: Int
+    @Binding var selected: PostKind?
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip("All", symbol: nil, count: total, on: selected == nil) { selected = nil }
+                    .accessibilityIdentifier("posts.kind.all")
+                ForEach(kinds, id: \.kind) { item in
+                    chip(item.kind.title, symbol: item.kind.symbol, count: item.count, on: selected == item.kind) {
+                        selected = selected == item.kind ? nil : item.kind
+                    }
+                    .accessibilityIdentifier("posts.kind.\(item.kind.rawValue)")
+                }
+            }
+            .padding(.vertical, 2)
+        }
+        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+        .sensoryFeedback(.selection, trigger: selected)
+    }
+
+    @ViewBuilder private func chip(_ title: String, symbol: String?, count: Int, on: Bool, action: @escaping () -> Void) -> some View {
+        let label = HStack(spacing: 4) {
+            if let symbol { Image(systemName: symbol).imageScale(.small) }
+            Text(title)
+            Text(count.formatted()).foregroundStyle(on ? Color.primary : Color.secondary)
+        }
+        if on {
+            Button(action: action) { label }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
+                .accessibilityAddTraits(.isSelected)
+        } else {
+            Button(action: action) { label }.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).tint(.secondary)
+        }
     }
 }
 

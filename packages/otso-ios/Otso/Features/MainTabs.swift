@@ -8,6 +8,7 @@ enum AppTab: Hashable { case vault, publish, search }
 /// Either half works on its own; a half that isn't set up yet shows how to add it.
 struct MainTabs: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.horizontalSizeClass) private var sizeClass
     let zoom: Namespace.ID
 
     var body: some View {
@@ -25,15 +26,15 @@ struct MainTabs: View {
         if #available(iOS 18.0, *) {
             TabView(selection: $store.tab) {
                 Tab("Vault", systemImage: "archivebox", value: AppTab.vault) {
-                    NavigationStack { VaultTab(searchField: false) }
+                    Columns { VaultTab(searchField: false) }
                 }
                 Tab("Publish", systemImage: "pencil.tip", value: AppTab.publish) {
                     NavigationStack { PublishTab(zoom: zoom) }
                 }
                 Tab(value: AppTab.search, role: .search) {
                     // Always shown, not tucked under the large title until the list is pulled down.
-                    NavigationStack { SearchTab() }
-                        .searchable(text: $store.searchQuery, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search everything")
+                    Columns { SearchTab() }
+                        .searchable(text: $store.searchQuery, isPresented: $store.searchFocused, placement: sizeClass == .regular ? .automatic : .navigationBarDrawer(displayMode: .always), prompt: "Search everything")
                 }
             }
             .tabViewStyle(.sidebarAdaptable)
@@ -204,5 +205,26 @@ struct VaultSetupView: View {
                 .accessibilityIdentifier("vault.pair")
         }
         .navigationTitle(title)
+    }
+}
+
+/// On a wide window (iPad, the Mac) a list with what it opens beside it; on iPhone a stack.
+struct Columns<Content: View>: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        if sizeClass == .regular {
+            NavigationSplitView {
+                content.navigationSplitViewColumnWidth(min: 320, ideal: 380, max: 480)
+            } detail: {
+                NavigationStack {
+                    ContentUnavailableView("Nothing Selected", systemImage: "doc.text.magnifyingglass", description: Text("Choose something from the list to see it here."))
+                }
+            }
+            .navigationSplitViewStyle(.balanced)
+        } else {
+            NavigationStack { content }
+        }
     }
 }
