@@ -23,6 +23,8 @@ struct ArchiveView: View {
     /// Filters on a search: one source, one month, and the order.
     @State private var source: String?
     @State private var month: String?
+    /// The selection `page` was fetched for, so a later page never mixes in another one.
+    @State private var pageKey: SearchKey?
     @State private var sort: OtsoSort = .relevance
     /// The unfiltered search's sources, so the chips stay put while one is picked.
     @State private var facets: [OtsoFacet] = []
@@ -152,7 +154,7 @@ struct ArchiveView: View {
                 }
             }
         }
-        .task(id: SearchKey(query: trimmed, source: source, month: month, sort: sort)) { await search() }
+        .task(id: currentKey) { await search() }
         .task(id: trimmed) { await loadTimeline() }
         .onChange(of: trimmed) { source = nil; month = nil }
         .task { await loadDay() }
@@ -233,6 +235,8 @@ struct ArchiveView: View {
         return out
     }
 
+    private var currentKey: SearchKey { SearchKey(query: trimmed, source: source, month: month, sort: sort) }
+
     private var filtered: Bool { source != nil || month != nil || sort != .relevance }
 
     private func loadTimeline() async {
@@ -244,33 +248,33 @@ struct ArchiveView: View {
 
     private func search() async {
         let q = trimmed
-        guard !q.isEmpty, let client = server.client else { page = nil; results = []; facets = []; return }
+        guard !q.isEmpty, let client = server.client else { page = nil; pageKey = nil; results = []; facets = []; return }
         // Wait for typing to pause; a new keystroke cancels this task.
         try? await Task.sleep(for: .milliseconds(300))
         guard !Task.isCancelled else { return }
         searching = true; defer { searching = false }
+        let key = currentKey
         do {
             let next = try await client.search(q, sources: source.map { [$0] } ?? [], from: month, to: month, sort: sort)
             guard !Task.isCancelled else { return }
-            page = next; results = next.results; problem = nil; offlineSince = nil; unreachable = false
+            page = next; pageKey = key; results = next.results; problem = nil; offlineSince = nil; unreachable = false
             if source == nil, month == nil { facets = next.facets; total = next.total }
             if !filtered { cache.saveSearch(next) }
         } catch is CancellationError {
         } catch {
             guard !Task.isCancelled else { return }
             unreachable = true
-            if !filtered, let saved = cache.search(q) { page = saved.value; results = saved.value.results; facets = saved.value.facets; total = saved.value.total; offlineSince = saved.savedAt; problem = nil }
+            if !filtered, let saved = cache.search(q) { page = saved.value; pageKey = key; results = saved.value.results; facets = saved.value.facets; total = saved.value.total; offlineSince = saved.savedAt; problem = nil }
             else { problem = error.localizedDescription; results = [] }
         }
     }
 
     private func loadMore() async {
-        guard offlineSince == nil, let page, let offset = page.nextOffset, !loadingMore, let client = server.client else { return }
+        // Only the selection the shown page came from, and only while it is still the one on screen.
+        guard offlineSince == nil, let page, let key = pageKey, key == currentKey, let offset = page.nextOffset, !loadingMore, let client = server.client else { return }
         loadingMore = true; defer { loadingMore = false }
-        // A page for a selection that has since changed is dropped.
-        let key = (page.query, source, month, sort)
-        if let next = try? await client.search(key.0, sources: key.1.map { [$0] } ?? [], from: key.2, to: key.2, sort: key.3, offset: offset),
-           next.query == trimmed, key.1 == source, key.2 == month, key.3 == sort {
+        if let next = try? await client.search(key.query, sources: key.source.map { [$0] } ?? [], from: key.month, to: key.month, sort: key.sort, offset: offset),
+           key == currentKey, pageKey == key {
             self.page = next
             results += next.results.filter { r in !results.contains { $0.id == r.id } }
         }
