@@ -6,8 +6,7 @@ struct HomeView: View {
     @Environment(\.openURL) private var openURL
     let zoom: Namespace.ID
     @State private var search = ""
-    @State private var askingForURL = false
-    @State private var editURL = ""
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var deleting: Post?
     @State private var syndicating: Post?
 
@@ -97,7 +96,8 @@ struct HomeView: View {
         }
         .navigationTitle(store.account?.me.host ?? "Posts")
         .syncStatus(store.syncProgress)
-        .searchable(text: $search)
+        // Inside a tab, keep the field under the title: the bottom of the screen is the tab bar's.
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always))
         .refreshable { store.reloadDrafts(); await store.refresh(asking: true) }
         .alert("Sync Your Posts?", isPresented: Binding(get: { store.askingToSync }, set: { store.askingToSync = $0 })) {
             Button("Not Now", role: .cancel) { if store.syncEnabled == nil { store.setSync(false) } }
@@ -106,14 +106,6 @@ struct HomeView: View {
             Text("Keep a copy on this \(Device.name) to browse, search and edit your posts.")
         }
         .toolbar { toolbar }
-        .alert("Edit Post", isPresented: $askingForURL) {
-            TextField("URL", text: $editURL)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            Button("Cancel", role: .cancel) { editURL = "" }
-            Button("Edit") { let url = editURL; editURL = ""; Task { await store.edit(url) } }
-        }
         .confirmationDialog("Delete Post", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { post in
             Button("Delete", role: .destructive) { Task { await store.delete(post) } }
         } message: { post in
@@ -122,7 +114,6 @@ struct HomeView: View {
         .sensoryFeedback(.success, trigger: store.receipts.count) { old, new in new > old }
         .sensoryFeedback(.success, trigger: store.syndicated)
         .sheet(item: $syndicating) { post in SyndicateSheet(post: post) }
-        .navigationDestination(isPresented: Binding(get: { store.showArchive }, set: { store.showArchive = $0 })) { ArchiveView() }
     }
 
     /// Editable posts open in the composer. Others open on the site.
@@ -131,44 +122,16 @@ struct HomeView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        if store.otso.isConnected {
-            ToolbarItem(placement: .topBarLeading) {
-                NavigationLink { ArchiveView() } label: { Label("Archive", systemImage: "archivebox") }
-                    .accessibilityIdentifier("archive")
+        SettingsButton()
+        // On an iPhone with iOS 26, New Post is in the glass bar above the tabs instead.
+        if !showsActionBar(sizeClass) {
+            if #available(iOS 26.0, *) {
+                ToolbarItem(placement: .primaryAction) { ComposeMenu() }
+                    .matchedTransitionSource(id: AppStore.composeSource, in: zoom)
+            } else {
+                ToolbarItem(placement: .primaryAction) { ComposeMenu().zoomSource(AppStore.composeSource, in: zoom) }
             }
         }
-        ToolbarItem(placement: .topBarTrailing) {
-            Button("Settings", systemImage: "gearshape") { store.showSettings = true }
-                .accessibilityIdentifier("settings")
-        }
-        if #available(iOS 26.0, *) {
-            DefaultToolbarItem(kind: .search, placement: .bottomBar)
-            ToolbarSpacer(.flexible, placement: .bottomBar)
-            ToolbarItem(placement: .bottomBar) { composeButton }
-                .matchedTransitionSource(id: AppStore.composeSource, in: zoom)
-        } else {
-            ToolbarItemGroup(placement: .bottomBar) {
-                Spacer()
-                composeButton.zoomSource(AppStore.composeSource, in: zoom)
-            }
-        }
-    }
-
-    /// Tap for a note. Touch and hold for every other kind of post.
-    private var composeButton: some View {
-        Menu {
-            ForEach(store.preferences.visibleKinds) { kind in
-                Button { store.compose(kind) } label: { Label(kind.title, systemImage: kind.symbol) }
-            }
-            Divider()
-            Button { store.composeVoiceNote() } label: { Label("Voice Note", systemImage: "mic") }
-            Button { askingForURL = true } label: { Label("Edit Post…", systemImage: "pencil.line") }
-        } label: {
-            Label("New Post", systemImage: "square.and.pencil")
-        } primaryAction: {
-            store.compose(store.preferences.visibleKinds.first ?? .note)
-        }
-        .accessibilityIdentifier("compose")
     }
 }
 

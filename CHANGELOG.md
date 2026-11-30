@@ -6,6 +6,10 @@ All notable changes to Otso are recorded here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- The iPhone, iPad and Mac app is organised as two tabs, Vault (your archive on the Mac) and Publish (your website), plus a Search tab. You no longer have to sign in to a website first: until you sign in, Publish shows the sign-in form, and until you pair, Vault shows how to pair. On iPhone with iOS 26 the tabs are a Liquid Glass bar with Capture or New Post in a glass bar above it; on iPad and the Mac they become a sidebar. The share sheet's Keep in Archive button is now Save to Vault. [#122](https://github.com/otso-run/otso/pull/122)
+
 ### Added
 
 - Otso Search shows your photos: Apple Photos and Google Photos results get a thumbnail in the list and the picture in the preview, and Google Photos records open in Google Photos. Apple Photos uses the small copies Photos already keeps (Otso Search needs Full Disk Access for them), and Google Photos reads each photo straight out of your Takeout zips wherever they're kept, set with `googlePhotosTakeout` in `settings.json`. An Apple Photos record also opens its copy in Google Photos when there is one. The Otso API gives photo entries an `image` to fetch with the same token, from the new `GET /api/v1/photos/{source}/{id}`. Pictures are made the first time they're shown and cached. [#124](https://github.com/otso-run/otso/pull/124)

@@ -420,20 +420,26 @@ final class OtsoUITests: XCTestCase {
 }
 
 extension OtsoUITests {
+    /// Switches tabs: in the tab bar on iPhone, in the sidebar on iPad.
+    func openTab(_ name: String, in app: XCUIApplication) {
+        let tab = app.tabBars.buttons[name]
+        if tab.waitForExistence(timeout: 5) { tab.tap() } else { app.buttons[name].firstMatch.tap() }
+    }
+
     /// Needs `python3 scripts/fixture_server.py`, which also serves a made-up Otso archive.
     func testArchiveSearchesAndListsSources() throws {
         let app = XCUIApplication()
         app.launchArguments = ["--fixture", "--otso-fixture"]
         app.launch()
-        let archive = app.buttons["archive"]
-        XCTAssertTrue(archive.waitForExistence(timeout: 5))
-        archive.tap()
+        openTab("Vault", in: app)
         let sources = app.buttons["archive.sources"]
         XCTAssertTrue(sources.waitForExistence(timeout: 5))
         sources.tap()
         guard app.staticTexts["safari"].waitForExistence(timeout: 8) else { throw XCTSkip("Start scripts/fixture_server.py for the archive test.") }
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Full Disk Access")).firstMatch.exists)
         app.navigationBars.buttons.element(boundBy: 0).tap()
+        // iOS 18 and later have a Search tab; on iOS 17 the Vault keeps its own field.
+        if #available(iOS 18.0, *) { openTab("Search", in: app) }
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap(); field.typeText("dough")
@@ -447,9 +453,7 @@ extension OtsoUITests {
         let app = XCUIApplication()
         app.launchArguments = ["--fixture", "--otso-fixture"]
         app.launch()
-        let archive = app.buttons["archive"]
-        XCTAssertTrue(archive.waitForExistence(timeout: 5))
-        archive.tap()
+        openTab("Vault", in: app)
         let capture = app.buttons["archive.capture"]
         guard capture.waitForExistence(timeout: 8) else { throw XCTSkip("Start scripts/fixture_server.py for the capture test.") }
         capture.tap()
@@ -465,9 +469,7 @@ extension OtsoUITests {
         let app = XCUIApplication()
         app.launchArguments = ["--fixture", "--otso-fixture"]
         app.launch()
-        let archive = app.buttons["archive"]
-        XCTAssertTrue(archive.waitForExistence(timeout: 5))
-        archive.tap()
+        openTab("Vault", in: app)
         let sources = app.buttons["archive.sources"]
         XCTAssertTrue(sources.waitForExistence(timeout: 5))
         sources.tap()
@@ -491,9 +493,7 @@ extension OtsoUITests {
         let app = XCUIApplication()
         app.launchArguments = ["--fixture", "--otso-fixture"]
         app.launch()
-        let archive = app.buttons["archive"]
-        XCTAssertTrue(archive.waitForExistence(timeout: 5))
-        archive.tap()
+        openTab("Vault", in: app)
         let capture = app.buttons["archive.capture"]
         guard capture.waitForExistence(timeout: 8) else { throw XCTSkip("Start scripts/fixture_server.py for the capture test.") }
         capture.tap()
