@@ -20,9 +20,15 @@ struct MentionEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            editor
-                .frame(minHeight: minHeight)
-                .scrollContentBackground(.hidden)
+            // A hidden copy of the text sets the height, so the editor grows with what is written
+            // instead of clipping it inside a scroll view. The extra line keeps room below the last one.
+            Text(text + "\n ")
+                .padding(.horizontal, 5)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
+                .hidden()
+                .accessibilityHidden(true)
+                .overlay { editor.scrollContentBackground(.hidden).scrollDisabled(true) }
                 .overlay(alignment: .topLeading) {
                     if let prompt, text.isEmpty {
                         Text(prompt).foregroundStyle(.tertiary).padding(.horizontal, 5).padding(.vertical, 8).allowsHitTesting(false)

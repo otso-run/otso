@@ -163,6 +163,8 @@ struct SocialCopySheet: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
+            // The bottom bar's buttons float over the content; keep the last post clear of them.
+            .contentMargins(.bottom, 80, for: .scrollContent)
             .navigationTitle("Social Text")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -286,11 +288,16 @@ struct ThreadEditor: View {
             HStack {
                 if posts.count > 1 { Text("\(index + 1) of \(posts.count)") }
                 Spacer()
-                Text("\(tight.count)/\(tight.limit)")
-                    .monospacedDigit()
-                    .foregroundStyle(tight.count > tight.limit ? Color.red : Color.secondary)
-                    .contentTransition(.numericText())
-                    .accessibilityLabel("\(tight.count) of \(tight.limit) characters")
+                if empty {
+                    // Nothing written: the counts in the composer are the ones that apply.
+                    Text("Your site’s text")
+                } else {
+                    Text("\(tight.count)/\(tight.limit)")
+                        .monospacedDigit()
+                        .foregroundStyle(tight.count > tight.limit ? Color.red : Color.secondary)
+                        .contentTransition(.numericText())
+                        .accessibilityLabel("\(tight.count) of \(tight.limit) characters")
+                }
                 if posts.count > 1 {
                     Menu {
                         if index > 0 { Button("Join with Previous", systemImage: "arrow.up.to.line") { join(index) } }

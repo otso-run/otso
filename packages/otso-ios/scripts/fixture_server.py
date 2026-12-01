@@ -129,8 +129,8 @@ class Handler(BaseHTTPRequestHandler):
         if query.get('q')==['config']:
             # FIXTURE_SOCIAL=1 adds made-up Bluesky and Mastodon targets with thread support, to show the social text editor.
             social=os.environ.get('FIXTURE_SOCIAL')=='1'
-            targets=[{'uid':'social','name':'Social test'}]+([{'uid':'http://localhost:8765/syndication/bluesky','name':'Bluesky'},{'uid':'http://localhost:8765/syndication/mastodon','name':'Mastodon'}] if social else [])
-            thread={'syndication-thread':{'property':'syndication-thread','photo-property':'syndication-photo-post','max-posts':20,'max-photos-per-post':4,'limits':{'bluesky':{'characters':300,'link-length':'actual'},'mastodon':{'characters':500,'link-length':23}},'target-properties':{t['uid']:'syndication-thread-'+t['name'].lower() for t in targets[1:]},'link-placeholder':'{link}'}} if social else {}
+            targets=[{'uid':'http://localhost:8765/syndication/bluesky','name':'Bluesky'},{'uid':'http://localhost:8765/syndication/mastodon','name':'Mastodon'}] if social else [{'uid':'social','name':'Social test'}]
+            thread={'syndication-thread':{'property':'syndication-thread','photo-property':'syndication-photo-post','max-posts':20,'max-photos-per-post':4,'limits':{'bluesky':{'characters':300,'link-length':'actual'},'mastodon':{'characters':500,'link-length':23}},'target-properties':{t['uid']:'syndication-thread-'+t['name'].lower() for t in targets},'link-placeholder':'{link}'}} if social else {}
             self.reply({**thread,'media-endpoint':'http://localhost:8765/media','syndicate-to':targets,'channels':['notes','events'],'visibility':['public','unlisted','private'],'post-types':[{'type':kind,'name':kind.title()} for kind in ['note','photo','reply','article','bookmark','like','repost','event','review','itinerary','code','weight','exercise']]})
         elif query.get('q')==['source'] and 'url' not in query:
             page=0 if 'after' not in query else int(query['after'][0])
