@@ -11,6 +11,10 @@ public struct ThreadSupport: Codable, Equatable, Sendable {
     public var maxPhotosPerPost = 4
     /// Characters per post on each network the server names, keyed by network, such as "bluesky".
     public var limits: [String: Int] = [:]
+    /// The property holding one target's own thread, keyed by target uid, when the server takes one.
+    public var targetProperties: [String: String] = [:]
+    /// What stands for the post's address in written text, when the server fills it in.
+    public var linkPlaceholder: String?
 
     public init() {}
 
@@ -22,6 +26,8 @@ public struct ThreadSupport: Codable, Equatable, Sendable {
         maxPosts = max(1, number(o["max-posts"]) ?? maxPosts)
         maxPhotosPerPost = number(o["max-photos-per-post"]) ?? maxPhotosPerPost
         for (key, limit) in o["limits"]?.object ?? [:] { if let characters = number(limit.object?["characters"]) { limits[key.lowercased()] = characters } }
+        for (uid, property) in o["target-properties"]?.object ?? [:] { if let name = property.string, !name.isEmpty { targetProperties[uid] = name } }
+        if let placeholder = o["link-placeholder"]?.string, !placeholder.isEmpty { linkPlaceholder = placeholder }
     }
 
     /// The most one post can hold on a network, as the server says, else the network's own limit.

@@ -9,6 +9,8 @@ export type DeliveryEvent = {
  photos?: { url: string; alt: string; post?: number }[];
  /** The post's stored thread; automatic sends post it as a reply chain. */
  thread?: string[];
+ /** Threads written for one network, keyed by syndicator id; each wins over `thread` there. */
+ threads?: Record<string, string[]>;
 };
 export interface DeliveryProgress {
  webmentions: string[];

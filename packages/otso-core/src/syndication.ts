@@ -5,7 +5,7 @@
  */
 import { defineSlot } from './kit';
 import { DeliveryError, publicUrl, type PublicFetcher } from './public-fetch';
-import { maxThreadPosts } from './syndication-thread';
+import { LINK_PLACEHOLDER, maxThreadPosts } from './syndication-thread';
 
 /** A photo of the post, as chosen for a social copy. */
 export interface SyndicationPhoto { url: string; alt: string;
@@ -90,11 +90,28 @@ export function syndicationText(post: SyndicationPost, limits: TextLimits): stri
 	return link;
 }
 
+/**
+ * Written text can name the post's address as `{link}`, since a client writing it before the post
+ * exists doesn't know the address yet. A `{link}` that ends the last post and makes it too long
+ * moves to a post of its own, as a split would have put it.
+ */
+export function expandLinks(posts: string[], url: string, limits: TextLimits): string[] {
+	if (!posts.some(text => text.includes(LINK_PLACEHOLDER))) return posts;
+	const link = publicUrl(url).href, count = limits.count ?? graphemeCount, bytes = limits.bytes ?? Infinity;
+	const fits = (text: string) => count(text) <= limits.characters && new TextEncoder().encode(text).length <= bytes;
+	const expanded = posts.map(text => text.split(LINK_PLACEHOLDER).join(link));
+	const last = posts.length - 1;
+	if (fits(expanded[last]) || !posts[last].trimEnd().endsWith(LINK_PLACEHOLDER) || posts.length >= maxThreadPosts) return expanded;
+	const before = posts[last].trimEnd().slice(0, -LINK_PLACEHOLDER.length).trimEnd().split(LINK_PLACEHOLDER).join(link);
+	return before ? [...expanded.slice(0, last), before, link] : expanded;
+}
+
 /** The posts to send: an edited thread, or one post (an edited draft or the generated text). */
 export function syndicationThread(post: SyndicationPost, limits: TextLimits): string[] {
-	if (!post.thread || post.thread.length < 2) return [syndicationText(post, limits)];
-	if (post.thread.length > maxThreadPosts) throw new DeliveryError('Thread has too many posts', false);
-	return post.thread.map(draft => syndicationText({ ...post, draft }, limits));
+	const written = post.thread && post.thread.length > 1 ? post.thread : post.draft !== undefined ? [post.draft] : undefined;
+	if (!written) return [syndicationText(post, limits)];
+	if (written.length > maxThreadPosts) throw new DeliveryError('Thread has too many posts', false);
+	return expandLinks(written, post.url, limits).map(draft => syndicationText({ ...post, draft }, limits));
 }
 
 /** A thread post's photos: those naming it, with any past the end on the last post. */

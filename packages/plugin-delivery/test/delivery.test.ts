@@ -155,3 +155,12 @@ test('a scheduled run reads the manifest, then works the outbox', async () => {
 	} });
 	expect(result).toEqual({ processed: 1, failed: 0 }); expect(sends).toBe(1);
 });
+
+test('a network sends the text written for it, else the shared text', async () => {
+	const social = network(), other = network({ id: 'other', name: 'Other', origins: () => ['https://other.example.org'] });
+	const { config } = setup({ syndicators: [social.syndicator, other.syndicator] });
+	const payload = { ...event, targets: [], syndicateTo: ['social', 'other'], thread: ['Shared'], threads: { social: ['Own one', 'Own two'] } };
+	await deliverPublication(config, job(payload), none, { publicFetch: async () => page(), now: () => 1 });
+	expect(social.sent[0]).toMatchObject({ thread: ['Own one', 'Own two'] });
+	expect(other.sent[0]).toMatchObject({ draft: 'Shared' }); expect(other.sent[0].thread).toBeUndefined();
+});

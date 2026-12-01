@@ -27,6 +27,7 @@ struct ComposerView: View {
     @State private var dragging: Attachment.ID?
     @State private var addingLink = false
     @State private var linkText = ""
+    @State private var writingSocial = false
     @FocusState private var focus: Field?
 
     private enum Field { case target, title, content }
@@ -75,6 +76,11 @@ struct ComposerView: View {
                 NavigationStack { ComposerDetails(draft: $draft, htmlSource: $htmlSource) }
                     .environment(store)
                     .presentationDetents([.medium, .large])
+            }
+            .sheet(isPresented: $writingSocial) {
+                SocialCopySheet(draft: $draft, destinations: socialDestinations, counter: socialCounter)
+                    .environment(store)
+                    .presentationDetents([.large])
             }
             .sheet(item: $describing) { attachment in
                 PhotoDescriptionEditor(attachment: attachment) { text in
@@ -128,6 +134,7 @@ struct ComposerView: View {
                 if showsSyndication {
                     Section("Syndication") {
                         ForEach(store.config.targets) { target in Toggle(target.name, isOn: syndicates(target)) }
+                        if !socialDestinations.isEmpty { socialSummary }
                     }
                 }
             }
@@ -185,7 +192,10 @@ struct ComposerView: View {
                     }
                     photoStrip
                     chips
-                    if showsSyndication { syndicationChips }
+                    if showsSyndication {
+                        syndicationChips
+                        if !socialDestinations.isEmpty { socialSummary.transition(.opacity) }
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
@@ -335,6 +345,15 @@ struct ComposerView: View {
         .scrollIndicators(.hidden)
         .scrollClipDisabled()
     }
+
+    /// Live counts for Bluesky and Mastodon, and the way into writing their text.
+    private var socialSummary: some View {
+        SocialCopySummary(draft: draft, destinations: socialDestinations, counter: socialCounter,
+                          edit: store.config.thread == nil ? nil : { focus = nil; writingSocial = true })
+    }
+
+    private var socialDestinations: [SocialDestination] { SocialDestination.chosen(draft.syndication, in: store.config.targets) }
+    private var socialCounter: SocialCounter { SocialCounter(support: store.config.thread, link: SocialText.likelyLink(site: store.account?.me)) }
 
     private var actionBar: some View {
         HStack(spacing: 0) {

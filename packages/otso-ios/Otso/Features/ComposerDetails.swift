@@ -105,7 +105,7 @@ struct ComposerDetails: View {
                     .accessibilityIdentifier("details.format")
                 }
                 if draft.kind == .article && draft.isHTML { Toggle("Edit as HTML", isOn: $htmlSource) }
-                NavigationLink("Request") { RequestView(draft: draft, preferences: store.preferences) }
+                NavigationLink("Request") { RequestView(draft: draft, preferences: store.preferences, thread: store.config.thread) }
                     .accessibilityIdentifier("details.request")
             }
         }
@@ -145,6 +145,7 @@ struct ComposerDetails: View {
 private struct RequestView: View {
     let draft: Draft
     let preferences: Preferences
+    let thread: ThreadSupport?
 
     var body: some View {
         ScrollView {
@@ -161,7 +162,7 @@ private struct RequestView: View {
 
     private var text: String {
         do {
-            let value = try draft.editURL == nil ? Payload.create(draft, preferences: preferences) : Payload.update(draft, preferences: preferences)
+            let value = try draft.editURL == nil ? Payload.create(draft, preferences: preferences, thread: thread) : Payload.update(draft, preferences: preferences)
             let object = try JSONSerialization.jsonObject(with: value.encoded())
             let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
             return String(decoding: data, as: UTF8.self)

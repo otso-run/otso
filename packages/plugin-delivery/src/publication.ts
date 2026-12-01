@@ -12,7 +12,7 @@
 import { fromHtml } from 'hast-util-from-html';
 import type { Nodes } from 'hast';
 import { marked } from 'marked';
-import { storedPhotoPosts, storedThread } from '@otso/core';
+import { storedPhotoPosts, storedTargetThreads, storedThread } from '@otso/core';
 import { getPostPermalink, isPublicPost, sanitizePublishingHtml, type Post } from '@otso/plugin-preset-markdown';
 
 export interface Publication {
@@ -28,8 +28,10 @@ export interface Publication {
 	previousUrls?: string[];
 	/** Photos attached to the post, with their alt text and the thread post each goes on, for social copies. */
 	photos?: { url: string; alt: string; post?: number }[];
-	/** The social copy as a thread of posts, from the post's `syndication-thread`. */
+	/** The social copy as written, from the post's `syndication-thread`: one post's text, or a thread. */
 	thread?: string[];
+	/** Copies written for one network, from `syndication-thread-<id>`, keyed by syndicator id. */
+	threads?: Record<string, string[]>;
 }
 
 /** Properties whose values are addresses the post responds to; each is a Webmention target. */
@@ -88,6 +90,7 @@ export async function publicationForPost(post: Post, origin: string): Promise<Pu
 	const photoPosts = storedPhotoPosts(post.properties);
 	const photos = (post.photo ?? []).map((photo, index) => ({ photo, post: photoPosts[index] ?? 0 })).filter(({ photo }) => /^https:\/\//.test(photo.url)).map(({ photo, post }) => ({ url: photo.url, alt: (photo.alt ?? '').replace(/\s+/g, ' ').trim(), ...(post ? { post } : {}) }));
 	const thread = storedThread(post.properties);
+	const threads = storedTargetThreads(post.properties);
 	if (post.inReplyTo) addTarget(post.inReplyTo);
 	if (post.bookmarkOf) addTarget(post.bookmarkOf);
 	for (const key of RESPONSE_PROPERTIES) for (const value of post.properties?.[key] ?? []) addTarget(typeof value === 'object' && value ? (value as { url?: unknown }).url : value);
@@ -96,7 +99,8 @@ export async function publicationForPost(post: Post, origin: string): Promise<Pu
 		revision: await publicationRevision(post), targets: [...targets], text,
 		title: post.title, published: post.date, sourcePath: post.filePath,
 		...(photos.length ? { photos } : {}),
-		...(thread && thread.length > 1 ? { thread } : {}),
+		...(thread ? { thread } : {}),
+		...(Object.keys(threads).length ? { threads } : {}),
 		...(post.previousUrls?.length ? { previousUrls: post.previousUrls.map(path => new URL(path, site).href) } : {}),
 		// Imported activities may carry historical destination metadata. Never let a
 		// polling import or later refresh trigger another automatic send.

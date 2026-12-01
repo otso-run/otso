@@ -35,7 +35,7 @@ public enum Payload {
         }
         if !d.published.isEmpty && ISO8601DateFormatter().date(from: d.published) == nil { throw OtsoError("Enter a publication date with a time zone.") }
     }
-    public static func create(_ d: Draft, preferences: Preferences = Preferences()) throws -> JSONValue {
+    public static func create(_ d: Draft, preferences: Preferences = Preferences(), thread support: ThreadSupport? = nil) throws -> JSONValue {
         try validate(d)
         var p: [String: JSONValue] = [:]
         func put(_ key: String, _ value: String) { if !value.isEmpty { p[key] = strings([value]) } }
@@ -50,7 +50,14 @@ public enum Payload {
         if !tags.isEmpty { p["category"] = strings(tags) }
         put(preferences.slugField, d.slug); put("visibility", d.visibility); put("p3k-channel", d.channel); put("location", d.location); put("published", d.published)
         if d.remoteDraft { put("post-status", "draft") }
-        if (d.visibility.isEmpty || d.visibility == "public") && !d.syndication.isEmpty { p[preferences.syndicationField] = strings(d.syndication) }
+        if (d.visibility.isEmpty || d.visibility == "public") && !d.syndication.isEmpty {
+            p[preferences.syndicationField] = strings(d.syndication)
+            // Written social text goes with the post, so the server sends it instead of its own.
+            if let support, let copy = d.socialCopy, !copy.isEmpty {
+                if let problem = copy.problem(for: d.syndication, support: support) { throw OtsoError(problem) }
+                p.merge(copy.properties(for: d.syndication, support: support)) { $1 }
+            }
+        }
         switch d.kind {
         case .reply: put("in-reply-to", d.target); put("rsvp", d.fields["rsvp"] ?? "")
         case .bookmark: put("bookmark-of", d.target); put("summary", d.fields["summary"] ?? "")

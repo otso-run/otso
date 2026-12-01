@@ -75,3 +75,21 @@ test('the plugin lists Mastodon as a syndication target with its limits', async 
 	expect(JSON.stringify(kit.describe())).not.toContain('hunter2token');
 	await expect(createKit({ me: 'https://example.com/', platform: memoryPlatform(), plugins: [mastodonSyndicator({ instance: 'https://social.example.org/web', token: 'x' })] })).rejects.toThrow('HTTPS origin');
 });
+
+test('an instance that allows longer posts is set in characters, and the limit follows it', async () => {
+	const kit = await createKit({ me: 'https://example.com/', platform: memoryPlatform(), plugins: [mastodonSyndicator({ instance: 'https://social.example.org', token: 'x', characters: 1000 })] });
+	expect(kit.all(SYNDICATION_TARGETS)[0].limits).toEqual({ characters: 1000, 'link-length': 23 });
+	const long = { ...post, draft: 'x'.repeat(800) };
+	expect(await sendToMastodon(account, long, async () => Response.json({ url: 'https://social.example.org/@me/1' }), undefined, 1000)).toBe('https://social.example.org/@me/1');
+	await expect(sendToMastodon(account, long, async () => Response.json({ url: 'https://social.example.org/@me/1' }))).rejects.toMatchObject({ retryable: false });
+});
+
+test('{link} in written text becomes the post address, moving to a post of its own when it would not fit', async () => {
+	const statuses: string[] = [];
+	const fetcher = async (_url: string, init?: RequestInit) => { statuses.push(new URLSearchParams(String(init?.body)).get('status')!); return Response.json({ id: `id${statuses.length}`, url: `https://social.example.org/@me/${statuses.length}` }); };
+	await sendToMastodon(account, { ...post, draft: 'Written ahead {link}' }, fetcher);
+	expect(statuses).toEqual(['Written ahead https://source.example/post']);
+	statuses.length = 0;
+	await sendToMastodon(account, { ...post, thread: ['One', `${'x'.repeat(490)}\n\n{link}`] }, fetcher);
+	expect(statuses).toEqual(['One', 'x'.repeat(490), 'https://source.example/post']);
+});

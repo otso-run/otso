@@ -6,6 +6,10 @@ Sends posts to one Mastodon account: text with a link back, up to four photos wi
 mastodonSyndicator({ instance: 'https://mastodon.example' })
 ```
 
+Mastodon allows 500 characters a post. If your instance allows more, set `characters` (for example `characters: 1000`): sends are checked against it, and apps that write threads show counts against it.
+
+A post's text for Mastodon can be written ahead of time in `syndication-thread-mastodon`, which wins over the shared `syndication-thread`. `{link}` in it becomes the post's address. See `specs/protocols/micropub-syndication-threads.md`.
+
 ## Connecting the account
 
 **By signing in.** With `@otso/plugin-indieauth` in the same kit, your account page lists Mastodon under Connected accounts. Press Connect, approve on your instance, and you are sent back. Nothing is pasted anywhere. The site registers itself as an app on the instance the first time, asks for posting and photo uploads plus reading your own posts and favourites (so `@otso/plugin-import-social` can use the same connection), and keeps the token in the private `state` store. Disconnect revokes it on the instance.

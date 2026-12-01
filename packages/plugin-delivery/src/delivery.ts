@@ -46,7 +46,7 @@ const splitPath = (path: string) => { const index = path.indexOf('/'); return [p
 const visible = (post: ReturnType<typeof parsePost>) => !post.draft && isPublicPost(post);
 const hash = async (text: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))), byte => byte.toString(16).padStart(2, '0')).join('');
 function eventFor(publication: Publication, previous?: Publication, action: 'publish' | 'remove' = 'publish', generation?: string): DeliveryEvent {
-	return { source: publication.url, revision: publication.revision, generation, action, targets: [...new Set([...publication.targets, ...(previous?.targets ?? [])])], syndicateTo: action === 'publish' ? publication.syndicateTo : [], text: publication.text, title: publication.title, published: publication.published, sourcePath: publication.sourcePath, ...(publication.previousUrls?.length ? { previousSources: publication.previousUrls } : {}), ...(action === 'publish' && publication.photos?.length ? { photos: publication.photos } : {}), ...(action === 'publish' && publication.thread ? { thread: publication.thread } : {}) };
+	return { source: publication.url, revision: publication.revision, generation, action, targets: [...new Set([...publication.targets, ...(previous?.targets ?? [])])], syndicateTo: action === 'publish' ? publication.syndicateTo : [], text: publication.text, title: publication.title, published: publication.published, sourcePath: publication.sourcePath, ...(publication.previousUrls?.length ? { previousSources: publication.previousUrls } : {}), ...(action === 'publish' && publication.photos?.length ? { photos: publication.photos } : {}), ...(action === 'publish' && publication.thread ? { thread: publication.thread } : {}), ...(action === 'publish' && publication.threads ? { threads: publication.threads } : {}) };
 }
 
 /**
@@ -169,8 +169,8 @@ export async function syndicationOnce(bucket: BlobStore, event: DeliveryEvent, s
 	const startedAt = receipt?.startedAt ?? now();
 	if (syndicator.retryWindowMs !== undefined && now() - startedAt >= syndicator.retryWindowMs) throw new DeliveryError(`${syndicator.name} outcome requires manual reconciliation`, false);
 	// The first reviewed text wins through retries, whether a post or a thread.
-	// Automatic sends use the post's stored thread, if it has one.
-	const chosen = choice.draft ?? event.thread;
+	// Automatic sends use the text written for this network, else the post's shared thread, if it has one.
+	const chosen = choice.draft ?? event.threads?.[service] ?? event.thread;
 	const offered = Array.isArray(chosen) ? (chosen.length > 1 ? { thread: chosen } : { draft: chosen[0] }) : { draft: chosen };
 	const original = receipt?.thread?.length ? { thread: receipt.thread } : receipt?.draft !== undefined ? { draft: receipt.draft } : offered;
 	// Read and fit the photos before claiming, so a photo that cannot be sent leaves nothing to review.

@@ -37,3 +37,10 @@ test('the manifest leaves out private posts, drafts and bad dates, and bounds ta
 	const many = await publicationForPost(p({ contentFormat: 'html', content: Array.from({ length: 40 }, (_, i) => `<a href="https://other.example/${i}">${i}</a>`).join('') }), 'https://example.com');
 	expect(many.targets).toHaveLength(32);
 });
+
+test('text written for one network, and a single written post, carry over', async () => {
+	const item = await publicationForPost(p({ properties: { 'syndication-thread': ['Shared {link}'], 'syndication-thread-bluesky': ['Short one', 'Short two'], 'syndication-thread-mastodon': [''] } }), 'https://example.com');
+	expect(item.thread).toEqual(['Shared {link}']);
+	expect(item.threads).toEqual({ bluesky: ['Short one', 'Short two'] });
+	expect((await publicationForPost(p(), 'https://example.com')).threads).toBeUndefined();
+});
