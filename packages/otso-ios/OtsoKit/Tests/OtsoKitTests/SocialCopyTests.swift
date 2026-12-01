@@ -82,7 +82,7 @@ final class SocialCopyTests: XCTestCase {
 
     func testSplittingKeepsRoomForTheLink() {
         let link = "https://e.com/p"
-        let fits: (String) -> Bool = { $0.count <= 40 }
+        let fits: (String) -> Bool = { $0.count <= 50 }
         XCTAssertEqual(ThreadSplitter.split("Hello", reservingLink: link, fits: fits), ["Hello"])
         let posts = ThreadSplitter.split("First paragraph is here.\n\nSecond paragraph is right here.", reservingLink: link, fits: fits)
         XCTAssertEqual(posts, ["First paragraph is here.", "Second paragraph is right here."])

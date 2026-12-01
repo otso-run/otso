@@ -99,7 +99,7 @@ public extension ThreadSplitter {
         var posts = split(text, fits: fits)
         guard let last = posts.popLast() else { return [] }
         // The last post must still fit once the link is added; when it doesn't, split it again with that room kept.
-        let fitsWithLink: (String) -> Bool = { fits($0 + "\n\n" + link) }
+        func fitsWithLink(_ post: String) -> Bool { fits(post + "\n\n" + link) }
         posts += fitsWithLink(last) ? [last] : split(last, fits: fitsWithLink)
         return posts
     }
