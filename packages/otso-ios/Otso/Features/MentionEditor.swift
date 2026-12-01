@@ -12,17 +12,26 @@ struct MentionEditor: View {
     /// Where the cursor is, as an offset, so it survives edits to the text. The end before iOS 18.
     @State private var cursor: Int?
     @State private var request: Int?
+    /// The editor types into its own copy, written back on each change. Bound straight to a binding
+    /// built from the parent's state, fast typing lost keystrokes as each change re-rendered the parent.
+    @State private var local: String
+
+    init(text: Binding<String>, service: SocialService, follows: [FollowedAccount], minHeight: CGFloat = 140, prompt: String? = nil) {
+        _text = text; self.service = service; self.follows = follows; self.minHeight = minHeight; self.prompt = prompt
+        _local = State(initialValue: text.wrappedValue)
+    }
 
     private var mention: (range: Range<String.Index>, query: String)? {
-        let offset = min(cursor ?? text.count, text.count)
-        return SocialText.mentionQuery(text, cursor: text.index(text.startIndex, offsetBy: offset))
+        let current = shown
+        let offset = min(cursor ?? current.count, current.count)
+        return SocialText.mentionQuery(current, cursor: current.index(current.startIndex, offsetBy: offset))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             // A hidden copy of the text sets the height, so the editor grows with what is written
             // instead of clipping it inside a scroll view. The extra line keeps room below the last one.
-            Text(text + "\n ")
+            Text(shown + "\n ")
                 .padding(.horizontal, 5)
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
@@ -30,7 +39,7 @@ struct MentionEditor: View {
                 .accessibilityHidden(true)
                 .overlay { editor.scrollContentBackground(.hidden).scrollDisabled(true) }
                 .overlay(alignment: .topLeading) {
-                    if let prompt, text.isEmpty {
+                    if let prompt, shown.isEmpty {
                         Text(prompt).foregroundStyle(.tertiary).padding(.horizontal, 5).padding(.vertical, 8).allowsHitTesting(false)
                     }
                 }
@@ -65,19 +74,24 @@ struct MentionEditor: View {
             }
         }
         .animation(.snappy, value: mention?.query)
+        // Text changed from outside, such as a split or a join, replaces the editor's copy.
+        .onChange(of: local) { if text != local { text = local } }
+        .onChange(of: text) { if text != local { local = text } }
     }
+
+    private var shown: String { local }
 
     @ViewBuilder private var editor: some View {
         if #available(iOS 18.0, *) {
-            SelectingEditor(text: $text, cursor: $cursor, request: $request)
+            SelectingEditor(text: $local, cursor: $cursor, request: $request)
         } else {
-            TextEditor(text: $text)
+            TextEditor(text: $local)
         }
     }
 
     private func insert(_ account: FollowedAccount, at range: Range<String.Index>) {
-        let result = SocialText.insert(account, into: text, replacing: range)
-        text = result.text
+        let result = SocialText.insert(account, into: shown, replacing: range)
+        local = result.text
         cursor = result.cursor
         request = result.cursor
     }
