@@ -197,6 +197,8 @@ struct SocialCopySheet: View {
             copy = draft.socialCopy ?? SocialCopy()
         }
         .task { await store.refreshFollows(for: destinations.map(\.service)) }
+        // Swiping the sheet away would lose what was written; Cancel still does that on purpose.
+        .interactiveDismissDisabled(loaded && copy != (draft.socialCopy ?? SocialCopy()))
     }
 
     private var explanation: String {
