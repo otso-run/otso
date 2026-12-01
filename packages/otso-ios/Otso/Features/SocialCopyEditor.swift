@@ -124,7 +124,9 @@ struct SocialCopySheet: View {
     private var maxPosts: Int { support?.maxPosts ?? 20 }
     private var linking: Bool { copy.linkBack && support?.linkPlaceholder != nil }
     private var canSeparate: Bool { destinations.count > 1 && support?.separates(destinations.map(\.id)) == true }
-    private var separate: Bool { copy.separate && canSeparate }
+    /// Text already written for each network stays that way even when only one of them is still chosen,
+    /// so the editor shows the text that will actually be sent.
+    private var separate: Bool { copy.separate && support?.separates(destinations.map(\.id)) == true }
     private var groups: [EditorGroup] {
         separate ? destinations.map { EditorGroup(uid: $0.id, destinations: [$0]) } : [EditorGroup(uid: nil, destinations: destinations)]
     }
@@ -173,7 +175,7 @@ struct SocialCopySheet: View {
                     Button("Done") { save() }.disabled(invalid).accessibilityIdentifier("socialText.done")
                 }
                 ToolbarItemGroup(placement: .bottomBar) {
-                    if canSeparate {
+                    if canSeparate || separate {
                         Button(separate ? "Use One Text" : "Edit Separately", systemImage: separate ? "link" : "rectangle.split.2x1") { toggleSeparate() }
                             .labelStyle(.titleAndIcon)
                     }
@@ -227,6 +229,8 @@ struct SocialCopySheet: View {
     private func save() {
         // Empty posts at the end of a thread are dropped rather than refused.
         var saved = copy
+        // What was edited is what gets sent: if the server can't take each network's own text, the shared text is used.
+        saved.separate = separate
         func tidy(_ posts: [String]) -> [String] {
             var posts = posts
             while let last = posts.last, posts.count > 1, last.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { posts.removeLast() }

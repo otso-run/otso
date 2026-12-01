@@ -89,4 +89,14 @@ final class SocialCopyTests: XCTestCase {
         XCTAssertFalse(posts.contains(link))
         XCTAssertEqual(ThreadSplitter.split("Hello", reservingLink: nil, fits: fits), ["Hello"])
     }
+
+    func testSplittingAFullLastPostLeavesRoomForTheLink() {
+        let link = "https://e.com/p"
+        let fits: (String) -> Bool = { $0.count <= 40 }
+        // One unbroken word fills the post; the last post must still fit with the link added.
+        let posts = ThreadSplitter.split(String(repeating: "a", count: 40), reservingLink: link, fits: fits)
+        XCTAssertEqual(posts.joined(), String(repeating: "a", count: 40))
+        XCTAssertTrue(posts.dropLast().allSatisfy(fits))
+        XCTAssertTrue(fits(posts.last! + "\n\n" + link))
+    }
 }

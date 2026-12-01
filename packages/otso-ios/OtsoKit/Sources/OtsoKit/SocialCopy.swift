@@ -96,10 +96,11 @@ public extension ThreadSplitter {
     /// so the room the link takes is kept free.
     static func split(_ text: String, reservingLink link: String?, fits: (String) -> Bool) -> [String] {
         guard let link else { return split(text, fits: fits) }
-        var posts = split(text, link: link, fits: fits)
-        guard let last = posts.last else { return [] }
-        if last == link { posts.removeLast() }
-        else if last.hasSuffix("\n\n" + link) { posts[posts.count - 1] = String(last.dropLast(link.count + 2)) }
+        var posts = split(text, fits: fits)
+        guard let last = posts.popLast() else { return [] }
+        // The last post must still fit once the link is added; when it doesn't, split it again with that room kept.
+        let fitsWithLink: (String) -> Bool = { fits($0 + "\n\n" + link) }
+        posts += fitsWithLink(last) ? [last] : split(last, fits: fitsWithLink)
         return posts
     }
 }
