@@ -69,10 +69,21 @@ public enum Network {
         }
         return (data, response)
     }
-    public static func check(_ response: HTTPURLResponse) throws {
+    public static func check(_ response: HTTPURLResponse, body: Data? = nil) throws {
         guard (200..<300).contains(response.statusCode) else {
-            throw OtsoError("Your site returned HTTP \(response.statusCode). \([401,403].contains(response.statusCode) ? "Check your sign-in and granted permissions." : "Your draft is safe. Check the site before retrying.")", status: response.statusCode)
+            let advice = [401,403].contains(response.statusCode) ? "Check your sign-in and granted permissions." : "Your draft is safe. Check the site before retrying."
+            // A sign-in failure keeps to the status alone, so nothing about the token is echoed.
+            if ![401,403].contains(response.statusCode), let reason = reason(body) { throw OtsoError("Your site returned HTTP \(response.statusCode): \(reason) \(advice)", status: response.statusCode) }
+            throw OtsoError("Your site returned HTTP \(response.statusCode). \(advice)", status: response.statusCode)
         }
+    }
+    /// The server's own explanation, from a Micropub error body (`error_description`, else `error`).
+    static func reason(_ body: Data?) -> String? {
+        guard let body, let object = (try? JSONDecoder().decode(JSONValue.self, from: body))?.object else { return nil }
+        let text = (object["error_description"]?.string ?? object["error"]?.string)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !text.isEmpty else { return nil }
+        let short = String(text.prefix(300))
+        return short.last.map { ".!?".contains($0) } == true ? short : short + "."
     }
 }
 public struct Multipart {
@@ -106,7 +117,7 @@ public struct MicropubClient {
     public func query(_ q: String, parameters: [String: String] = [:]) async throws -> Data {
         var c = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)!
         c.queryItems = (c.queryItems ?? []) + [URLQueryItem(name: "q", value: q)] + parameters.map { URLQueryItem(name: $0.key, value: $0.value) }
-        let (data, response) = try await transport(request(c.url!)); try Network.check(response); return data
+        let (data, response) = try await transport(request(c.url!)); try Network.check(response, body: data); return data
     }
     public func configuration() async throws -> ServerConfig {
         let data = try await query("config")
@@ -134,7 +145,7 @@ public struct MicropubClient {
         var form = Multipart(); form.file("file", attachment); form.finish()
         var req = request(mediaEndpoint, method: "POST"); req.httpBody = form.data
         req.setValue("multipart/form-data; boundary=" + form.boundary, forHTTPHeaderField: "Content-Type")
-        let (_, response) = try await transport(req); try Network.check(response)
+        let (body, response) = try await transport(req); try Network.check(response, body: body)
         return try location(response)
     }
     public func create(_ draft: Draft, preferences: Preferences = Preferences(), thread: ThreadSupport? = nil, formEncoded: Bool = false) async throws -> URL {
@@ -158,7 +169,7 @@ public struct MicropubClient {
         } else {
             req.httpBody = try payload.encoded(); req.setValue("application/json", forHTTPHeaderField:"Content-Type")
         }
-        let (_, response) = try await transport(req); try Network.check(response)
+        let (body, response) = try await transport(req); try Network.check(response, body: body)
         return try location(response)
     }
     private func flatten(_ name: String, _ value: JSONValue, into pairs: inout [(String, String)]) {
@@ -166,14 +177,15 @@ public struct MicropubClient {
         case .string(let s): pairs.append((name,s))
         case .number(let n): pairs.append((name,String(n)))
         case .array(let items):
-            for (index,item) in items.enumerated() { flatten(items.count == 1 ? name : name + "[\(index)]", item, into:&pairs) }
+            // Micropub form encoding repeats `name[]` for several values; indexed names read as structured data.
+            for item in items { flatten(items.count == 1 ? name : name + "[]", item, into:&pairs) }
         case .object(let o): for (key,v) in o { flatten(name + "[\(key)]",v,into:&pairs) }
         default: break
         }
     }
     public func update(_ draft: Draft, preferences: Preferences = Preferences()) async throws -> URL {
         var req = request(endpoint, method: "POST"); req.httpBody = try Payload.update(draft, preferences: preferences).encoded(); req.setValue("application/json", forHTTPHeaderField:"Content-Type")
-        let (_, response) = try await transport(req); try Network.check(response)
+        let (body, response) = try await transport(req); try Network.check(response, body: body)
         if response.value(forHTTPHeaderField:"Location") != nil { return try location(response) }
         return draft.editURL!
     }
@@ -191,14 +203,14 @@ public struct MicropubClient {
         var req = request(endpoint, method: "POST")
         req.httpBody = try Payload.syndicate(url, to: targets, texts: texts, clearing: clearing, preferences: preferences).encoded()
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let (_, response) = try await transport(req); try Network.check(response)
+        let (body, response) = try await transport(req); try Network.check(response, body: body)
     }
     /// Saves a thread on a published post and asks the server to send it to the targets.
     public func syndicate(_ url: URL, to targets: [String], thread: [String], support: ThreadSupport, preferences: Preferences = Preferences()) async throws {
         var req = request(endpoint, method: "POST")
         req.httpBody = try Payload.syndicate(url, to: targets, thread: thread, support: support, preferences: preferences).encoded()
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let (_, response) = try await transport(req); try Network.check(response)
+        let (body, response) = try await transport(req); try Network.check(response, body: body)
     }
     /// A post as the server lists it, to pick up changes such as new syndication links.
     public func post(_ url: URL) async throws -> Post? {
@@ -209,7 +221,7 @@ public struct MicropubClient {
         var req = request(endpoint, method: "POST")
         req.httpBody = try JSONValue.object(["action": .string("delete"), "url": .string(url.absoluteString)]).encoded()
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let (_, response) = try await transport(req); try Network.check(response)
+        let (body, response) = try await transport(req); try Network.check(response, body: body)
     }
 }
 

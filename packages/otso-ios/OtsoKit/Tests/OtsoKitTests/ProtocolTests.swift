@@ -42,6 +42,27 @@ final class ProtocolTests: XCTestCase {
         })
         do { _ = try await client.query("config"); XCTFail() } catch { XCTAssertFalse(error.localizedDescription.contains("secret")); XCTAssertTrue(error.localizedDescription.contains("401")) }
     }
+    func testRefusedPostShowsTheSitesReason() async throws {
+        let endpoint = URL(string: "https://example.com/mp")!
+        let client = MicropubClient(endpoint: endpoint, token: "secret", transport: { _ in
+            (Data(#"{"error":"invalid_request","error_description":"Unsupported property: mp-example"}"#.utf8), HTTPURLResponse(url: endpoint, statusCode: 400, httpVersion: nil, headerFields: nil)!)
+        })
+        var d = Draft(kind: .note); d.content = "A thought"
+        do { _ = try await client.create(d); XCTFail() } catch {
+            XCTAssertEqual(error.localizedDescription, "Your site returned HTTP 400: Unsupported property: mp-example. Your draft is safe. Check the site before retrying.")
+        }
+    }
+    func testFormEncodingRepeatsNamesForSeveralValues() async throws {
+        let endpoint = URL(string: "https://example.com/mp")!
+        let client = MicropubClient(endpoint: endpoint, token: "secret", transport: { req in
+            let body = String(decoding: req.httpBody!, as: UTF8.self)
+            XCTAssertTrue(body.contains("mp-syndicate-to%5B%5D=https%3A%2F%2Fexample.com%2Fa") || body.contains("mp-syndicate-to[]="), body)
+            XCTAssertFalse(body.contains("%5B0%5D") || body.contains("[0]"), body)
+            return (Data(), HTTPURLResponse(url: endpoint, statusCode: 201, httpVersion: nil, headerFields: ["Location": "/1"])!)
+        })
+        var d = Draft(kind: .note); d.content = "A thought"; d.syndication = ["https://example.com/a", "https://example.com/b"]
+        _ = try await client.create(d, formEncoded: true)
+    }
     func testMultipartFallbackContainsPhotoAndContent() async throws {
         let endpoint = URL(string: "https://example.com/mp")!
         let client = MicropubClient(endpoint: endpoint, token: "secret", transport: { req in
