@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Local-only Micropub fixture. No real accounts, tokens or posts."""
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 import email.parser, email.policy, json, time
@@ -126,7 +127,11 @@ class Handler(BaseHTTPRequestHandler):
             body=(Path(__file__).resolve().parents[1]/'Otso/Assets.xcassets/AppIcon.appiconset/AppIcon.png').read_bytes()
             self.send_response(200); self.send_header('Content-Type','image/png'); self.end_headers(); self.wfile.write(body); return
         if query.get('q')==['config']:
-            self.reply({'media-endpoint':'http://localhost:8765/media','syndicate-to':[{'uid':'social','name':'Social test'}],'channels':['notes','events'],'visibility':['public','unlisted','private'],'post-types':[{'type':kind,'name':kind.title()} for kind in ['note','photo','reply','article','bookmark','like','repost','event','review','itinerary','code','weight','exercise']]})
+            # FIXTURE_SOCIAL=1 adds made-up Bluesky and Mastodon targets with thread support, to show the social text editor.
+            social=os.environ.get('FIXTURE_SOCIAL')=='1'
+            targets=[{'uid':'http://localhost:8765/syndication/bluesky','name':'Bluesky'},{'uid':'http://localhost:8765/syndication/mastodon','name':'Mastodon'}] if social else [{'uid':'social','name':'Social test'}]
+            thread={'syndication-thread':{'property':'syndication-thread','photo-property':'syndication-photo-post','max-posts':20,'max-photos-per-post':4,'limits':{'bluesky':{'characters':300,'link-length':'actual'},'mastodon':{'characters':500,'link-length':23}},'target-properties':{t['uid']:'syndication-thread-'+t['name'].lower() for t in targets},'link-placeholder':'{link}'}} if social else {}
+            self.reply({**thread,'media-endpoint':'http://localhost:8765/media','syndicate-to':targets,'channels':['notes','events'],'visibility':['public','unlisted','private'],'post-types':[{'type':kind,'name':kind.title()} for kind in ['note','photo','reply','article','bookmark','like','repost','event','review','itinerary','code','weight','exercise']]})
         elif query.get('q')==['source'] and 'url' not in query:
             page=0 if 'after' not in query else int(query['after'][0])
             items=POSTS[page*2:page*2+2]

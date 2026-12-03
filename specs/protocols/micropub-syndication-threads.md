@@ -12,6 +12,8 @@ A long post often goes to Bluesky or Mastodon as a thread: several short posts, 
 |---|---|---|
 | The thread's text, one value per post, in order | `syndication-thread` | post property |
 | Which post each photo goes on, parallel to `photo` | `syndication-photo-post` | post property |
+| A thread for one network only, which wins over the shared one there | `syndication-thread-<id>`, named in `target-properties` | post property |
+| The post's address in text written before the post exists | `{link}` | inside a thread value |
 | The server stores threads, and the limits to split by | `syndication-thread` | `q=config` |
 | Every post of a sent thread, first post first | `syndication` | post property (existing) |
 
@@ -50,6 +52,20 @@ Diffs are against the [Micropub living standard](https://micropub.spec.indieweb.
 +the last post; a server with no thread sends every photo with the first post. A server
 +MUST reject values that are not whole numbers from 0 to max-posts minus 1.
 +
++A thread with one value is the written text of a single post: the server sends it
++as written, instead of text it would generate.
++
++A client MAY write a thread for one network only, in the property the server names
++for that target in target-properties (see 3.7.1), such as syndication-thread-bluesky.
++It is checked like syndication-thread. When the server sends to that target, it SHOULD
++use that thread instead of syndication-thread; other targets keep the shared one, or the
++server's generated text when there is none.
++
++A client writing a new post doesn't know its address yet. A value MAY contain {link},
++which the server SHOULD replace with the post's address when it sends. When {link} ends
++the last post and the address makes that post too long for a network, the server SHOULD
++send the address as a post of its own instead.
++
 +A server SHOULD NOT treat a change to syndication-thread or syndication-photo-post as a
 +change to the post's content: editing the thread of a post that was already syndicated
 +does not send it again.
@@ -57,7 +73,7 @@ Diffs are against the [Micropub living standard](https://micropub.spec.indieweb.
 
 ### §3.4 Update: nothing new
 
-`replace`, `add` and `delete` work on both properties as on any other. Replacing `syndication-thread` with one value, or deleting it, turns the social copy back into a single post.
+`replace`, `add` and `delete` work on these properties as on any other. Replacing `syndication-thread` with one value makes the social copy a single post with that text; deleting it brings back the server's generated text.
 
 ```diff
  3.4.1 Replace
@@ -91,6 +107,9 @@ Diffs are against the [Micropub living standard](https://micropub.spec.indieweb.
 +  max-photos-per-post:  the most photos one post of the thread can carry
 +  limits:               per network, characters per post, and how links are counted
 +                        ("actual", or a fixed number of characters per link)
++  target-properties:    optional, the property holding each target's own thread,
++                        keyed by syndicate-to uid
++  link-placeholder:     optional, the text that stands for the post's address ({link})
 +
 +A client SHOULD NOT send syndication-thread unless the server advertises it, and
 +SHOULD use limits to split text and show counts as the networks will count them.
@@ -112,7 +131,12 @@ Example response from this site:
     "limits": {
       "bluesky": { "characters": 300, "link-length": "actual" },
       "mastodon": { "characters": 500, "link-length": 23 }
-    }
+    },
+    "target-properties": {
+      "https://example.com/syndication/bluesky": "syndication-thread-bluesky",
+      "https://example.com/syndication/mastodon": "syndication-thread-mastodon"
+    },
+    "link-placeholder": "{link}"
   }
 }
 ```
@@ -148,6 +172,6 @@ A server that imports its own social posts SHOULD treat a social post as already
 
 ## Open questions
 
-1. Should the thread be allowed to differ per network (for example a shorter Bluesky split)? One shared thread keeps clients simple; per-network threads could use `syndication-thread` keyed by uid in the JSON syntax.
+1. Settled in Otso (2026-12): a thread can differ per network through `syndication-thread-<id>`, which form-encoded clients can send too, and `target-properties` maps each `syndicate-to` uid to its property.
 2. Should a server add numbering (“1/3”) itself, or leave that to the text the client writes? This proposal leaves it to the text.
 3. Is `syndication-photo-post` better as a nested property on each photo object (`{ "value": "…", "alt": "…", "post": 1 }`)? That reads better in JSON, but form-encoded clients can't send it.

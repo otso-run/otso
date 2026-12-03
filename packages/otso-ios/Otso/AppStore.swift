@@ -399,7 +399,7 @@ final class AppStore {
         }
         let url: URL
         if draft.editURL != nil { url = try await client.update(draft, preferences: preferences) }
-        else { url = try await client.create(draft, preferences: preferences, formEncoded: SharedStorage.defaults.bool(forKey: "formEncoded")) }
+        else { url = try await client.create(draft, preferences: preferences, thread: config.thread, formEncoded: SharedStorage.defaults.bool(forKey: "formEncoded")) }
         try SharedStorage.drafts.delete(draft.id); reloadDrafts()
         receipts.insert(Receipt(draft: draft, url: url), at: 0)
         try SharedStorage.write(receipts, key: "receipts")

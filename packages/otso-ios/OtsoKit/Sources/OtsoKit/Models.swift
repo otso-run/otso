@@ -90,6 +90,8 @@ public struct Draft: Codable, Identifiable, Equatable, Sendable {
     public var visibility = ""
     public var channel = ""
     public var syndication: [String] = []
+    /// Text written for the copies on Bluesky and Mastodon; nil or empty means the server's own.
+    public var socialCopy: SocialCopy?
     public var location = ""
     public var published: String = ""
     public var remoteDraft = false

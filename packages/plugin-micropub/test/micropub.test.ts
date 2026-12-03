@@ -431,14 +431,19 @@ describe('Micropub post list (q=source without url)', () => {
     expect((await app.send({ action: 'update', url, replace: { 'syndication-thread': ['One', 'Two', 'Three'] } })).status).toBe(204);
     const source = await (await app.query(`q=source&url=${encodeURIComponent(url)}&properties[]=syndication-thread`)).json() as { properties: Record<string, unknown> };
     expect(source.properties['syndication-thread']).toEqual(['One', 'Two', 'Three']);
-    for (const bad of [{ 'syndication-thread': [''] }, { 'syndication-thread': Array(21).fill('x') }, { 'syndication-thread': [{ html: 'x' }] }, { 'syndication-photo-post': [-1] }, { 'syndication-photo-post': ['first'] }])
+    // A network's own thread is stored beside the shared one, and checked the same way.
+    expect((await app.send({ type: ['h-entry'], properties: { content: ['Each'], 'mp-slug': ['each'], 'syndication-thread-bluesky': ['Short {link}'], 'syndication-thread-mastodon': ['Longer', 'Second'] } })).status).toBe(202);
+    const each = readDocument(app.files.get('notes/2026-11-06-each.md')!.content).properties;
+    expect(each['syndication-thread-bluesky']).toEqual(['Short {link}']); expect(each['syndication-thread-mastodon']).toEqual(['Longer', 'Second']);
+    for (const bad of [{ 'syndication-thread': [''] }, { 'syndication-thread': Array(21).fill('x') }, { 'syndication-thread': [{ html: 'x' }] }, { 'syndication-thread-bluesky': [''] }, { 'syndication-photo-post': [-1] }, { 'syndication-photo-post': ['first'] }])
       expect((await app.send({ properties: { content: ['x'], ...bad } })).status).toBe(400);
   });
 
   test('advertises syndication threads in q=config when syndication is configured', async () => {
     const response = await setup('create', { targets: [{ id: 'bluesky', name: 'Bluesky', limits: { characters: 300, 'link-length': 'actual' } }] }).query('q=config');
     const body = await response.json() as Record<string, { property?: string; 'max-posts'?: number }>;
-    expect(body['syndication-thread']).toMatchObject({ property: 'syndication-thread', 'max-posts': 20, limits: { bluesky: { characters: 300, 'link-length': 'actual' } } });
+    expect(body['syndication-thread']).toMatchObject({ property: 'syndication-thread', 'max-posts': 20, limits: { bluesky: { characters: 300, 'link-length': 'actual' } },
+      'target-properties': { 'https://example.com/syndication/bluesky': 'syndication-thread-bluesky' }, 'link-placeholder': '{link}' });
   });
 });
 

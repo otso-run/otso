@@ -66,9 +66,9 @@ export async function uploadMastodonMedia(base: string, token: string, photos: P
  * Send a post, or a thread as one reply chain. With progress, every sent post is saved before
  * the next goes out, and a retry continues after the last saved one.
  */
-export async function sendToMastodon(configured: MastodonAccount, post: SyndicationPost, fetcher: PublicFetcher, progress?: ThreadProgress): Promise<string> {
+export async function sendToMastodon(configured: MastodonAccount, post: SyndicationPost, fetcher: PublicFetcher, progress?: ThreadProgress, characters = MASTODON_CHARACTERS): Promise<string> {
 	if (!post.idempotencyKey || !Number.isFinite(Date.parse(post.published))) throw new DeliveryError('Invalid publication metadata', false);
-	const texts = syndicationThread(post, { characters: MASTODON_CHARACTERS, count: mastodonLength });
+	const texts = syndicationThread(post, { characters, count: mastodonLength });
 	const parts: SentPart[] = [...(progress?.parts ?? [])].slice(0, texts.length);
 	let account = await mastodonCredentials(configured, Date.now, fetcher);
 	for (let index = parts.length; index < texts.length; index++) {
@@ -103,7 +103,7 @@ export async function sendToMastodon(configured: MastodonAccount, post: Syndicat
 	return parts[0].url;
 }
 
-export interface MastodonSettings { instance: string; token?: string; signIn: boolean }
+export interface MastodonSettings { instance: string; token?: string; signIn: boolean; characters?: number }
 
 export const mastodonSyndicator = definePlugin<MastodonSettings>({
 	manifest: {
@@ -113,6 +113,7 @@ export const mastodonSyndicator = definePlugin<MastodonSettings>({
 		capabilities: ['blob:state', 'net:*', 'secrets:read'],
 		settings: {
 			instance: { type: 'url', title: 'Instance', description: 'The address you sign in at, such as https://mastodon.example.' },
+			characters: { type: 'number', title: 'Characters per post', optional: true, description: 'The most one post can hold on your instance. Mastodon allows 500; some instances allow more. Apps show counts against it.' },
 			signIn: { type: 'boolean', title: 'Connect by signing in', default: true, description: 'Offers a Connect button on your account page, which needs the IndieAuth server plugin. Turn off to use only the access token.' },
 			token: { type: 'secret', title: 'Access token', optional: true, description: 'From Preferences, Development, New application, with write:statuses and write:media. Not needed once you have connected by signing in; kept as the fallback if you set both.' }
 		},
@@ -121,6 +122,8 @@ export const mastodonSyndicator = definePlugin<MastodonSettings>({
 	setup(kit) {
 		const instance = instanceOrigin(kit.settings.instance);
 		const token = kit.settings.token?.trim() || undefined;
+		const characters = kit.settings.characters ?? MASTODON_CHARACTERS;
+		if (!Number.isInteger(characters) || characters < 1) throw new Error('syndicate-mastodon characters must be a positive whole number');
 		if (!kit.settings.signIn && !token) throw new Error('syndicate-mastodon needs an access token when signing in is turned off');
 		const oauth = kit.settings.signIn ? mastodonOAuthConfig(kit.me, kit.blob('state'), instance) : undefined;
 		const account: MastodonAccount = { instance, ...(token ? { token } : {}), ...(oauth ? { oauth } : {}) };
@@ -129,10 +132,10 @@ export const mastodonSyndicator = definePlugin<MastodonSettings>({
 		const syndicator: Syndicator = {
 			id: 'mastodon', name: 'Mastodon', photos: MASTODON_PHOTOS, retryWindowMs: 45 * 60_000,
 			origins: () => [instance],
-			send: (post, options) => sendToMastodon(account, post, options.fetcher, options.progress)
+			send: (post, options) => sendToMastodon(account, post, options.fetcher, options.progress, characters)
 		};
 		kit.provide(SYNDICATORS, syndicator);
-		kit.provide(SYNDICATION_TARGETS, { id: 'mastodon', name: 'Mastodon', limits: { characters: MASTODON_CHARACTERS, 'link-length': 23 } });
+		kit.provide(SYNDICATION_TARGETS, { id: 'mastodon', name: 'Mastodon', limits: { characters, 'link-length': 23 } });
 		kit.provide(MASTODON_ACCESS, { instance, token: () => mastodonCredentials(account, Date.now, fetcher).then(found => found.token, () => undefined) });
 		if (oauth) {
 			const connection: Connection = {

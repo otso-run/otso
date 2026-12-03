@@ -137,8 +137,8 @@ public struct MicropubClient {
         let (_, response) = try await transport(req); try Network.check(response)
         return try location(response)
     }
-    public func create(_ draft: Draft, preferences: Preferences = Preferences(), formEncoded: Bool = false) async throws -> URL {
-        let payload = try Payload.create(draft, preferences: preferences)
+    public func create(_ draft: Draft, preferences: Preferences = Preferences(), thread: ThreadSupport? = nil, formEncoded: Bool = false) async throws -> URL {
+        let payload = try Payload.create(draft, preferences: preferences, thread: thread)
         var req = request(endpoint, method: "POST")
         let pending = draft.attachments.filter { $0.remoteURL == nil }
         if !pending.isEmpty || formEncoded {
