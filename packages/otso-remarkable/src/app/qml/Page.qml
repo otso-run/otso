@@ -13,6 +13,11 @@ Item {
     property int bodySpacing: Theme.gap
     property bool chrome: true          // false hides the bar and the page buttons (the editor's focus mode)
     property alias scrubFinger: pager.fingerY   // screenshots only: where a finger rests on the scrubber
+    // Or, for a list longer than what's loaded: [{ f, label }] with f from 0 to 1 down the whole list,
+    // scrubView the [top, bottom] fractions on screen, and scrubbed(i) when a mark is chosen.
+    property var scrubMarks: []
+    property var scrubView: [0, 1]
+    signal scrubbed(int i)
     property var marks: []              // [{ y, label }] in content coordinates: the scrubber's months
     readonly property alias footerItem: footerLoader.item
     property Component footer: null     // a bar fixed along the bottom, such as the formatting bar
@@ -42,16 +47,18 @@ Item {
         }
         Row {
             id: actionRow
-            anchors.right: helpBtn.left; anchors.rightMargin: 14
+            anchors.right: syncBtn.visible ? syncBtn.left : parent.right; anchors.rightMargin: syncBtn.visible ? 14 : Theme.pad
             anchors.verticalCenter: parent.verticalCenter
             spacing: 14
         }
+        // Posts waiting to send: a sync icon (crossed out while offline) that opens the outbox.
         Btn {
-            id: helpBtn
-            icon: "help"; name: "Shortcuts"; small: true
+            id: syncBtn
+            visible: App.pendingCount > 0
+            icon: App.online ? "upload" : "sync-off"; name: "Waiting to send"; small: true
             anchors.right: parent.right; anchors.rightMargin: Theme.pad
             anchors.verticalCenter: parent.verticalCenter
-            onClicked: root.showShortcuts()
+            onClicked: nav.show("Outbox")
         }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.ink }
     }
@@ -100,16 +107,19 @@ Item {
     // Drag or tap to choose; the list jumps once, on release, so the e-ink redraws once.
     Item {
         id: pager
-        visible: root.chrome && flick.contentHeight > flick.height + 4
+        visible: root.chrome && (flick.contentHeight > flick.height + 4 || root.scrubMarks.length > 1)
         width: 56
         anchors.right: parent.right; anchors.rightMargin: 8
         anchors.top: flick.top; anchors.topMargin: Theme.pad
         anchors.bottom: flick.bottom; anchors.bottomMargin: Theme.pad
 
         readonly property real total: Math.max(1, flick.contentHeight)
-        readonly property real viewTop: flick.contentY / total * height
-        readonly property real viewBottom: (flick.contentY + flick.height) / total * height
+        readonly property real viewTop: (root.scrubMarks.length > 0 ? root.scrubView[0] : flick.contentY / total) * height
+        readonly property real viewBottom: (root.scrubMarks.length > 0 ? root.scrubView[1] : (flick.contentY + flick.height) / total) * height
         readonly property var ticks: {
+            if (root.scrubMarks.length > 0)   // the page's own scale: the whole list, not just what's loaded
+                return root.scrubMarks.map((m, i) => ({ y: m.f * height, label: m.label, at: -1,
+                    year: i === 0 || m.label.slice(-4) !== root.scrubMarks[i - 1].label.slice(-4) }))
             if (root.marks.length > 0)
                 return root.marks.map((m, i) => ({ y: m.y / total * height, label: m.label, at: m.y,
                     year: i === 0 || m.label.slice(-4) !== root.marks[i - 1].label.slice(-4) }))
@@ -147,7 +157,8 @@ Item {
             onPositionChanged: (m) => pager.fingerY = Math.max(0, Math.min(pager.height, m.y))
             onReleased: {
                 const t = pager.ticks[pager.nearest]
-                if (t) flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, t.at - (root.marks.length > 0 ? 8 : 0)))
+                if (t && t.at < 0) root.scrubbed(pager.nearest)
+                else if (t) flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, t.at - (root.marks.length > 0 ? 8 : 0)))
                 pager.fingerY = -1
             }
             onCanceled: pager.fingerY = -1

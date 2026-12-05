@@ -47,8 +47,8 @@ Window {
         onTriggered: {
             if (step > 0) App.grab(win, App.shotsDir() + "/" + win.shots[step - 1][0] + ".png")
             if (step >= win.shots.length) { running = false; App.quit(); return }
-            win.shots[step][1]()
             step++
+            win.shots[step - 1][1]()
         }
     }
     function startShots() {
@@ -59,8 +59,9 @@ Window {
             ["details", function () { App.toggleTarget("https://bsky.app/profile/example.com"); nav.show("Details") }],
             ["social", function () { nav.show("Social") }],
             ["composer-kinds", function () { nav.home(); App.newDraft("note"); App.setField("content", "Groceries\n\n- [ ] milk\n- [x] eggs\n- [ ] bread\n\n1. first\n    1. nested\n2. second"); nav.show("Composer"); Qt.callLater(function () { loader.item.choosingKind = true }) }],
-            ["composer-checklist", function () { loader.item.choosingKind = false }],
-            ["composer-listmenu", function () { const bar = loader.item.footerItem; if (bar) bar.openMenu = "list" }],
+            ["composer-moved", function () { const a = loader.item.bodyArea; if (a) { a.edit.forceActiveFocus(); a.edit.cursorPosition = 13; a.moveLines("down") } }],
+            ["composer-checklist", function () { loader.item.choosingKind = false; loader.item.toggleSend() }],
+            ["composer-listmenu", function () { const bar = loader.item.footerItem; loader.item.choosingSend = false; if (bar) bar.toggleMenu("list", 160) }],
             ["composer-event", function () { nav.home(); App.newDraft("event"); nav.show("Composer") }],
             ["composer-itinerary", function () { nav.home(); App.newDraft("itinerary"); nav.show("Composer") }],
             ["drawing", function () { nav.home(); App.newDraft("photo"); nav.show("Composer"); nav.show("Drawing") }],
@@ -71,8 +72,11 @@ Window {
             ["composer-focus", function () { nav.home(); App.newDraft("note"); App.setField("content", "Only the words, nothing else on the page."); nav.show("Composer"); Qt.callLater(function () { loader.item.toggleFocus() }) }],
             ["home-more", function () { nav.homeView = "drafts"; nav.home(); loader.item.choosing = true }],
             ["home-search", function () { nav.homeView = "posts"; nav.home(); loader.item.searchFor("quiet") }],
+            ["home-drafts-actions", function () { loader.item.closeSearch(); nav.homeView = "drafts"; nav.home(); loader.item.actionsFor = App.drafts[0].id }],
+            ["home-drafts-dup", function () { App.duplicateDraft(App.drafts[0].id); loader.item.actionsFor = "" }],
             ["home-drafts-search", function () { loader.item.closeSearch(); nav.homeView = "drafts"; nav.home(); loader.item.searchFor("garden") }],
-            ["home-scrub", function () { loader.item.closeSearch(); nav.homeView = "posts"; nav.home(); loader.item.scrubFinger = 700 }],
+            ["home-scrub", function () { loader.item.closeSearch(); nav.homeView = "posts"; nav.home(); loader.item.scrubFinger = 1100 }],
+            ["home-scrub-old", function () { loader.item.scrubFinger = -1; loader.item.jumpToPost(350) }],
             ["shortcuts", function () { nav.home(); shortcuts.toggle() }],
             ["sleep", function () { shortcuts.toggle(); sleepScreen.state_ = "sleeping" }]
         ]
@@ -140,10 +144,9 @@ Window {
                 id: queueText
                 anchors.right: parent.right; anchors.rightMargin: Theme.pad
                 anchors.verticalCenter: parent.verticalCenter
-                text: (App.online ? "" : "Offline · ") + (App.pendingCount > 0 ? App.pendingCount + " waiting to send" : (App.signedIn ? "" : "Not signed in"))
-                font.family: Theme.sans; font.pixelSize: Theme.small; font.bold: App.pendingCount > 0
+                text: App.signedIn ? "" : "Not signed in"   // posts waiting to send show as an icon in the top bar
+                font.family: Theme.sans; font.pixelSize: Theme.small
             }
-            MouseArea { anchors.fill: parent; onClicked: if (App.pendingCount > 0) nav.show("Outbox") }
         }
 
         // A full refresh when the screen changes: one black frame, then the new screen, which
@@ -173,7 +176,7 @@ Window {
             readonly property var groups: [
                 { title: "Write", keys: [
                     ["New note", "Ctrl+N"], ["Publish or update", "Ctrl+Enter"], ["Save and close", "Ctrl+S"],
-                    ["Details", "Ctrl+D"], ["Draw", "Ctrl+P"], ["Focus mode", "Ctrl+Shift+F"], ["Undo · Redo", "Ctrl+Z · Ctrl+Shift+Z"] ] },
+                    ["Details", "Ctrl+D"], ["Draw", "Ctrl+P"], ["Focus mode", "Ctrl+Shift+F"], ["Undo · Redo", "Ctrl+Z · Ctrl+Shift+Z"], ["Move line up · down", "Ctrl+↑ · ↓"] ] },
                 { title: "Format", keys: [
                     ["Bold", "Ctrl+B"], ["Italic", "Ctrl+I"], ["Strikethrough", "Ctrl+U"], ["Code", "Ctrl+E"],
                     ["Link", "Ctrl+K"], ["Heading 1, 2, 3", "Ctrl+1 · 2 · 3"], ["Body text", "Ctrl+0"],

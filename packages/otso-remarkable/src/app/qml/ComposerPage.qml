@@ -4,12 +4,55 @@ import QtQuick
 // Publish puts the post in the queue, which sends it now or when the tablet is next online.
 Page {
     id: root
+    property alias bodyArea: content
     property var nav
     property var arg
     readonly property var d: App.draft
     readonly property string k: d.kind || "note"
     readonly property bool editing: App.editing
     property bool choosingKind: false
+    property bool choosingSend: false
+    property real sendMenuRight: 0
+    function toggleSend() {
+        root.sendMenuRight = sendBtn.mapToItem(root, sendBtn.width, 0).x
+        root.choosingSend = !root.choosingSend
+    }
+    function publishAs(draft) {
+        root.choosingSend = false
+        App.setField("remoteDraft", draft)
+        root.publish()
+    }
+    // The send menu, under the send button and lined up with its right edge.
+    MouseArea {
+        parent: root
+        z: 40
+        anchors.fill: parent
+        visible: root.choosingSend
+        onClicked: root.choosingSend = false
+        Rectangle {
+            x: root.sendMenuRight - width; y: Theme.tap + 24
+            width: 380; height: sendCol.implicitHeight + 16
+            color: Theme.paper; border.color: Theme.ink; border.width: Theme.border; radius: 8
+            MouseArea { anchors.fill: parent }
+            Column {
+                id: sendCol
+                x: 8; y: 8; width: parent.width - 16
+                Repeater {
+                    model: [{ label: "Publish", draft: false }, { label: "Publish as draft", draft: true }]
+                    Rectangle {
+                        width: sendCol.width; height: 84; radius: 6
+                        color: "transparent"; border.color: Theme.ink; border.width: sm.pressed ? Theme.border : 0
+                        Text {
+                            x: 20; anchors.verticalCenter: parent.verticalCenter
+                            text: modelData.label
+                            font.family: Theme.sans; font.pixelSize: Theme.small + 2; font.bold: index === 0
+                        }
+                        MouseArea { id: sm; anchors.fill: parent; onClicked: root.publishAs(modelData.draft) }
+                    }
+                }
+            }
+        }
+    }
 
     // Post type, in the top bar on the left: its icon and name. While the post is new, a tap opens a
     // menu of the types under it.
@@ -18,6 +61,7 @@ Page {
             visible: !App.loadingPost
             anchors.verticalCenter: parent ? parent.verticalCenter : undefined
             width: kindRow.implicitWidth + 24; height: Theme.tap
+            id: kindButton
             Rectangle { anchors.fill: parent; radius: 8; color: "transparent"; border.color: Theme.ink; border.width: root.choosingKind || kindTap.pressed ? Theme.border : 0 }
             Row {
                 id: kindRow
@@ -32,7 +76,7 @@ Page {
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: (d.kindTitle || "") + (root.editing ? "" : "  ▾")
+                    text: d.kindTitle || ""
                     font.family: Theme.sans; font.pixelSize: Theme.small
                 }
             }
@@ -47,7 +91,8 @@ Page {
         visible: root.choosingKind
         onClicked: root.choosingKind = false
         Rectangle {
-            x: Theme.pad + 90; y: Theme.tap + 24
+            // Under the type button, its icons in line with the button's icon.
+            x: kindButton.mapToItem(root, 0, 0).x + 12 - 28; y: Theme.tap + 24
             width: 420; height: kindMenu.implicitHeight + 16
             color: Theme.paper; border.color: Theme.ink; border.width: Theme.border; radius: 8
             MouseArea { anchors.fill: parent }   // taps on the menu's edge don't close it
@@ -80,7 +125,12 @@ Page {
         Btn { visible: App.socialTargets().length > 0 || (d.syndication || []).length > 0; icon: "social"; name: "Social text"; onClicked: nav.show("Social") },
         Btn { visible: d.takesDrawings === true; icon: "draw"; name: "Draw"; onClicked: nav.show("Drawing") },
         Btn { icon: "details"; name: "Details"; onClicked: nav.show("Details") },
-        Btn { icon: "send"; name: editing ? "Update" : "Publish"; outlined: true; onClicked: root.publish() }
+        Btn {
+            id: sendBtn
+            icon: "send"; name: editing ? "Update" : "Publish"; outlined: true
+            // A published post updates straight away; a new one offers Publish or Publish as draft.
+            onClicked: editing ? root.publish() : root.toggleSend()
+        }
     ]
 
     Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter", "Alt+Return", "Alt+Enter"]; onActivated: root.publish() }

@@ -4,7 +4,11 @@ import QtQuick
 Column {
     id: root
     property string label
-    property alias text: edit.text
+    // The text from outside (the draft). It's copied in only when it differs from what's in the
+    // editor: a binding that set the editor's text on every key made it lay out and redraw the whole
+    // note each time.
+    property string text
+    onTextChanged: if (edit.text !== text) edit.text = text
     property string placeholder
     property string path
     property bool mono: false
@@ -22,6 +26,12 @@ Column {
         root.formatted()
         root.apply(r)
         return true
+    }
+
+    // Alt+Up/Down: the line (or a list item with its nested items) changes places with its neighbour.
+    function moveLines(dir) {
+        const r = App.format(dir, edit.text, edit.selectionStart, edit.selectionEnd)
+        if (r && r.text !== undefined) root.apply(r)
     }
 
     // Replaces the text with a formatting result ({text, start, end}) and keeps the cursor or selection.
@@ -82,10 +92,12 @@ Column {
                 Shortcut { sequences: ["Ctrl+Z", "Alt+Z"]; enabled: edit.activeFocus; onActivated: edit.undo() }
                 Shortcut { sequences: ["Ctrl+Shift+Z", "Alt+Shift+Z", "Ctrl+Y", "Alt+Y"]; enabled: edit.activeFocus; onActivated: edit.redo() }
                 Keys.onDownPressed: (e) => {
+                    if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) { root.moveLines("down"); return }
                     if (positionToRectangle(cursorPosition).y >= positionToRectangle(length).y) jump(length, e)
                     else e.accepted = false
                 }
                 Keys.onUpPressed: (e) => {
+                    if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) { root.moveLines("up"); return }
                     if (positionToRectangle(cursorPosition).y <= positionToRectangle(0).y) jump(0, e)
                     else e.accepted = false
                 }
@@ -101,6 +113,9 @@ Column {
                     enabled: root.lists
                     onTapped: (pt) => {
                         const p = edit.positionAt(pt.position.x, pt.position.y)
+                        // positionAt snaps to the nearest character, so a tap past the end of a short
+                        // line lands on its last one. Only a tap right on the box counts.
+                        if (Math.abs(edit.positionToRectangle(p).x - pt.position.x) > edit.font.pixelSize) return
                         Qt.callLater(function () { root.listEdit("toggle", p, p) })
                     }
                 }

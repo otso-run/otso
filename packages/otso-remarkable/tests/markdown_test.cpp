@@ -52,6 +52,8 @@ private slots:
         QCOMPARE(MarkdownStyle::toggleTask(t, 3)["text"].toString(), QString("- [x] milk\n- [x] eggs"));
         QCOMPARE(MarkdownStyle::toggleTask(t, 13)["text"].toString(), QString("- [ ] milk\n- [ ] eggs"));
         QVERIFY(MarkdownStyle::toggleTask(t, 8).isEmpty());   // on the words: no toggle
+        QVERIFY(MarkdownStyle::toggleTask("- [ ] ", 6).isEmpty());   // after a blank item: no toggle
+        QVERIFY(MarkdownStyle::toggleTask("- [ ] milk", 0).isEmpty());   // on the dash: no toggle
     }
     void tabIndentsAndRenumbers() {
         auto [t, p] = at("1. a\n2. b|\n3. c");
@@ -69,6 +71,21 @@ private slots:
         const QString out = MarkdownStyle::renumber("1. a\n5. x\n9. b", &s, &e);
         QCOMPARE(out, QString("1. a\n2. x\n3. b"));
         QCOMPARE(s, 14);
+    }
+    void moveLines() {
+        auto mv = [](const QString &t, int s, int e, int d) { return MarkdownStyle::moveLines(t, s, e, d)["text"].toString(); };
+        // Plain lines swap one at a time.
+        QCOMPARE(mv("one\ntwo\nthree", 5, 5, -1), QString("two\none\nthree"));
+        QCOMPARE(mv("one\ntwo\nthree", 0, 0, 1), QString("two\none\nthree"));
+        QVERIFY(MarkdownStyle::moveLines("one\ntwo", 0, 0, -1).isEmpty());   // already at the top
+        // A list item takes its nested items with it, past the whole neighbouring item.
+        const QString t = "- a\n    - a1\n- b\n    - b1\n    - b2";
+        QCOMPARE(mv(t, 0, 0, 1), QString("- b\n    - b1\n    - b2\n- a\n    - a1"));
+        QCOMPARE(mv(t, 13, 13, -1), QString("- b\n    - b1\n    - b2\n- a\n    - a1"));
+        // Numbers follow the move, and the cursor stays on the moved line.
+        const auto r = MarkdownStyle::moveLines("1. a\n2. b", 6, 6, -1);
+        QCOMPARE(r["text"].toString(), QString("1. b\n2. a"));
+        QCOMPARE(r["start"].toInt(), 1);
     }
 };
 

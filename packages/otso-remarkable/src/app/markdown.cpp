@@ -254,8 +254,9 @@ QVariantMap MarkdownStyle::toggleTask(const QString &text, int pos) {
     int b = text.indexOf('\n', a);
     if (b < 0) b = text.size();
     const auto m = taskRe().match(text.mid(a, b - a));
-    if (!m.hasMatch() || pos < a + m.capturedLength(1) || pos > a + m.capturedLength()) return {};
+    if (!m.hasMatch()) return {};
     const int box = a + int(m.capturedStart(2));
+    if (pos < box - 1 || pos > box + 2) return {};   // only a tap on "[ ]" itself toggles
     const QString out = text.left(box) + (m.captured(2) == " " ? "x" : " ") + text.mid(box + 1);
     return result(out, b, b);   // the cursor goes to the end of the item
 }
@@ -324,4 +325,54 @@ QVariantMap MarkdownStyle::indent(const QString &text, int start, int end, int d
     }
     const QString out = renumber(text.left(a) + lines.join('\n') + text.mid(b), &s, &e);
     return result(out, s, e);
+}
+
+static int indentOf(const QString &l) {
+    int n = 0;
+    for (QChar c : l) { if (c == ' ') n++; else if (c == '\t') n += 4; else break; }
+    return n;
+}
+
+QVariantMap MarkdownStyle::moveLines(const QString &text, int start, int end, int dir) {
+    const QStringList lines = text.split('\n');
+    const int n = int(lines.size());
+    QList<int> at;                       // where each line starts
+    for (int i = 0, p = 0; i < n; ++i) { at << p; p += int(lines[i].size()) + 1; }
+    auto lineAt = [&](int pos) { int i = n - 1; while (i > 0 && at[i] > pos) --i; return i; };
+    auto isItem = [&](int i) { return itemRe().match(lines[i]).hasMatch(); };
+    // The end of the item at i: the lines after it that are indented further (its nested items).
+    auto subtreeEnd = [&](int i) {
+        int j = i + 1;
+        while (j < n && !lines[j].trimmed().isEmpty() && indentOf(lines[j]) > indentOf(lines[i])) ++j;
+        return j;
+    };
+    int a = lineAt(start);
+    int b = lineAt(end > start && end == at[lineAt(end)] ? end - 1 : end) + 1;   // a selection ending at a line start leaves that line out
+    if (isItem(a)) b = std::max(b, subtreeEnd(a));
+    if (isItem(b - 1)) b = std::max(b, subtreeEnd(b - 1));
+    int c, d;                            // the neighbour that swaps places with lines [a, b)
+    if (dir < 0) {
+        if (a == 0) return {};
+        c = a - 1; d = a;
+        if (isItem(a)) {
+            int k = a - 1;
+            while (k >= 0 && !lines[k].trimmed().isEmpty() && indentOf(lines[k]) > indentOf(lines[a])) --k;
+            if (k >= 0 && isItem(k) && indentOf(lines[k]) == indentOf(lines[a])) c = k;
+        }
+    } else {
+        if (b >= n) return {};
+        c = b; d = b + 1;
+        if (isItem(a) && isItem(b) && indentOf(lines[b]) == indentOf(lines[a])) d = subtreeEnd(b);
+    }
+    QStringList out = lines.mid(0, std::min(a, c));
+    const QStringList block = lines.mid(a, b - a), other = lines.mid(c, d - c);
+    int blockAt;                         // the line the block starts on afterwards
+    if (dir < 0) { blockAt = c; out << block << other; }
+    else { blockAt = a + int(other.size()); out << other << block; }
+    out << lines.mid(std::max(b, d));
+    int newStart = 0;
+    for (int i = 0; i < blockAt; ++i) newStart += int(out[i].size()) + 1;
+    int s = newStart + (start - at[a]), e = newStart + (end - at[a]);
+    const QString t = renumber(out.join('\n'), &s, &e);
+    return result(t, s, e);
 }

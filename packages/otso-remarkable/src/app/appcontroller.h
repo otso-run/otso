@@ -33,6 +33,10 @@ class AppController : public QObject {
     // The posts on Home: built once per change (not on every read), newest first, at most 200.
     Q_PROPERTY(QVariantList posts READ posts NOTIFY libraryChanged)
     Q_PROPERTY(int matchCount READ matchCount NOTIFY libraryChanged)
+    // The list shows 200 posts from listStart; postMonths is where each month starts among all the
+    // matches ({label, index}), for the scrubber to reach the whole site.
+    Q_PROPERTY(int listStart READ listStart NOTIFY libraryChanged)
+    Q_PROPERTY(QVariantList postMonths READ postMonths NOTIFY libraryChanged)
     Q_PROPERTY(int postCount READ postCount NOTIFY libraryChanged)
     Q_PROPERTY(QString libraryNote READ libraryNote NOTIFY libraryChanged)
     Q_PROPERTY(bool syncing READ syncing NOTIFY libraryChanged)
@@ -90,6 +94,9 @@ public:
     void setQuery(const QString &q);
     QVariantList posts() const { return m_shown; }
     int matchCount() const { return m_matchCount; }
+    int listStart() const { return m_listStart; }
+    QVariantList postMonths() const { return m_postMonths; }
+    Q_INVOKABLE void showFrom(int index);
     int postCount() const { return m_library.posts.size(); }
     QString libraryNote() const;
     bool syncing() const { return m_syncing; }
@@ -163,6 +170,7 @@ public:
     Q_INVOKABLE void saveDraft();
     Q_INVOKABLE void discardDraft();
     Q_INVOKABLE void deleteDraft(const QString &id);
+    Q_INVOKABLE void duplicateDraft(const QString &id);
 
     // Social text for Bluesky and Mastodon
     Q_INVOKABLE QVariantList socialTargets() const;
@@ -246,6 +254,8 @@ private:
     QTimeZone m_zone = QTimeZone::LocalTime;
     QVariantList m_shown;
     int m_matchCount = 0;
+    int m_listStart = 0;
+    QVariantList m_postMonths;
     QList<Receipt> m_receipts;
     std::optional<Draft> m_current;
     // The draft as it was opened: nothing is written until it differs, so opening and backing out leaves no draft.

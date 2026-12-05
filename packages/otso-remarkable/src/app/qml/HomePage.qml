@@ -11,6 +11,25 @@ Page {
     property bool choosing: false
 
     // The scrubber's months: where each month starts in the list that's showing.
+    // Posts: months across every match, so one drag down the rail spans the whole site.
+    scrubMarks: root.showingPosts && App.matchCount > 0
+        ? App.postMonths.map(m => ({ f: m.index / App.matchCount, label: m.label, index: m.index })) : []
+    scrubView: {
+        const n = Math.max(1, App.posts.length), total = Math.max(1, App.matchCount), h = Math.max(1, root.flick.contentHeight)
+        return [(App.listStart + root.flick.contentY / h * n) / total, (App.listStart + (root.flick.contentY + root.flick.height) / h * n) / total]
+    }
+    onScrubbed: (i) => root.jumpToPost(root.scrubMarks[i].index)
+    // Shows the post at this place among the matches: scrolls to it if it's loaded, otherwise loads
+    // the 200 from there.
+    function jumpToPost(index) {
+        if (index < App.listStart || index >= App.listStart + App.posts.length) App.showFrom(index)
+        Qt.callLater(function () {
+            const it = postRows.itemAt(index - App.listStart)
+            if (!it) return
+            const y = it.mapToItem(root.flick.contentItem, 0, 0).y - 8
+            root.flick.contentY = Math.max(0, Math.min(root.flick.contentHeight - root.flick.height, y))
+        })
+    }
     function updateMarks() {
         const rows = root.showingPosts ? postRows : draftRows
         const out = []
@@ -41,7 +60,7 @@ Page {
     }
     function searchFor(t) { root.searching = true; search.text = t; root.runSearch(t) }
     function closeSearch() { searchDelay.stop(); search.text = ""; App.query = ""; App.draftQuery = ""; root.searching = false }
-    onShowingPostsChanged: { if (search.text !== "") runSearch(search.text); marksLater.restart() }
+    onShowingPostsChanged: { actionsFor = ""; if (search.text !== "") runSearch(search.text); marksLater.restart() }
     Shortcut { sequences: ["Ctrl+F", "Alt+F"]; onActivated: root.openSearch() }
     Shortcut { sequences: ["Ctrl+R", "Alt+R"]; onActivated: App.sync() }
     Timer { id: searchDelay; interval: 350; property string text; onTriggered: root.runSearch(text) }
@@ -71,6 +90,8 @@ Page {
     }
 
     // Two views: drafts on the tablet (the default) and all posts on the site.
+    property string actionsFor: ""   // the draft whose Duplicate and Delete are showing (after a long press)
+    Shortcut { sequence: "Esc"; enabled: root.actionsFor !== ""; onActivated: root.actionsFor = "" }
     readonly property bool showingPosts: root.nav ? root.nav.homeView === "posts" : false
     Item {
         visible: App.signedIn
@@ -135,7 +156,7 @@ Page {
                 spacing: Theme.gap
                 // Like a post row: the words, then a faint line with the type and time.
                 Item {
-                    width: parent.width - del.width - Theme.gap
+                    width: parent.width - (acts.visible ? acts.width + Theme.gap : 0)
                     height: dcol.implicitHeight + 28
                     Column {
                         id: dcol
@@ -164,15 +185,32 @@ Page {
                             font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
                         }
                     }
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width + del.width + Theme.gap; height: 1; color: Theme.rule }
-                    MouseArea { anchors.fill: parent; onClicked: { App.openDraft(modelData.id); root.nav.show("Composer") } }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.parent.width; height: 1; color: Theme.rule }
+                    // A tap opens the draft; a long press shows Duplicate and Delete for it.
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: {
+                            if (root.actionsFor !== "") { root.actionsFor = ""; return }
+                            App.openDraft(modelData.id); root.nav.show("Composer")
+                        }
+                        onPressAndHold: root.actionsFor = modelData.id
+                    }
                 }
-                Btn {
-                    id: del
-                    property bool sure: false
-                    icon: "trash"; name: "Delete draft"; text: sure ? "Delete?" : ""; small: true; outlined: sure
+                Row {
+                    id: acts
+                    visible: root.actionsFor === modelData.id
+                    spacing: 8
                     anchors.verticalCenter: parent.verticalCenter
-                    onClicked: { if (sure) App.deleteDraft(modelData.id); else sure = true }
+                    Btn {
+                        icon: "copy"; text: "Duplicate"; small: true
+                        onClicked: { App.duplicateDraft(modelData.id); root.actionsFor = "" }
+                    }
+                    Btn {
+                        id: del
+                        property bool sure: false
+                        icon: "trash"; text: sure ? "Delete?" : "Delete"; small: true; outlined: sure
+                        onClicked: { if (sure) { App.deleteDraft(modelData.id); root.actionsFor = "" } else sure = true }
+                    }
                 }
             }
         }
@@ -202,8 +240,13 @@ Page {
         font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
     }
 
+    Btn {
+        visible: App.signedIn && root.showingPosts && App.listStart > 0
+        text: "Newer posts"; outlined: true; small: true
+        onClicked: root.jumpToPost(Math.max(0, App.listStart - 200))
+    }
     Repeater {
-        // Long lists are cut to keep the screen quick; search finds the rest.
+        // Long lists are cut to 200 rows to keep the screen quick; the scrubber and Older posts reach the rest.
         // Only built while shown, so the drafts view stays quick.
         id: postRows
         model: App.signedIn && root.showingPosts ? App.posts : []
@@ -243,9 +286,9 @@ Page {
             MouseArea { anchors.fill: parent; onClicked: root.nav.show("Post", modelData.url) }
         }
     }
-    Text {
-        visible: App.signedIn && root.showingPosts && App.matchCount > 200
-        text: (App.query ? "Showing the first 200 matches." : "Showing the newest 200.") + " Search to find older posts."
-        font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
+    Btn {
+        visible: App.signedIn && root.showingPosts && App.listStart + App.posts.length < App.matchCount
+        text: "Older posts"; outlined: true; small: true
+        onClicked: root.jumpToPost(App.listStart + App.posts.length)
     }
 }

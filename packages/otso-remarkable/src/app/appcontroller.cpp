@@ -5,6 +5,9 @@
 #include "text.h"
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QUuid>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QKeyEvent>
@@ -287,6 +290,7 @@ void AppController::sync() {
 void AppController::setQuery(const QString &q) {
     if (q == m_query) return;
     m_query = q;
+    m_listStart = 0;
     rebuildList();   // before anything reads the list
     m_listFresh = true;
     emit libraryChanged();
@@ -364,6 +368,8 @@ QVariantMap AppController::format(const QString &op, const QString &text, int st
     if (op == "outdent") return MarkdownStyle::indent(text, start, end, -1);
     if (op == "newline") return MarkdownStyle::newline(text, start);
     if (op == "toggle") return MarkdownStyle::toggleTask(text, start);
+    if (op == "up") return MarkdownStyle::moveLines(text, start, end, -1);
+    if (op == "down") return MarkdownStyle::moveLines(text, start, end, 1);
     return {};
 }
 
@@ -383,11 +389,16 @@ void AppController::rebuildList() {
     if (m_listFresh) return;
     QElapsedTimer t; t.start();
     m_shown.clear();
+    m_postMonths.clear();
     m_matchCount = 0;
     const QStringList terms = Post::terms(m_query);
+    QString lastMonth;
     for (const Post &p : std::as_const(m_library.posts)) {
         if (!p.matches(terms)) continue;
-        if (++m_matchCount > 200) continue;
+        const int index = m_matchCount++;
+        const QString month = monthOf(p.published);
+        if (!month.isEmpty() && month != lastMonth) { m_postMonths << QVariantMap{{"label", month}, {"index", index}}; lastMonth = month; }
+        if (index < m_listStart || index >= m_listStart + 200) continue;
         // Only what a row shows: the full text stays out of the list.
         QStringList copies;
         for (const QUrl &u : p.syndication) copies << SyndicatedCopy::service(u);
@@ -399,11 +410,23 @@ void AppController::rebuildList() {
             if (!e.isEmpty() && !title.startsWith(e.left(40).remove(QChar(0x2026)))) snippet = Highlight::mark(e, terms);
         }
         m_shown << QVariantMap{{"url", p.url.toString()}, {"title", terms.isEmpty() ? title.toHtmlEscaped() : Highlight::mark(title, terms)},
-                               {"snippet", snippet}, {"bold", !p.name.isEmpty()}, {"month", monthOf(p.published)},
+                               {"snippet", snippet}, {"bold", !p.name.isEmpty()}, {"month", month}, {"index", index},
                                {"meta", QStringList{Kind::title(p.kind), p.published.isValid() ? formatTime(p.published, true) : QString(),
                                                     p.isDraft ? QString("Draft") : QString(), copies.join(", ")}.filter(QRegularExpression(".")).join(" · ")}};
     }
+    if (m_listStart > 0 && m_listStart >= m_matchCount) { m_listStart = 0; rebuildList(); return; }   // the list got shorter
     if (t.elapsed() > 50) log(QString("post list built in %1 ms, %2 matches for \"%3\"").arg(t.elapsed()).arg(m_matchCount).arg(m_query));
+}
+
+// Moves the list's window of 200 so it starts at a post (by its place among the matches).
+void AppController::showFrom(int index) {
+    index = qBound(0, index, qMax(0, m_matchCount - 1));
+    if (index == m_listStart) return;
+    m_listStart = index;
+    rebuildList();
+    m_listFresh = true;
+    emit libraryChanged();
+    m_listFresh = false;
 }
 
 QString AppController::syncText() const {
@@ -704,6 +727,30 @@ void AppController::deleteDraft(const QString &id) {
     m_store.deleteDraft(id);
     emit draftsChanged();
     m_github.syncNow();
+}
+
+// A copy as a new draft. It gets its own media files, so deleting one copy leaves the other whole.
+// A copy of a published post's edit is a new post.
+void AppController::duplicateDraft(const QString &id) {
+    autosave();
+    for (const Draft &src : m_store.drafts()) {
+        if (src.id != id) continue;
+        Draft d = src;
+        d.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        d.editUrl = QUrl();
+        d.original.reset();
+        for (Attachment &a : d.attachments) {
+            a.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            if (a.path.isEmpty() || !QFile::exists(a.path)) continue;
+            const QString suffix = QFileInfo(a.path).suffix();
+            const QString copy = m_store.mediaDir() + "/" + a.id + (suffix.isEmpty() ? "" : "." + suffix);
+            if (QFile::copy(a.path, copy)) a.path = copy;
+        }
+        m_store.saveDraft(d);
+        emit draftsChanged();
+        m_github.syncNow();
+        return;
+    }
 }
 
 QVariantList AppController::drafts() const {

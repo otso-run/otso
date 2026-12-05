@@ -51,6 +51,9 @@ public:
     // cursor isn't in a list.
     static QVariantMap indent(const QString &text, int start, int end, int dir);
     // Numbers each numbered list from 1, per indent level, keeping `start`/`end` on the same characters.
+    // Alt+Up/Down: moves the lines under the selection one place up (dir -1) or down (1). A list item
+    // moves with the items nested under it, past the whole neighbouring item at its level.
+    static QVariantMap moveLines(const QString &text, int start, int end, int dir);
     static QString renumber(const QString &text, int *start, int *end);
 signals:
     void changed();
