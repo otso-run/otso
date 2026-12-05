@@ -559,6 +559,7 @@ void AppController::newDraft(const QString &kind) {
     Draft d(Kind::fromKey(kind).value_or(PostKind::Note));
     prepareDraft(d, d.kind, m_prefs);
     if (m_account) d.accountUrl = m_account->me;
+    d.created = QDateTime::currentDateTime().toTimeZone(m_zone).toString(Qt::ISODate);
     begin(d);
     emit draftChanged();
 }
@@ -834,6 +835,7 @@ void AppController::duplicateDraft(const QString &id) {
         d.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
         d.editUrl = QUrl();
         d.original.reset();
+        d.created = QDateTime::currentDateTime().toTimeZone(m_zone).toString(Qt::ISODate);
         for (Attachment &a : d.attachments) {
             a.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
             if (a.path.isEmpty() || !QFile::exists(a.path)) continue;

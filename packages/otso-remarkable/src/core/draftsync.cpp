@@ -55,7 +55,12 @@ Paths paths(const Draft &d, const QString &folder) {
     const QString name = titled.isEmpty() ? Kind::key(d.kind) : titled;
     Paths p;
     for (const Attachment &a : d.attachments) p.attachments << prefix + "media/" + s + "-" + shortId(a.id) + "." + extension(a);
-    p.markdown = prefix + name + "-" + s + ".md";
+    // Dated by the day the draft was started (a published post's own date when editing one), so the
+    // folder sorts by date. Drafts from before the date was kept keep their names.
+    const QString when = !d.editUrl.isEmpty() && !d.published.isEmpty() ? d.published : d.created;
+    static const QRegularExpression day("^\\d{4}-\\d{2}-\\d{2}");
+    const QString dated = day.match(when).hasMatch() ? when.left(10) + "-" : QString();
+    p.markdown = prefix + dated + name + "-" + s + ".md";
     return p;
 }
 

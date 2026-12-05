@@ -24,6 +24,13 @@ private slots:
         QCOMPARE(DraftExport::paths(d, "drafts").markdown, QString("drafts/note-abcdef12.md"));
         d.title = QString::fromUtf8("Café Notes, Part 2!");
         QCOMPARE(DraftExport::paths(d, "").markdown, QString("cafe-notes-part-2-abcdef12.md"));
+        // New drafts are dated by the day they were started, in the writer's time zone.
+        d.created = "2026-12-05T18:01:00-05:00";
+        QCOMPARE(DraftExport::paths(d, "").markdown, QString("2026-12-05-cafe-notes-part-2-abcdef12.md"));
+        // Editing a published post: its own date.
+        d.editUrl = QUrl("https://example.com/2024/01/02/post/"); d.published = "2024-01-02T09:00:00Z";
+        QCOMPARE(DraftExport::paths(d, "").markdown, QString("2024-01-02-cafe-notes-part-2-abcdef12.md"));
+        d.editUrl = QUrl(); d.published.clear(); d.created.clear();
         QCOMPARE(DraftExport::normalizeFolder("/a//b/../ "), QString("a/b"));
     }
     void planWritesNewDraftThenNothingUntilItChanges() {

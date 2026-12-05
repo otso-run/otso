@@ -197,6 +197,7 @@ QJsonObject Draft::toJson() const {
                   {"syndication", J::strings(syndication)}, {"location", location}, {"published", published},
                   {"remoteDraft", remoteDraft}, {"fields", f}, {"legs", l}, {"attachments", a},
                   {"modified", modified.toUTC().toString(Qt::ISODateWithMs)}};
+    if (!created.isEmpty()) o["created"] = created;
     if (socialCopy) o["socialCopy"] = socialCopy->toJson();
     if (editUrl.isValid() && !editUrl.isEmpty()) o["editURL"] = editUrl.toString();
     if (accountUrl.isValid() && !accountUrl.isEmpty()) o["accountURL"] = accountUrl.toString();
@@ -232,6 +233,7 @@ Draft Draft::fromJson(const QJsonObject &o) {
     }
     const QDateTime m = QDateTime::fromString(o["modified"].toString(), Qt::ISODateWithMs);
     if (m.isValid()) d.modified = m;
+    d.created = o["created"].toString();
     return d;
 }
 
