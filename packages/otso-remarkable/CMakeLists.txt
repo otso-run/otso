@@ -35,8 +35,13 @@ qt_add_qml_module(otso URI Otso VERSION 1.0
     src/app/qml/PostPage.qml src/app/qml/Choice.qml src/app/qml/Cursor.qml src/app/qml/Toggle.qml src/app/qml/Page.qml src/app/qml/FormatBar.qml)
 target_include_directories(otso PRIVATE src/app)
 # The commit it was built from, shown in Settings, so it's easy to tell which build is on the tablet.
-execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-                OUTPUT_VARIABLE OTSO_BUILD OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+# A build without git (such as in a container) can pass it: -DOTSO_BUILD_ID=<commit>.
+if(OTSO_BUILD_ID)
+  set(OTSO_BUILD "${OTSO_BUILD_ID}")
+else()
+  execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                  OUTPUT_VARIABLE OTSO_BUILD OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+endif()
 if(NOT OTSO_BUILD)
   set(OTSO_BUILD "local")
 endif()
