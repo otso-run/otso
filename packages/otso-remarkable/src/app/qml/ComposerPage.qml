@@ -25,13 +25,13 @@ Page {
         Btn { visible: App.socialTargets().length > 0 || (d.syndication || []).length > 0; text: "Social text"; small: true; onClicked: nav.show("Social") },
         Btn { visible: d.takesDrawings === true; text: "Draw"; small: true; onClicked: nav.show("Drawing") },
         Btn { text: "Details"; small: true; key: "Ctrl+D"; onClicked: nav.show("Details") },
-        Btn { text: editing ? "Update" : "Publish"; primary: true; key: "Ctrl+↵"; onClicked: root.publish() }
+        Btn { text: editing ? "Update" : "Publish"; primary: true; key: "Ctrl+Enter"; onClicked: root.publish() }
     ]
 
-    Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter"]; onActivated: root.publish() }
-    Shortcut { sequence: "Ctrl+S"; onActivated: App.saveDraft() }
-    Shortcut { sequence: "Ctrl+D"; onActivated: nav.show("Details") }
-    Shortcut { sequence: "Ctrl+P"; enabled: d.takesDrawings === true; onActivated: nav.show("Drawing") }
+    Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter", "Alt+Return", "Alt+Enter"]; onActivated: root.publish() }
+    Shortcut { sequences: ["Ctrl+S", "Alt+S"]; onActivated: App.saveDraft() }
+    Shortcut { sequences: ["Ctrl+D", "Alt+D"]; onActivated: nav.show("Details") }
+    Shortcut { sequences: ["Ctrl+P", "Alt+P"]; enabled: d.takesDrawings === true; onActivated: nav.show("Drawing") }
 
     // Puts the cursor where writing starts, once the screen is laid out.
     Timer {
@@ -171,6 +171,7 @@ Page {
     Area {
         id: content
         width: parent.width
+        frameless: true
         visible: root.hasContent && !App.loadingPost
         label: ({ photo: "Caption", event: "Description (optional)", review: "Review (optional)", code: "Code", bookmark: "Your note (optional)" })[k] || ""
         placeholder: k === "note" ? "What's on your mind?" : k === "reply" ? "Your reply" : ""

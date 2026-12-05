@@ -19,6 +19,9 @@ struct Post {
     QString id() const { return url.toString(); }
     QString displayTitle() const;
     bool matches(const QString &query) const;
+    // Search terms split once, so a list can be filtered without splitting the query per post.
+    static QStringList terms(const QString &query);
+    bool matches(const QStringList &terms) const;
     QJsonObject toJson() const;
     static Post fromJson(const QJsonObject &o);
     // Reads a microformats2 object, such as an item from q=source.

@@ -15,6 +15,7 @@ Window {
         id: nav
         property var stack: ["Home"]
         property var args: [null]
+        property string homeView: "drafts"   // Home opens on drafts; kept while the app runs
         readonly property string current: stack[stack.length - 1]
         function show(name, arg) { stack = stack.concat([name]); args = args.concat([arg === undefined ? null : arg]); load() }
         function back() {
@@ -24,8 +25,9 @@ Window {
         }
         function home() { stack = ["Home"]; args = [null]; load() }
         function load() {
-            App.log("screen " + current)
+            const started = Date.now()
             loader.setSource(Qt.resolvedUrl(current + "Page.qml"), { nav: nav, arg: args[args.length - 1] })
+            App.log("screen " + current + " in " + (Date.now() - started) + " ms")
         }
     }
 
@@ -47,7 +49,8 @@ Window {
     function startShots() {
         shots = [
             ["home", function () { nav.home() }],
-            ["composer-note", function () { App.newDraft("note"); nav.show("Composer") }],
+            ["home-posts", function () { nav.homeView = "posts"; nav.home() }],
+            ["composer-note", function () { nav.homeView = "drafts"; App.newDraft("note"); nav.show("Composer") }],
             ["details", function () { App.toggleTarget("https://bsky.app/profile/example.com"); nav.show("Details") }],
             ["social", function () { nav.show("Social") }],
             ["composer-event", function () { nav.home(); App.newDraft("event"); nav.show("Composer") }],
@@ -86,12 +89,15 @@ Window {
             onLoaded: item.forceActiveFocus()
         }
 
-        // An optional faster refresh while typing (Settings > Screen). Off by default.
+        // A fast refresh while typing (Settings > Screen), as reMarkable's own type mode does: it turns on
+        // with the first key and off a second after the last, which redraws the page cleanly.
         Loader {
             anchors.fill: loader
-            active: nav.current === "Composer" && App.prefs.typingMode !== "default"
+            active: nav.current === "Composer" && App.prefs.typingMode !== "default" && typingIdle.running
             sourceComponent: Component { FastMode { mode: App.prefs.typingMode } }
         }
+        Timer { id: typingIdle; interval: 1000 }
+        Connections { target: App; function onTyped() { if (nav.current === "Composer") typingIdle.restart() } }
 
         // The status line: what just happened, and whether the queue is waiting for a connection.
         Rectangle {
@@ -113,7 +119,7 @@ Window {
                 id: queueText
                 anchors.right: parent.right; anchors.rightMargin: Theme.pad
                 anchors.verticalCenter: parent.verticalCenter
-                text: (App.online ? "" : "Offline · ") + (App.pendingCount > 0 ? App.pendingCount + " waiting to send" : (App.signedIn ? App.site : "Not signed in"))
+                text: (App.online ? "" : "Offline · ") + (App.pendingCount > 0 ? App.pendingCount + " waiting to send" : (App.signedIn ? "" : "Not signed in"))
                 font.family: Theme.sans; font.pixelSize: Theme.small; font.bold: App.pendingCount > 0
             }
             MouseArea { anchors.fill: parent; onClicked: if (App.pendingCount > 0) nav.show("Outbox") }
@@ -121,8 +127,8 @@ Window {
     }
 
     // Keyboard shortcuts that work everywhere. Ctrl+Q quits (handled in C++ so it works inside text fields too).
-    Shortcut { sequences: ["Escape", "Ctrl+W", "Ctrl+["]; onActivated: nav.back() }
-    Shortcut { sequence: "Ctrl+N"; enabled: App.signedIn; onActivated: { App.newDraft("note"); nav.show("Composer") } }
-    Shortcut { sequence: "Ctrl+H"; onActivated: { App.closeDraft(); nav.home() } }
-    Shortcut { sequence: "Ctrl+,"; onActivated: nav.show("Settings") }
+    Shortcut { sequences: ["Escape", "Ctrl+W", "Alt+W", "Ctrl+["]; onActivated: nav.back() }
+    Shortcut { sequences: ["Ctrl+N", "Alt+N"]; enabled: App.signedIn; onActivated: { App.newDraft("note"); nav.show("Composer") } }
+    Shortcut { sequences: ["Ctrl+H", "Alt+H"]; onActivated: { App.closeDraft(); nav.home() } }
+    Shortcut { sequences: ["Ctrl+,", "Alt+,"]; onActivated: nav.show("Settings") }
 }

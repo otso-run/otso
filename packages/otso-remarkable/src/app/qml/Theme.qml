@@ -3,6 +3,8 @@ import QtQuick
 
 // Sizes and colours for e-ink: black on white, large targets, no animation.
 QtObject {
+    // The Type Folio's key that Qt reads as Control is the one marked Alt, so hints say Alt on the tablet.
+    function keys(s) { return App.onTablet ? s.replace(/Ctrl/g, "Alt") : s }
     readonly property color ink: "black"
     readonly property color paper: "white"
     readonly property color faint: "#777777"

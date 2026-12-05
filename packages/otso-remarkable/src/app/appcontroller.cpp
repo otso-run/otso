@@ -8,6 +8,8 @@
 #include <QKeyEvent>
 #include <QQmlEngine>
 #include <QRandomGenerator>
+#include <QRegularExpression>
+#include <climits>
 #include <QSet>
 #include <QStandardPaths>
 #include <QQuickWindow>
@@ -19,6 +21,7 @@ AppController::AppController(QObject *parent)
     : QObject(parent), m_store(qEnvironmentVariable("OTSO_DATA_DIR")), m_outbox(&m_store, &m_http), m_setup(&m_http) {
     m_log.setFileName(m_store.root() + "/otso.log");
     if (m_log.open(QIODevice::Append | QIODevice::Text) && m_log.size() > 2 * 1024 * 1024) m_log.resize(0);
+    loadZone();
     log(QString("start, version %1").arg(version()));
 
     m_prefs = m_store.preferences();
@@ -32,6 +35,9 @@ AppController::AppController(QObject *parent)
     m_outbox.setConfig(m_config);
     m_outbox.setPreferences(m_prefs);
 
+    // Connected first, so the list is rebuilt before QML reads it.
+    connect(this, &AppController::libraryChanged, this, &AppController::rebuildList);
+    rebuildList();
     connect(&m_outbox, &Outbox::changed, this, [this] { emit outboxChanged(); emit draftsChanged(); });
     connect(&m_outbox, &Outbox::online, this, [this](bool on) {
         if (on != m_online) { m_online = on; emit outboxChanged(); }
@@ -60,7 +66,7 @@ AppController::AppController(QObject *parent)
 
     m_autosave.setSingleShot(true);
     m_autosave.setInterval(1500);
-    connect(&m_autosave, &QTimer::timeout, this, &AppController::autosave);
+    connect(&m_autosave, &QTimer::timeout, this, [this] { autosave(); });
     // Retries the queue and checks for a connection now and then; the outbox also schedules its own retries.
     m_tick.setInterval(60 * 1000);
     connect(&m_tick, &QTimer::timeout, this, [this] { if (m_account) m_outbox.process(); });
@@ -90,7 +96,7 @@ bool AppController::onTablet() const { return QFile::exists("/usr/bin/xochitl") 
 
 void AppController::log(const QString &line) {
     if (!m_log.isOpen()) return;
-    m_log.write((QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss ") + line + "\n").toUtf8());
+    m_log.write((QDateTime::currentDateTime(m_zone).toString("yyyy-MM-dd HH:mm:ss ") + line + "\n").toUtf8());
     m_log.flush();
 }
 
@@ -116,13 +122,25 @@ bool AppController::eventFilter(QObject *o, QEvent *e) {
     if (!qobject_cast<QWindow *>(o)) return QObject::eventFilter(o, e);
     if (e->type() == QEvent::KeyPress) {
         auto *k = static_cast<QKeyEvent *>(e);
-        if ((k->modifiers() & Qt::ControlModifier) && k->key() == Qt::Key_Q) { quit(); return true; }
+        if ((k->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) && k->key() == Qt::Key_Q) { quit(); return true; }
+        if (!m_keyClock.isValid()) m_keyClock.start();
+        emit typed();
     } else if (e->type() == QEvent::TouchBegin) {
         auto *t = static_cast<QTouchEvent *>(e);
         if (!t->points().isEmpty())
             log(QString("tap %1,%2").arg(int(t->points().first().scenePosition().x())).arg(int(t->points().first().scenePosition().y())));
     }
     return QObject::eventFilter(o, e);
+}
+
+void AppController::frameShown() {
+    if (!m_keyClock.isValid()) return;
+    m_keyTotal += m_keyClock.elapsed();
+    m_keyClock.invalidate();
+    if (++m_keyCount == 40) {
+        log(QString("typing: key to frame %1 ms on average").arg(m_keyTotal / m_keyCount));
+        m_keyCount = 0; m_keyTotal = 0;
+    }
 }
 
 // MARK: Sign-in
@@ -214,6 +232,15 @@ void AppController::sync() {
             return;
         }
         // A feed only has recent posts, so older ones already on the tablet are kept.
+        if (!r.posts.isEmpty() && r.posts.first().published.isValid()) {
+            QJsonObject ui = m_store.readJson("ui.json");
+            const int offset = r.posts.first().published.offsetFromUtc();
+            if (ui["guessedOffset"].toInt(INT_MIN) != offset) {
+                ui["guessedOffset"] = offset;
+                m_store.writeJson("ui.json", ui);
+                loadZone();
+            }
+        }
         m_library.replace(r.posts, r.source, r.source == "feed" || !r.finished, r.finished && r.source == "micropub");
         m_store.saveLibrary(m_library);
         log(QString("sync: %1 posts from %2 in %3 s").arg(r.posts.size()).arg(r.source).arg(m_syncTimer.elapsed() / 1000));
@@ -237,7 +264,7 @@ QVariantMap AppController::postMap(const Post &p) const {
     m["text"] = p.text;
     m["target"] = p.target;
     m["tags"] = p.categories.join(", ");
-    m["date"] = p.published.isValid() ? QLocale().toString(p.published.toLocalTime(), "d MMM yyyy, h:mm ap") : QString();
+    m["date"] = p.published.isValid() ? formatTime(p.published, true) : QString();
     m["isDraft"] = p.isDraft;
     m["hasPhoto"] = !p.photo.isEmpty();
     m["photoAlt"] = p.photoAlt;
@@ -248,10 +275,52 @@ QVariantMap AppController::postMap(const Post &p) const {
     return m;
 }
 
-QVariantList AppController::posts() const {
-    QVariantList out;
-    for (const Post &p : m_library.search(m_query)) out << postMap(p);
+// MARK: Time
+
+void AppController::loadZone() {
+    // A zone chosen in Settings wins. Otherwise the tablet's zone, unless it is plain UTC (as a reMarkable
+    // ships), in which case the offset on the newest synced post is the best guess at where you are.
+    const QJsonObject ui = m_store.readJson("ui.json");
+    const QByteArray chosen = ui["timeZone"].toString().toUtf8();
+    if (!chosen.isEmpty() && QTimeZone(chosen).isValid()) m_zone = QTimeZone(chosen);
+    else if (QDateTime::currentDateTime().offsetFromUtc() != 0 || !ui.contains("guessedOffset")) m_zone = QTimeZone::LocalTime;
+    else m_zone = QTimeZone::fromSecondsAheadOfUtc(ui["guessedOffset"].toInt());
+}
+
+QString AppController::formatTime(const QDateTime &t, bool year) const {
+    if (!t.isValid()) return {};
+    const QDateTime local = t.toTimeZone(m_zone);
+    return QLocale().toString(local, year ? "d MMM yyyy, h:mm ap" : "d MMM, h:mm ap");
+}
+
+QVariantList AppController::timeZones() const {
+    QVariantList out{QVariantMap{{"key", ""}, {"title", "Automatic"}}};
+    for (const char *z : {"America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Anchorage",
+                          "Pacific/Honolulu", "America/Sao_Paulo", "Europe/London", "Europe/Paris", "Europe/Berlin", "Europe/Helsinki",
+                          "Africa/Johannesburg", "Asia/Kolkata", "Asia/Shanghai", "Asia/Tokyo", "Australia/Sydney", "Pacific/Auckland", "UTC"}) {
+        if (!QTimeZone(z).isValid()) continue;
+        QString title = QString(z).section('/', -1).replace('_', ' ');
+        out << QVariantMap{{"key", z}, {"title", title}};
+    }
     return out;
+}
+
+void AppController::rebuildList() {
+    QElapsedTimer t; t.start();
+    m_shown.clear();
+    m_matchCount = 0;
+    const QStringList terms = Post::terms(m_query);
+    for (const Post &p : std::as_const(m_library.posts)) {
+        if (!p.matches(terms)) continue;
+        if (++m_matchCount > 200) continue;
+        // Only what a row shows: the full text stays out of the list.
+        QStringList copies;
+        for (const QUrl &u : p.syndication) copies << SyndicatedCopy::service(u);
+        m_shown << QVariantMap{{"url", p.url.toString()}, {"title", p.displayTitle()}, {"bold", !p.name.isEmpty()},
+                               {"meta", QStringList{Kind::title(p.kind), p.published.isValid() ? formatTime(p.published, true) : QString(),
+                                                    p.isDraft ? QString("Draft") : QString(), copies.join(", ")}.filter(QRegularExpression(".")).join(" · ")}};
+    }
+    if (t.elapsed() > 50) log(QString("post list built in %1 ms").arg(t.elapsed()));
 }
 
 QString AppController::syncText() const {
@@ -267,7 +336,7 @@ QString AppController::libraryNote() const {
     if (m_library.posts.isEmpty()) return m_account ? "No posts yet." : QString();
     QString s = QString("%1 posts").arg(m_library.posts.size());
     if (m_library.source == "feed") s += " (recent posts from your feed)";
-    if (m_library.synced.isValid()) s += ", updated " + QLocale().toString(m_library.synced.toLocalTime(), "d MMM, h:mm ap");
+    if (m_library.synced.isValid()) s += ", updated " + formatTime(m_library.synced);
     return s;
 }
 
@@ -288,8 +357,7 @@ void AppController::editPost(const QString &url) {
         m_loadingPost = false;
         if (!d) { say(error.isEmpty() ? "Couldn't open that post." : error); emit draftChanged(); return; }
         d->accountUrl = m_account ? m_account->me : QUrl();
-        m_current = *d;
-        m_store.saveDraft(*m_current);
+        begin(*d);
         emit draftChanged();
         emit draftsChanged();
         emit postOpened();
@@ -342,14 +410,26 @@ void AppController::newDraft(const QString &kind) {
     Draft d(Kind::fromKey(kind).value_or(PostKind::Note));
     prepareDraft(d, d.kind, m_prefs);
     if (m_account) d.accountUrl = m_account->me;
-    m_current = d;
+    begin(d);
     emit draftChanged();
+}
+
+void AppController::begin(const Draft &d) {
+    m_current = d;
+    m_baseline = snapshot();
+}
+
+QJsonObject AppController::snapshot() const {
+    if (!m_current) return {};
+    QJsonObject o = m_current->toJson();
+    o.remove("modified");
+    return o;
 }
 
 void AppController::openDraft(const QString &id) {
     autosave();
     for (const Draft &d : m_store.drafts()) {
-        if (d.id == id) { m_current = d; emit draftChanged(); return; }
+        if (d.id == id) { begin(d); emit draftChanged(); return; }
     }
 }
 
@@ -497,16 +577,22 @@ QString AppController::publish() {
     return {};
 }
 
-void AppController::autosave() {
+void AppController::autosave(bool force) {
     m_autosave.stop();
     if (!m_current) return;
-    if (m_current->isBlank() && m_current->editUrl.isEmpty()) { m_store.deleteDraft(m_current->id); emit draftsChanged(); return; }
+    if (m_current->isBlank() && m_current->editUrl.isEmpty()) {
+        if (m_store.hasDraft(m_current->id)) { m_store.deleteDraft(m_current->id); emit draftsChanged(); }
+        return;
+    }
+    const QJsonObject now = snapshot();
+    if (!force && now == m_baseline) return; // nothing changed since it was opened or last saved
     m_store.saveDraft(*m_current);
+    m_baseline = now;
     emit draftsChanged();
 }
 
 void AppController::saveDraft() {
-    autosave();
+    autosave(true);
     say("Draft saved on the tablet.");
 }
 
@@ -533,7 +619,7 @@ QVariantList AppController::drafts() const {
         if (queued.contains(d.id)) continue;
         out << QVariantMap{{"id", d.id}, {"title", d.displayTitle()}, {"kindTitle", Kind::title(d.kind)},
                            {"editing", !d.editUrl.isEmpty()},
-                           {"date", QLocale().toString(d.modified.toLocalTime(), "d MMM, h:mm ap")}};
+                           {"date", formatTime(d.modified)}};
     }
     return out;
 }
@@ -542,7 +628,7 @@ QVariantList AppController::receipts() const {
     QVariantList out;
     for (const Receipt &r : m_receipts)
         out << QVariantMap{{"title", r.title}, {"status", r.status}, {"url", r.url.toString()},
-                           {"date", QLocale().toString(r.date.toLocalTime(), "d MMM, h:mm ap")}};
+                           {"date", formatTime(r.date)}};
     return out;
 }
 
@@ -597,16 +683,20 @@ QVariantMap AppController::prefs() const {
     QVariantMap m = mapOf(m_prefs.toJson());
     m["format"] = Format::key(m_prefs.format);
     const QJsonObject ui = m_store.readJson("ui.json");
-    m["typingMode"] = ui["typingMode"].toString("default");
+    m["typingMode"] = ui["typingMode"].toString("Pen");
     m["drawingMode"] = ui["drawingMode"].toString("Pen");
+    m["scrollMode"] = ui["scrollMode"].toString("Animation");
+    m["timeZone"] = ui["timeZone"].toString();
+    m["timeZoneName"] = QString::fromUtf8(m_zone.id());
     return m;
 }
 
 void AppController::setPref(const QString &name, const QVariant &value) {
-    if (name == "typingMode" || name == "drawingMode") {
+    if (name == "typingMode" || name == "drawingMode" || name == "scrollMode" || name == "timeZone") {
         QJsonObject ui = m_store.readJson("ui.json");
         ui[name] = value.toString();
         m_store.writeJson("ui.json", ui);
+        if (name == "timeZone") { loadZone(); rebuildList(); emit libraryChanged(); emit draftsChanged(); }
     } else {
         if (name == "slugField") m_prefs.slugField = value.toString();
         else if (name == "syndicationField") m_prefs.syndicationField = value.toString();

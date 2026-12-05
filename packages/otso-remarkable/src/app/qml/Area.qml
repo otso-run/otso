@@ -9,6 +9,7 @@ Column {
     property string path
     property bool mono: false
     property int boxHeight: 400
+    property bool frameless: false   // just text on the page, for the main writing area
     property alias edit: edit
     signal edited(string text)
     spacing: 6
@@ -16,13 +17,13 @@ Column {
     Rectangle {
         width: root.width
         height: root.boxHeight
-        border.width: edit.activeFocus ? 3 : Theme.border
+        border.width: root.frameless ? 0 : edit.activeFocus ? 3 : Theme.border
         border.color: Theme.ink
         radius: 8
         Flickable {
             id: flick
             anchors.fill: parent
-            anchors.margins: 16
+            anchors.margins: root.frameless ? 0 : 16
             contentWidth: width
             contentHeight: edit.contentHeight
             clip: true
@@ -46,7 +47,7 @@ Column {
             }
         }
         Text {
-            x: 16; y: 16; width: parent.width - 32
+            x: root.frameless ? 0 : 16; y: x; width: parent.width - 2 * x
             visible: edit.text === ""
             text: root.placeholder
             wrapMode: Text.Wrap

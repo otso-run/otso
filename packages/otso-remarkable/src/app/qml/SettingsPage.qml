@@ -57,6 +57,16 @@ Page {
     }
 
     Rectangle { width: parent.width; height: 1; color: Theme.rule }
+    Text { text: "Time zone"; font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true }
+    Choice {
+        width: parent.width
+        label: "Times are shown in " + root.pr.timeZoneName + ". The tablet's own clock is UTC, so Automatic uses the offset on your newest post."
+        options: App.timeZones()
+        current: root.pr.timeZone
+        onChosen: (key) => App.setPref("timeZone", key)
+    }
+
+    Rectangle { width: parent.width; height: 1; color: Theme.rule }
     Text { text: "Screen"; font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true }
     Choice {
         width: parent.width
@@ -67,8 +77,15 @@ Page {
     }
     Choice {
         width: parent.width
-        label: "Refresh while typing (try another if typing feels slow)"
-        options: ["default", "UI", "Mono", "Animation"]
+        label: "Refresh while scrolling (faster modes leave some ghosting until it stops)"
+        options: ["Animation", "Pen", "Mono", "UI", "default"]
+        current: root.pr.scrollMode
+        onChosen: (key) => App.setPref("scrollMode", key)
+    }
+    Choice {
+        width: parent.width
+        label: "Refresh while typing (fast while keys are coming, a clean redraw when you pause; \"default\" turns it off)"
+        options: ["Pen", "Mono", "Animation", "UI", "default"]
         current: root.pr.typingMode
         onChosen: (key) => App.setPref("typingMode", key)
     }
@@ -77,7 +94,7 @@ Page {
     Text { text: "Keyboard"; font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true }
     Text {
         width: parent.width; wrapMode: Text.Wrap
-        text: "Ctrl+N new note · Ctrl+Enter publish · Ctrl+S save draft · Ctrl+D details · Ctrl+P draw · Ctrl+F search · Ctrl+R refresh · Esc or Ctrl+W back · Ctrl+H home · Page Up/Down · Ctrl+Q quit"
+        text: Theme.keys("Ctrl+N new note · Ctrl+Enter publish · Ctrl+S save draft · Ctrl+D details · Ctrl+P draw · Ctrl+F search · Ctrl+R refresh · Esc or Ctrl+W back · Ctrl+H home · Page Up/Down · Ctrl+Q quit")
         font.family: Theme.sans; font.pixelSize: Theme.small
     }
     Text { text: "Otso for reMarkable " + App.version; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }

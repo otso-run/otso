@@ -82,6 +82,7 @@ bool Store::saveDraft(Draft d, bool touch) {
     if (touch) d.modified = QDateTime::currentDateTimeUtc();
     return writeJson("drafts/" + d.id + ".json", d.toJson());
 }
+bool Store::hasDraft(const QString &id) const { return QFile::exists(m_root.filePath("drafts/" + id + ".json")); }
 void Store::deleteDraft(const QString &id, bool withMedia) {
     if (withMedia) {
         const Draft d = Draft::fromJson(readJson("drafts/" + id + ".json"));

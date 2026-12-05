@@ -108,11 +108,23 @@ QString Post::displayTitle() const {
     return url.path() == "/" ? url.toString() : url.path();
 }
 
-bool Post::matches(const QString &query) const {
-    const QStringList terms = query.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
+QStringList Post::terms(const QString &query) {
+    static const QRegularExpression space("\\s+");
+    return query.split(space, Qt::SkipEmptyParts);
+}
+
+bool Post::matches(const QString &query) const { return matches(terms(query)); }
+
+bool Post::matches(const QStringList &terms) const {
     if (terms.isEmpty()) return true;
-    const QString haystack = QStringList{name, text, photoAlt, target, url.toString(), categories.join("\n")}.join("\n");
-    for (const QString &t : terms) if (!haystack.contains(t, Qt::CaseInsensitive)) return false;
+    // Each term must appear in some field; checking fields one by one avoids building a joined copy.
+    const QString u = url.toString(), c = categories.join("\n");
+    for (const QString &t : terms) {
+        bool found = false;
+        for (const QString *f : {&name, &text, &photoAlt, &target, &u, &c})
+            if (f->contains(t, Qt::CaseInsensitive)) { found = true; break; }
+        if (!found) return false;
+    }
     return true;
 }
 
@@ -346,8 +358,9 @@ void Library::upsert(const Post &p) {
 }
 
 QList<Post> Library::search(const QString &query) const {
+    const QStringList t = Post::terms(query);
     QList<Post> out;
-    for (const Post &p : posts) if (p.matches(query)) out << p;
+    for (const Post &p : posts) if (p.matches(t)) out << p;
     return out;
 }
 

@@ -1,6 +1,7 @@
 #include "appcontroller.h"
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
+#include <QQuickWindow>
 #include <QStyleHints>
 
 int main(int argc, char *argv[]) {
@@ -14,5 +15,7 @@ int main(int argc, char *argv[]) {
     QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, []() { QCoreApplication::exit(-1); }, Qt::QueuedConnection);
     engine.loadFromModule("Otso", "Main");
+    for (QObject *o : engine.rootObjects())
+        if (auto *w = qobject_cast<QQuickWindow *>(o)) QObject::connect(w, &QQuickWindow::frameSwapped, &controller, &AppController::frameShown);
     return app.exec();
 }

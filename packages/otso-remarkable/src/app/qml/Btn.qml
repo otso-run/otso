@@ -19,7 +19,7 @@ Rectangle {
     Text {
         id: label
         anchors.centerIn: parent
-        text: root.text + (root.key ? "  " + root.key : "")
+        text: root.text + (root.key ? "  " + Theme.keys(root.key) : "")
         font.family: Theme.sans
         font.pixelSize: root.small ? Theme.small : Theme.body
         font.bold: root.primary

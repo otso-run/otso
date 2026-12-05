@@ -6,6 +6,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QObject>
+#include <QTimeZone>
 #include <QTimer>
 #include <QVariant>
 #include <qqml.h>
@@ -27,7 +28,9 @@ class AppController : public QObject {
     Q_PROPERTY(QString setupStatus READ setupStatus NOTIFY setupChanged)
 
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY libraryChanged)
+    // The posts on Home: built once per change (not on every read), newest first, at most 200.
     Q_PROPERTY(QVariantList posts READ posts NOTIFY libraryChanged)
+    Q_PROPERTY(int matchCount READ matchCount NOTIFY libraryChanged)
     Q_PROPERTY(int postCount READ postCount NOTIFY libraryChanged)
     Q_PROPERTY(QString libraryNote READ libraryNote NOTIFY libraryChanged)
     Q_PROPERTY(bool syncing READ syncing NOTIFY libraryChanged)
@@ -79,7 +82,8 @@ public:
 
     QString query() const { return m_query; }
     void setQuery(const QString &q);
-    QVariantList posts() const;
+    QVariantList posts() const { return m_shown; }
+    int matchCount() const { return m_matchCount; }
     int postCount() const { return m_library.posts.size(); }
     QString libraryNote() const;
     bool syncing() const { return m_syncing; }
@@ -135,7 +139,9 @@ public:
     Q_INVOKABLE void addLeg();
     Q_INVOKABLE void removeLeg(int index);
     Q_INVOKABLE QString drawingPath() const;
-    Q_INVOKABLE QString now() const { return Dates::nowIso(); }
+    Q_INVOKABLE QString now() const { return Dates::nowIso(QDateTime::currentDateTime(m_zone)); }
+    // Time zones offered in Settings; the tablet's own clock is UTC, so the app keeps its own.
+    Q_INVOKABLE QVariantList timeZones() const;
     Q_INVOKABLE bool validDate(const QString &v) const { return v.trimmed().isEmpty() || Dates::isZoned(v.trimmed()); }
     Q_INVOKABLE void addDrawing(const QString &path, const QString &alt);
     Q_INVOKABLE void removeAttachment(const QString &id);
@@ -176,7 +182,10 @@ public:
 
     bool eventFilter(QObject *o, QEvent *e) override;
 
+    // Called when a frame reaches the screen: measures how long a key takes to show (logged as an average).
+    void frameShown();
 signals:
+    void typed();          // a key was pressed: the composer switches to the fast refresh
     void accountChanged();
     void setupChanged();
     void libraryChanged();
@@ -193,10 +202,15 @@ signals:
 private:
     void signedInWith(const Account &a, const QString &token);
     void refreshConfig();
-    void autosave();
+    void autosave(bool force = false);
+    void begin(const Draft &d);
+    QJsonObject snapshot() const;
     std::optional<SocialService> serviceFor(const QString &uid) const;
     QString likelyLink() const;
     QVariantMap postMap(const Post &p) const;
+    void rebuildList();
+    void loadZone();
+    QString formatTime(const QDateTime &t, bool year = false) const;
 
     Store m_store;
     Http m_http;
@@ -207,10 +221,17 @@ private:
     ServerConfig m_config;
     Preferences m_prefs;
     Library m_library;
+    QTimeZone m_zone = QTimeZone::LocalTime;
+    QVariantList m_shown;
+    int m_matchCount = 0;
     QList<Receipt> m_receipts;
     std::optional<Draft> m_current;
+    // The draft as it was opened: nothing is written until it differs, so opening and backing out leaves no draft.
+    QJsonObject m_baseline;
     QTimer m_autosave, m_tick;
-    QElapsedTimer m_syncTimer;
+    QElapsedTimer m_syncTimer, m_keyClock;
+    qint64 m_keyTotal = 0;
+    int m_keyCount = 0;
     int m_syncLoaded = 0, m_syncExpected = 0;
     QString m_query, m_notice, m_setupStatus;
     bool m_syncing = false, m_loadingPost = false, m_online = true;

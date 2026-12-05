@@ -60,6 +60,16 @@ Item {
         }
     }
 
+    // While the list moves, a fast black-and-white refresh (some ghosting); the normal mode returns
+    // a moment after it stops, which redraws the area cleanly.
+    Loader {
+        anchors.fill: flick
+        active: App.prefs.scrollMode !== "default" && (flick.moving || settle.running)
+        sourceComponent: Component { FastMode { mode: App.prefs.scrollMode } }
+    }
+    Timer { id: settle; interval: 400 }
+    Connections { target: flick; function onMovementEnded() { settle.restart() } }
+
     Column {
         id: pager
         visible: flick.contentHeight > flick.height + 4

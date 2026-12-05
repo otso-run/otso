@@ -15,8 +15,9 @@ Page {
         Btn { text: "Quit"; small: true; onClicked: App.quit() }
     ]
 
-    Shortcut { sequence: "Ctrl+F"; onActivated: search.input.forceActiveFocus() }
-    Shortcut { sequence: "Ctrl+R"; onActivated: App.sync() }
+    Shortcut { sequences: ["Ctrl+F", "Alt+F"]; onActivated: { root.nav.homeView = "posts"; search.input.forceActiveFocus() } }
+    Shortcut { sequences: ["Ctrl+R", "Alt+R"]; onActivated: App.sync() }
+    Timer { id: searchDelay; interval: 350; property string text; onTriggered: App.query = text }
 
     Column {
         width: parent.width
@@ -44,15 +45,41 @@ Page {
         Btn { text: root.choosing ? "Fewer" : "More types…"; small: true; onClicked: root.choosing = !root.choosing }
     }
 
+    // Two views: drafts on the tablet (the default) and all posts on the site.
+    readonly property bool showingPosts: root.nav ? root.nav.homeView === "posts" : false
+    Row {
+        visible: App.signedIn
+        spacing: 40
+        Repeater {
+            model: [{ key: "drafts", title: "Drafts" }, { key: "posts", title: "All posts" }]
+            Item {
+                readonly property bool on: root.nav.homeView === modelData.key
+                width: label.implicitWidth; height: Theme.tap
+                Text {
+                    id: label
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: modelData.title
+                    font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: parent.on
+                    color: parent.on ? Theme.ink : Theme.faint
+                }
+                Rectangle { visible: parent.on; anchors.bottom: parent.bottom; width: parent.width; height: 4; color: Theme.ink }
+                MouseArea { anchors.fill: parent; anchors.margins: -12; onClicked: root.nav.homeView = modelData.key }
+            }
+        }
+    }
+    Shortcut { sequences: ["Ctrl+1", "Alt+1"]; onActivated: root.nav.homeView = "drafts" }
+    Shortcut { sequences: ["Ctrl+2", "Alt+2"]; onActivated: root.nav.homeView = "posts" }
+
     // Drafts kept on the tablet, and posts waiting in the queue.
     Column {
         width: parent.width
         spacing: 10
-        visible: App.signedIn && (App.drafts.length > 0 || App.pendingCount > 0)
-        Row {
-            spacing: Theme.gap
-            Text { text: "Drafts"; font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
-            Btn { visible: App.pendingCount > 0; small: true; text: App.pendingCount + " waiting to send"; onClicked: root.nav.show("Outbox") }
+        visible: App.signedIn && !root.showingPosts
+        Btn { visible: App.pendingCount > 0; small: true; text: App.pendingCount + " waiting to send"; onClicked: root.nav.show("Outbox") }
+        Text {
+            visible: App.drafts.length === 0
+            text: "No drafts. Anything you start and don't publish waits here."
+            font.family: Theme.sans; font.pixelSize: Theme.body; color: Theme.faint
         }
         Repeater {
             model: App.drafts
@@ -87,14 +114,14 @@ Page {
     Row {
         width: parent.width
         spacing: Theme.gap
-        visible: App.signedIn
-        Text { text: "Posts"; font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
+        visible: App.signedIn && root.showingPosts
         Field {
             id: search
-            width: parent.width - 480
-            placeholder: "Search posts (Ctrl+F)"
+            width: parent.width - 260
+            placeholder: Theme.keys("Search posts (Ctrl+F)")
             anchors.verticalCenter: parent.verticalCenter
-            onEdited: (t) => App.query = t
+            // Search once typing pauses, not on every key.
+            onEdited: (t) => { searchDelay.text = t; searchDelay.restart() }
         }
         Btn { text: App.syncing ? "Loading…" : "Refresh"; small: true; enabled: !App.syncing; anchors.verticalCenter: parent.verticalCenter; onClicked: App.sync() }
     }
@@ -102,7 +129,7 @@ Page {
     Column {
         width: parent.width
         spacing: 10
-        visible: App.signedIn && App.syncing
+        visible: App.signedIn && App.syncing && root.showingPosts
         Text { text: App.syncText; font.family: Theme.sans; font.pixelSize: Theme.body }
         Rectangle {
             visible: App.syncExpected > 0
@@ -116,14 +143,15 @@ Page {
         }
     }
     Text {
-        visible: App.signedIn && !App.syncing
-        text: App.libraryNote + (App.query ? " · " + App.posts.length + " match" : "")
+        visible: App.signedIn && !App.syncing && root.showingPosts
+        text: App.libraryNote + (App.query ? " · " + App.matchCount + (App.matchCount === 1 ? " match" : " matches") : "")
         font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
     }
 
     Repeater {
         // Long lists are cut to keep the screen quick; search finds the rest.
-        model: App.signedIn ? App.posts.slice(0, 200) : []
+        // Only built while shown, so the drafts view stays quick.
+        model: App.signedIn && root.showingPosts ? App.posts : []
         Rectangle {
             width: parent.width
             height: col.implicitHeight + 28
@@ -138,12 +166,12 @@ Page {
                     width: parent.width
                     text: modelData.title
                     elide: Text.ElideRight
-                    font.family: Theme.sans; font.pixelSize: Theme.body; font.bold: modelData.name !== ""
+                    font.family: Theme.sans; font.pixelSize: Theme.body; font.bold: modelData.bold
                 }
                 Text {
                     width: parent.width
                     elide: Text.ElideRight
-                    text: [modelData.kindTitle, modelData.date, modelData.isDraft ? "Draft" : "", modelData.copies].filter(function (s) { return s }).join(" · ")
+                    text: modelData.meta
                     font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
                 }
             }
@@ -151,8 +179,8 @@ Page {
         }
     }
     Text {
-        visible: App.signedIn && App.posts.length > 200
-        text: "Showing the newest 200. Search to find older posts."
+        visible: App.signedIn && root.showingPosts && App.matchCount > 200
+        text: (App.query ? "Showing the first 200 matches." : "Showing the newest 200.") + " Search to find older posts."
         font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
     }
 }

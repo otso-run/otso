@@ -30,6 +30,7 @@ public:
 
     QList<Draft> drafts() const; // newest first
     bool saveDraft(Draft d, bool touch = true);
+    bool hasDraft(const QString &id) const;
     void deleteDraft(const QString &id, bool withMedia = true);
 
     QJsonObject readJson(const QString &name) const;
