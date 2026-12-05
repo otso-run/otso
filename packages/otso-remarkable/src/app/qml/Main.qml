@@ -68,7 +68,8 @@ Window {
             ["composer-focus", function () { nav.home(); App.newDraft("note"); App.setField("content", "Only the words, nothing else on the page."); nav.show("Composer"); Qt.callLater(function () { loader.item.toggleFocus() }) }],
             ["home-more", function () { nav.homeView = "drafts"; nav.home(); loader.item.choosing = true }],
             ["home-search", function () { nav.homeView = "posts"; nav.home(); App.query = "quiet" }],
-            ["shortcuts", function () { nav.home(); shortcuts.toggle() }]
+            ["shortcuts", function () { nav.home(); shortcuts.toggle() }],
+            ["sleep", function () { shortcuts.toggle(); sleepScreen.state_ = "sleeping" }]
         ]
         shooter.running = true
     }
@@ -220,7 +221,7 @@ Window {
             Column {
                 anchors.centerIn: parent
                 spacing: 24
-                Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Otso"; font.family: Theme.sans; font.pixelSize: 72; font.bold: true }
+                Image { anchors.horizontalCenter: parent.horizontalCenter; source: "qrc:/images/logo.png"; width: 360; height: 360; smooth: false }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: sleepScreen.state_ === "off" ? "Turned off. Hold the power button to start the tablet." : "Sleeping. Press the power button to wake."

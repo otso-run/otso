@@ -52,7 +52,7 @@ file(GLOB OTSO_FONTS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} fonts/*.ttf)
 qt_add_resources(otso otso_fonts PREFIX "/" FILES ${OTSO_FONTS})
 # Line icons from Lucide (ISC licence, see icons/LICENSE), drawn to PNG at 1.75 px strokes.
 file(GLOB OTSO_ICONS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} icons/*.png)
-qt_add_resources(otso otso_icons PREFIX "/" FILES ${OTSO_ICONS})
+qt_add_resources(otso otso_icons PREFIX "/" FILES ${OTSO_ICONS} images/logo.png)
 # The power-button launcher: plain C++, no Qt, runs as a small service on the tablet.
 add_executable(otso-tripletap src/launcher/tripletap.cpp)
 endif()
