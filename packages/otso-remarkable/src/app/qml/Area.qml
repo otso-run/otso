@@ -46,12 +46,27 @@ Column {
                 id: edit
                 width: flick.width
                 wrapMode: TextEdit.Wrap
+                textFormat: TextEdit.PlainText   // never scanned for rich text, so each key costs less
                 font.family: root.mono ? Theme.mono : root.frameless ? Theme.writing : Theme.sans
                 font.pixelSize: root.frameless ? Theme.editor : Theme.body
                 selectByMouse: true
                 activeFocusOnTab: true
                 cursorDelegate: Cursor {}
                 onCursorRectangleChanged: flick.ensureVisible(cursorRectangle)
+                // Down on the last line goes to the end, Up on the first line to the start, as on a Mac.
+                // Elsewhere the keys move by a line as usual. With Shift, the selection extends.
+                function jump(to, e) {
+                    const anchor = selectionStart === cursorPosition ? selectionEnd : selectionStart
+                    if (e.modifiers & Qt.ShiftModifier) select(anchor, to); else cursorPosition = to
+                }
+                Keys.onDownPressed: (e) => {
+                    if (positionToRectangle(cursorPosition).y >= positionToRectangle(length).y) jump(length, e)
+                    else e.accepted = false
+                }
+                Keys.onUpPressed: (e) => {
+                    if (positionToRectangle(cursorPosition).y <= positionToRectangle(0).y) jump(0, e)
+                    else e.accepted = false
+                }
                 onTextChanged: if (activeFocus) { if (root.path) App.setField(root.path, text); root.edited(text) }
             }
             Markdown { document: edit.textDocument; enabled: root.markdown; baseSize: Theme.editor; mono: Theme.mono }

@@ -11,6 +11,7 @@ Page {
     property bool choosing: false
 
     actions: [
+        Btn { visible: root.showingPosts; icon: "refresh"; name: "Refresh posts"; small: true; enabled: !App.syncing; onClicked: App.sync() },
         Btn { icon: "settings"; name: "Settings"; small: true; onClicked: root.nav.show("Settings") }
     ]
 
@@ -125,13 +126,15 @@ Page {
         visible: App.signedIn && root.showingPosts
         Field {
             id: search
-            width: parent.width - 260
+            width: parent.width - Theme.tap - Theme.gap
             placeholder: Theme.keys("Search posts (Ctrl+F)")
+            onAccepted: { searchDelay.stop(); App.query = input.text }
             anchors.verticalCenter: parent.verticalCenter
             // Search once typing pauses, not on every key.
             onEdited: (t) => { searchDelay.text = t; searchDelay.restart() }
         }
-        Btn { icon: "refresh"; name: "Refresh"; text: App.syncing ? "Loading…" : ""; small: true; enabled: !App.syncing; anchors.verticalCenter: parent.verticalCenter; onClicked: App.sync() }
+        Btn { icon: "search"; name: "Search"; small: true; anchors.verticalCenter: parent.verticalCenter
+              onClicked: { searchDelay.stop(); App.query = search.input.text; search.input.forceActiveFocus() } }
     }
     // While posts load: a plain count, and an outlined bar filled in black when the total can be estimated.
     Column {
@@ -173,8 +176,17 @@ Page {
                 Text {
                     width: parent.width
                     text: modelData.title
+                    textFormat: Text.StyledText   // matches are marked in bold and underlined
                     elide: Text.ElideRight
                     font.family: Theme.sans; font.pixelSize: Theme.body; font.bold: modelData.bold
+                }
+                Text {
+                    visible: modelData.snippet !== ""
+                    width: parent.width
+                    text: modelData.snippet
+                    textFormat: Text.StyledText
+                    wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                    font.family: Theme.sans; font.pixelSize: Theme.small + 2
                 }
                 Text {
                     width: parent.width

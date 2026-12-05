@@ -10,6 +10,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 - Otso for reMarkable uses line icons (Lucide): Note and Article are the main ways to start a post, the other types are a palette of icons, the post type in the editor is an icon you can tap to change, and Back, Settings, Refresh, Draw, Details and Delete are icons. Publish is outlined instead of solid black. Delete still asks for a second tap. [#139](https://github.com/otso-run/otso/pull/139)
 - Otso for reMarkable has a focus mode in the editor (the dot-in-a-circle icon, or Alt+Shift+F) that hides everything but your words, a cheatsheet of every keyboard shortcut (the ? icon, or Alt+/), and Alt+Shift+R to fully refresh the screen. [#139](https://github.com/otso-run/otso/pull/139)
+- Otso for reMarkable: search has a search icon (Refresh moved to the bar), and every match is marked in bold and underlined in each result's title and in a line of its text. Publish is an icon, the focus switch stays in the bottom-right corner, Down on the last line of a field goes to its end (Up on the first line to its start), and the log records each stage of a keystroke's time to the screen. [#139](https://github.com/otso-run/otso/pull/139)
 - Otso for reMarkable's status messages clear after a few seconds, and drafts are named by their first line without Markdown markers. [#139](https://github.com/otso-run/otso/pull/139)
 - The reMarkable power-button launcher gives three presses 2 seconds, and opens Otso with your own data folder. [#139](https://github.com/otso-run/otso/pull/139)
 

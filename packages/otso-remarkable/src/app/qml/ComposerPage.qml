@@ -27,11 +27,10 @@ Page {
     readonly property bool hasContent: !has(["like", "repost", "weight", "exercise", "itinerary"])
 
     actions: [
-        Btn { visible: content.visible; icon: "focus"; name: "Focus"; onClicked: root.toggleFocus() },
         Btn { visible: App.socialTargets().length > 0 || (d.syndication || []).length > 0; icon: "social"; name: "Social text"; onClicked: nav.show("Social") },
         Btn { visible: d.takesDrawings === true; icon: "draw"; name: "Draw"; onClicked: nav.show("Drawing") },
         Btn { icon: "details"; name: "Details"; onClicked: nav.show("Details") },
-        Btn { text: editing ? "Update" : "Publish"; outlined: true; onClicked: root.publish() }
+        Btn { icon: "send"; name: editing ? "Update" : "Publish"; outlined: true; onClicked: root.publish() }
     ]
 
     Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter", "Alt+Return", "Alt+Enter"]; onActivated: root.publish() }
@@ -46,14 +45,15 @@ Page {
     }
 
     Shortcut { sequences: ["Ctrl+Shift+F", "Alt+Shift+F"]; enabled: content.visible; onActivated: root.toggleFocus() }
-    // In focus mode the same icon stays in the corner, faint, to come back.
+    // Focus mode's switch: always in the bottom-right corner, in both modes, so it's also the way back.
     Btn {
         parent: root
         z: 5
-        visible: root.focusMode
-        icon: "focus"; name: "Leave focus"
-        opacity: 0.6
-        anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 16
+        visible: content.visible
+        icon: "focus"; name: root.focusMode ? "Leave focus" : "Focus"
+        outlined: root.focusMode
+        anchors.right: parent.right; anchors.rightMargin: Theme.pad
+        anchors.bottom: parent.bottom
         onClicked: root.toggleFocus()
     }
     Shortcut { sequences: ["Ctrl+S", "Alt+S"]; onActivated: { App.saveDraft(); nav.back(); App.closeDraft() } }

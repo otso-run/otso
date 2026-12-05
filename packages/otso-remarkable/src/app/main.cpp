@@ -20,6 +20,10 @@ int main(int argc, char *argv[]) {
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, []() { QCoreApplication::exit(-1); }, Qt::QueuedConnection);
     engine.loadFromModule("Otso", "Main");
     for (QObject *o : engine.rootObjects())
-        if (auto *w = qobject_cast<QQuickWindow *>(o)) QObject::connect(w, &QQuickWindow::frameSwapped, &controller, &AppController::frameShown);
+        if (auto *w = qobject_cast<QQuickWindow *>(o)) {
+            QObject::connect(w, &QQuickWindow::beforeSynchronizing, &controller, &AppController::frameSyncing, Qt::DirectConnection);
+            QObject::connect(w, &QQuickWindow::afterRendering, &controller, &AppController::frameRendered, Qt::DirectConnection);
+            QObject::connect(w, &QQuickWindow::frameSwapped, &controller, &AppController::frameShown);
+        }
     return app.exec();
 }

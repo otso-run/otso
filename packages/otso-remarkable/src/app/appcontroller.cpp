@@ -98,7 +98,7 @@ bool AppController::onTablet() const { return QFile::exists("/usr/bin/xochitl") 
 
 void AppController::log(const QString &line) {
     if (!m_log.isOpen()) return;
-    m_log.write((QDateTime::currentDateTime(m_zone).toString("yyyy-MM-dd HH:mm:ss ") + line + "\n").toUtf8());
+    m_log.write((QDateTime::currentDateTimeUtc().toString("yyyy-MM-dd HH:mm:ss'Z' ") + line + "\n").toUtf8());
     m_log.flush();
 }
 
@@ -133,7 +133,8 @@ bool AppController::eventFilter(QObject *o, QEvent *e) {
     if (e->type() == QEvent::KeyPress) {
         auto *k = static_cast<QKeyEvent *>(e);
         if ((k->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) && k->key() == Qt::Key_Q) { quit(); return true; }
-        if (!m_keyClock.isValid()) m_keyClock.start();
+        // Only plain typing is timed; shortcuts change screens and would skew the average.
+        if (!(k->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) && !m_keyClock.isValid()) { m_keyClock.start(); m_syncAt = m_renderAt = -1; }
         emit typed();
     } else if (e->type() == QEvent::TouchBegin) {
         auto *t = static_cast<QTouchEvent *>(e);
@@ -143,13 +144,20 @@ bool AppController::eventFilter(QObject *o, QEvent *e) {
     return QObject::eventFilter(o, e);
 }
 
+void AppController::frameSyncing() { if (m_keyClock.isValid() && m_syncAt < 0) m_syncAt = m_keyClock.elapsed(); }
+void AppController::frameRendered() { if (m_keyClock.isValid() && m_renderAt < 0) m_renderAt = m_keyClock.elapsed(); }
+
 void AppController::frameShown() {
     if (!m_keyClock.isValid()) return;
-    m_keyTotal += m_keyClock.elapsed();
+    const qint64 shown = m_keyClock.elapsed();
+    m_keyTotal += shown;
+    m_syncTotal += m_syncAt < 0 ? shown : m_syncAt;
+    m_renderTotal += m_renderAt < 0 ? shown : m_renderAt;
     m_keyClock.invalidate();
     if (++m_keyCount == 40) {
-        log(QString("typing: key to frame %1 ms on average").arg(m_keyTotal / m_keyCount));
-        m_keyCount = 0; m_keyTotal = 0;
+        log(QString("typing (%1): key to frame %2 ms on average; to sync %3, to rendered %4")
+                .arg(prefs().value("typingMode").toString()).arg(m_keyTotal / m_keyCount).arg(m_syncTotal / m_keyCount).arg(m_renderTotal / m_keyCount));
+        m_keyCount = 0; m_keyTotal = m_syncTotal = m_renderTotal = 0;
     }
 }
 
@@ -187,7 +195,7 @@ void AppController::signedInWith(const Account &a, const QString &token) {
     m_outbox.setAccount(m_account, m_token);
     log("signed in to " + a.me.host());
     stopSetup();
-    say("Signed in.");   // the site itself is shown only in Settings
+    // No footer notice: the account is shown only in Settings.
     emit accountChanged();
     emit libraryChanged();
     sync();
@@ -261,7 +269,10 @@ void AppController::sync() {
 void AppController::setQuery(const QString &q) {
     if (q == m_query) return;
     m_query = q;
+    rebuildList();   // before anything reads the list
+    m_listFresh = true;
     emit libraryChanged();
+    m_listFresh = false;
 }
 
 QVariantMap AppController::postMap(const Post &p) const {
@@ -330,6 +341,7 @@ QVariantList AppController::timeZones() const {
 }
 
 void AppController::rebuildList() {
+    if (m_listFresh) return;
     QElapsedTimer t; t.start();
     m_shown.clear();
     m_matchCount = 0;
@@ -340,11 +352,19 @@ void AppController::rebuildList() {
         // Only what a row shows: the full text stays out of the list.
         QStringList copies;
         for (const QUrl &u : p.syndication) copies << SyndicatedCopy::service(u);
-        m_shown << QVariantMap{{"url", p.url.toString()}, {"title", p.displayTitle()}, {"bold", !p.name.isEmpty()},
+        // While searching, the matches are marked in the title and in a line of the text around the first one.
+        const QString title = p.displayTitle();
+        QString snippet;
+        if (!terms.isEmpty()) {
+            const QString e = Highlight::excerpt(p.text, terms);
+            if (!e.isEmpty() && !title.startsWith(e.left(40).remove(QChar(0x2026)))) snippet = Highlight::mark(e, terms);
+        }
+        m_shown << QVariantMap{{"url", p.url.toString()}, {"title", terms.isEmpty() ? title.toHtmlEscaped() : Highlight::mark(title, terms)},
+                               {"snippet", snippet}, {"bold", !p.name.isEmpty()},
                                {"meta", QStringList{Kind::title(p.kind), p.published.isValid() ? formatTime(p.published, true) : QString(),
                                                     p.isDraft ? QString("Draft") : QString(), copies.join(", ")}.filter(QRegularExpression(".")).join(" · ")}};
     }
-    if (t.elapsed() > 50) log(QString("post list built in %1 ms").arg(t.elapsed()));
+    if (t.elapsed() > 50) log(QString("post list built in %1 ms, %2 matches for \"%3\"").arg(t.elapsed()).arg(m_matchCount).arg(m_query));
 }
 
 QString AppController::syncText() const {

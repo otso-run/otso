@@ -66,7 +66,8 @@ Window {
             ["settings", function () { nav.home(); nav.show("Settings") }],
             ["signin", function () { nav.home(); nav.show("SignIn") }],
             ["composer-focus", function () { nav.home(); App.newDraft("note"); App.setField("content", "Only the words, nothing else on the page."); nav.show("Composer"); Qt.callLater(function () { loader.item.toggleFocus() }) }],
-            ["home-more", function () { nav.home(); loader.item.choosing = true }],
+            ["home-more", function () { nav.homeView = "drafts"; nav.home(); loader.item.choosing = true }],
+            ["home-search", function () { nav.homeView = "posts"; nav.home(); App.query = "quiet" }],
             ["shortcuts", function () { nav.home(); shortcuts.toggle() }]
         ]
         shooter.running = true

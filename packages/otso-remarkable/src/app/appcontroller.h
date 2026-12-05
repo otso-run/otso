@@ -188,6 +188,10 @@ public:
 
     // Called when a frame reaches the screen: measures how long a key takes to show (logged as an average).
     void frameShown();
+    // Typing timings split into stages, so the slow part can be found on the tablet: key -> scene
+    // synchronised (event handling, bindings, text layout), -> rendered, -> shown.
+    void frameSyncing();
+    void frameRendered();
 signals:
     void typed();          // a key was pressed: the composer switches to the fast refresh
     void accountChanged();
@@ -234,10 +238,11 @@ private:
     QJsonObject m_baseline;
     QTimer m_autosave, m_tick;
     QElapsedTimer m_syncTimer, m_keyClock;
-    qint64 m_keyTotal = 0;
+    qint64 m_keyTotal = 0, m_syncTotal = 0, m_renderTotal = 0, m_syncAt = -1, m_renderAt = -1;
     int m_keyCount = 0;
     int m_syncLoaded = 0, m_syncExpected = 0;
     QString m_query, m_notice, m_setupStatus;
+    bool m_listFresh = false;
     bool m_syncing = false, m_loadingPost = false, m_online = true;
     QFile m_log;
 };

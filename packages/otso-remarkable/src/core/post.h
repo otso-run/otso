@@ -47,6 +47,14 @@ QList<QUrl> links(const QString &html, const QUrl &base);
 QList<Post> parse(const QByteArray &data, QUrl *next = nullptr);
 }
 
+// Search results: matched words marked in bold and underlined, for a Text in StyledText format.
+namespace Highlight {
+// The text, HTML-escaped, with every match of every term (any case) wrapped in <b><u>…</u></b>.
+QString mark(const QString &text, const QStringList &terms);
+// About `width` characters around the first match, on one line, with "…" where it's cut. Empty if no term matches.
+QString excerpt(const QString &text, const QStringList &terms, int width = 150);
+}
+
 namespace SyndicatedCopy {
 QString service(const QUrl &url);
 }

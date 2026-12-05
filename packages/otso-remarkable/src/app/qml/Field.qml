@@ -34,6 +34,9 @@ Column {
             cursorDelegate: Cursor {}
             onTextEdited: { if (root.path) App.setField(root.path, text); root.edited(text) }
             onAccepted: root.accepted()
+            // One line: Up goes to the start and Down to the end, as on a Mac (with Shift, selecting).
+            Keys.onUpPressed: (e) => { if (e.modifiers & Qt.ShiftModifier) select(selectionEnd === cursorPosition ? selectionStart : selectionEnd, 0); else cursorPosition = 0 }
+            Keys.onDownPressed: (e) => { if (e.modifiers & Qt.ShiftModifier) select(selectionStart === cursorPosition ? selectionEnd : selectionStart, length); else cursorPosition = length }
         }
         Text {
             anchors.fill: input

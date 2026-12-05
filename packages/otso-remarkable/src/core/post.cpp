@@ -378,3 +378,42 @@ Library Library::fromJson(const QJsonObject &o) {
     l.source = o["source"].toString(); l.synced = QDateTime::fromString(o["synced"].toString(), Qt::ISODate); l.complete = o["complete"].toBool();
     return l;
 }
+
+namespace Highlight {
+QString mark(const QString &text, const QStringList &terms) {
+    // Find each match's span, merge overlaps, then escape the pieces between.
+    QList<QPair<int, int>> spans;
+    for (const QString &t : terms) {
+        if (t.isEmpty()) continue;
+        for (int i = text.indexOf(t, 0, Qt::CaseInsensitive); i >= 0; i = text.indexOf(t, i + t.size(), Qt::CaseInsensitive))
+            spans << qMakePair(i, i + int(t.size()));
+    }
+    std::sort(spans.begin(), spans.end());
+    QString out;
+    int at = 0;
+    for (int k = 0; k < spans.size(); ++k) {
+        int start = qMax(spans[k].first, at), end = spans[k].second;
+        while (k + 1 < spans.size() && spans[k + 1].first <= end) end = qMax(end, spans[++k].second);
+        if (end <= at) continue;
+        out += text.mid(at, start - at).toHtmlEscaped() + "<b><u>" + text.mid(start, end - start).toHtmlEscaped() + "</u></b>";
+        at = end;
+    }
+    return out + text.mid(at).toHtmlEscaped();
+}
+
+QString excerpt(const QString &text, const QStringList &terms, int width) {
+    int first = -1;
+    for (const QString &t : terms) {
+        const int i = text.indexOf(t, 0, Qt::CaseInsensitive);
+        if (i >= 0 && (first < 0 || i < first)) first = i;
+    }
+    if (first < 0) return {};
+    int start = qMax(0, first - width / 3);
+    // Start at a word, not in the middle of one.
+    if (start > 0) { const int sp = text.indexOf(' ', start); if (sp >= 0 && sp < first) start = sp + 1; }
+    QString part = text.mid(start, width);
+    static const QRegularExpression space("\\s+");
+    part.replace(space, " ");
+    return (start > 0 ? "…" : "") + part.trimmed() + (start + width < text.size() ? "…" : "");
+}
+}
