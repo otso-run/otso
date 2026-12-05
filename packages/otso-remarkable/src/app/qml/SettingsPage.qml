@@ -125,6 +125,13 @@ Page {
         current: root.pr.drawingMode
         onChosen: (key) => App.setPref("drawingMode", key)
     }
+    Choice {
+        width: parent.width
+        label: "Drawings in posts (white on gray reads on light and dark pages)"
+        options: ["White on gray", "Black on clear"]
+        current: root.pr.drawingStyle
+        onChosen: (key) => App.setPref("drawingStyle", key)
+    }
     Toggle { text: "Full refresh when changing screens (clears ghosting)"; checked: root.pr.fullRefresh; onToggled: (c) => App.setPref("fullRefresh", c) }
     Choice {
         width: parent.width

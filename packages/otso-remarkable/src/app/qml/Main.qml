@@ -65,6 +65,7 @@ Window {
             ["composer-event", function () { nav.home(); App.newDraft("event"); nav.show("Composer") }],
             ["composer-itinerary", function () { nav.home(); App.newDraft("itinerary"); nav.show("Composer") }],
             ["drawing", function () { nav.home(); App.newDraft("photo"); nav.show("Composer"); nav.show("Drawing") }],
+            ["drawing-lines", function () { const p = loader.item.pen; p.drawLine(200, 200, 500, 420); p.drawLine(500, 420, 760, 180); const path = App.drawingPath(); p.savePng(path, App.prefs.drawingStyle); App.addDrawing(path, "test"); }],
             ["post", function () { App.discardDraft(); nav.home(); nav.show("Post", App.posts[0].url) }],
             ["post-again", function () { nav.back(); nav.show("Post", App.posts[0].url) }],
             ["outbox", function () { nav.home(); nav.show("Outbox") }],

@@ -18,7 +18,7 @@ public:
     QString status() const { return m_status; }
     int strokes() const { return m_strokes; }
     Q_INVOKABLE void clear();
-    Q_INVOKABLE bool savePng(const QString &path);
+    Q_INVOKABLE bool savePng(const QString &path, const QString &style = QString());
     Q_INVOKABLE void drawLine(qreal x1, qreal y1, qreal x2, qreal y2);
 signals:
     void statusChanged();

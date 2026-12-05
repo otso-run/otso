@@ -8,6 +8,7 @@ Item {
     property var nav
     property var arg
     property string error: ""
+    property alias pen: pen
 
     Rectangle {
         id: bar
@@ -28,7 +29,7 @@ Item {
             enabled: pen.strokes > 0
             onClicked: {
                 const path = App.drawingPath()
-                if (!pen.savePng(path)) { root.error = "Couldn't save the drawing."; return }
+                if (!pen.savePng(path, App.prefs.drawingStyle)) { root.error = "Couldn't save the drawing."; return }
                 App.addDrawing(path, alt.text)
                 root.nav.back()
             }

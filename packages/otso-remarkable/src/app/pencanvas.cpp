@@ -97,18 +97,28 @@ void PenCanvas::paint(QPainter *painter) {
 void PenCanvas::clear() { if (!m_image.isNull()) m_image.fill(Qt::white); m_strokes = 0; m_ink = QRect(); emit statusChanged(); update(); }
 
 // Saves what was drawn, cropped to the ink with a margin, so a small sketch isn't a page of white.
-bool PenCanvas::savePng(const QString &path) {
+// style "Black on clear": black ink whose opacity is how dark the pen drew, on a transparent background.
+// Otherwise (the default, "White on gray"): white lines on a medium gray card, which reads on light and
+// dark pages alike and survives Mastodon and Bluesky, which don't take SVG.
+bool PenCanvas::savePng(const QString &path, const QString &style) {
     if (m_image.isNull()) return false;
     QDir().mkpath(QFileInfo(path).absolutePath());
     QRect crop = m_ink.isEmpty() ? m_image.rect() : m_ink.adjusted(-24, -24, 24, 24).intersected(m_image.rect());
-    // Transparent, not white: black ink whose opacity is how dark the pen drew, so a drawing sits on
-    // any page colour (a site's dark mode too).
     const QImage paper = m_image.copy(crop);
-    QImage out(paper.size(), QImage::Format_ARGB32);
+    if (style == QLatin1String("Black on clear")) {
+        QImage out(paper.size(), QImage::Format_ARGB32);
+        for (int y = 0; y < paper.height(); ++y) {
+            const uchar *in = paper.constScanLine(y);
+            auto *px = reinterpret_cast<QRgb *>(out.scanLine(y));
+            for (int x = 0; x < paper.width(); ++x) px[x] = qRgba(0, 0, 0, 255 - in[x]);
+        }
+        return out.save(path, "PNG");
+    }
+    QImage out(paper.size(), QImage::Format_Grayscale8);
     for (int y = 0; y < paper.height(); ++y) {
         const uchar *in = paper.constScanLine(y);
-        auto *px = reinterpret_cast<QRgb *>(out.scanLine(y));
-        for (int x = 0; x < paper.width(); ++x) px[x] = qRgba(0, 0, 0, 255 - in[x]);
+        uchar *px = out.scanLine(y);
+        for (int x = 0; x < paper.width(); ++x) px[x] = uchar(128 + (127 * (255 - in[x])) / 255);
     }
     return out.save(path, "PNG");
 }
