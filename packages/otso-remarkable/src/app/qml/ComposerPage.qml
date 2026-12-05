@@ -10,6 +10,56 @@ Page {
     readonly property string k: d.kind || "note"
     readonly property bool editing: App.editing
     property bool choosingKind: false
+
+    // Post type, in the top bar on the left: its icon and name. While the post is new, a tap opens a
+    // menu of the types under it.
+    leading: [
+        Item {
+            visible: !App.loadingPost
+            anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+            width: kindRow.implicitWidth + 24; height: Theme.tap
+            Rectangle { anchors.fill: parent; radius: 8; color: "transparent"; border.color: Theme.ink; border.width: root.choosingKind || kindTap.pressed ? Theme.border : 0 }
+            Row {
+                id: kindRow
+                x: 12
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 12
+                Image {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 40; height: 40
+                    source: "qrc:/icons/" + root.k + ".png"
+                    sourceSize: Qt.size(96, 96); smooth: true; mipmap: true
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: (d.kindTitle || "") + (root.editing ? "" : "  ▾")
+                    font.family: Theme.sans; font.pixelSize: Theme.small
+                }
+            }
+            MouseArea { id: kindTap; anchors.fill: parent; enabled: !root.editing; onClicked: root.choosingKind = !root.choosingKind }
+        }
+    ]
+    // The menu: over the page, under the bar; a tap outside closes it.
+    MouseArea {
+        parent: root
+        z: 40
+        anchors.fill: parent
+        visible: root.choosingKind
+        onClicked: root.choosingKind = false
+        Rectangle {
+            x: Theme.pad + 90; y: Theme.tap + 24
+            width: 420; height: kindMenu.implicitHeight + 16
+            color: Theme.paper; border.color: Theme.ink; border.width: Theme.border; radius: 8
+            MouseArea { anchors.fill: parent }   // taps on the menu's edge don't close it
+            KindPicker {
+                id: kindMenu
+                x: 8; y: 8; width: parent.width - 16
+                menu: true; spacing: 0
+                current: root.k
+                onChosen: (key) => { root.choosingKind = false; App.setKind(key) }
+            }
+        }
+    }
     // Focus mode: only the words. The bar, the other fields and the formatting row are hidden.
     property bool focusMode: false
     chrome: !focusMode
@@ -52,8 +102,11 @@ Page {
         visible: content.visible
         icon: "focus"; name: root.focusMode ? "Leave focus" : "Focus"
         outlined: root.focusMode
+        color: "transparent"          // sits on the formatting bar without covering its top rule
+        opacity: root.focusMode ? 1 : 0.6   // grey, quieter than the formatting words
+        height: Theme.tap - 8
         anchors.right: parent.right; anchors.rightMargin: Theme.pad
-        anchors.bottom: parent.bottom
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 4
         onClicked: root.toggleFocus()
     }
     Shortcut { sequences: ["Ctrl+S", "Alt+S"]; onActivated: { App.saveDraft(); nav.back(); App.closeDraft() } }
@@ -81,35 +134,6 @@ Page {
             visible: App.loadingPost
             text: "Opening the post from your site…"
             font.family: Theme.sans; font.pixelSize: Theme.body
-        }
-
-        // Post type, quietly at the top: its icon and name. Tap to change while the post is new.
-        Item {
-            visible: !App.loadingPost
-            width: kindRow.implicitWidth; height: Theme.tap - 16
-            Row {
-                id: kindRow
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 12
-                Image {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 40; height: 40
-                    source: "qrc:/icons/" + root.k + ".png"
-                    sourceSize: Qt.size(96, 96); smooth: true; mipmap: true
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: (d.kindTitle || "") + (root.editing ? "" : root.choosingKind ? "  ▴" : "  ▾")
-                    font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
-                }
-            }
-            MouseArea { anchors.fill: parent; anchors.margins: -16; enabled: !root.editing; onClicked: root.choosingKind = !root.choosingKind }
-        }
-        KindPicker {
-            width: parent.width
-            visible: root.choosingKind
-            current: root.k
-            onChosen: (key) => { root.choosingKind = false; App.setKind(key) }
         }
 
         Field {
@@ -221,16 +245,23 @@ Page {
         width: parent.width
         frameless: true
         markdown: d.format === "markdown"
+        lists: d.format !== "html" && (d.formats || []).indexOf("markdown") >= 0
+        onFormatted: if (d.format === "plain") App.setField("format", "markdown")
         visible: root.hasContent && !App.loadingPost
         label: ({ photo: "Caption", event: "Description (optional)", review: "Review (optional)", code: "Code", bookmark: "Your note (optional)" })[k] || ""
         placeholder: k === "note" ? "What's on your mind?" : k === "reply" ? "Your reply" : ""
         mono: k === "code"
-        boxHeight: has(["note", "article", "reply", "code"]) ? Math.max(380, root.flick.height - y - 160) : 320
+        // The writing area reaches down to the formatting bar, so a tap anywhere below the words
+        // lands in it.
+        boxHeight: has(["note", "article", "reply", "code"])
+            ? Math.max(380, root.flick.height - y - Theme.pad - (root.chrome ? Theme.pad : 3 * Theme.pad) - (tail.height > 0 && tail.visible ? root.bodySpacing + tail.height : 0))
+            : 320
         text: d.content || ""
         path: "content"
     }
 
     Column {
+        id: tail
         width: parent.width
         spacing: Theme.gap
         visible: !root.focusMode

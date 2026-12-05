@@ -11,6 +11,8 @@ void MarkdownHighlighter::setEnabled(bool on) {
     rehighlight();
 }
 
+static const QRegularExpression &taskRe();
+
 void MarkdownHighlighter::highlightBlock(const QString &text) {
     if (!m_on) return;
     QTextCharFormat marker;
@@ -47,7 +49,19 @@ void MarkdownHighlighter::highlightBlock(const QString &text) {
         setFormat(0, text.size(), q);
         setFormat(0, m.capturedLength(0), marker);
     }
-    static const QRegularExpression list("^\\s*([-*+]|\\d+[.)])\\s");
+    // Checklist items: the box grey and bold; a ticked one struck through and grey, like a done task.
+    if (const auto m = taskRe().match(text); m.hasMatch()) {
+        QTextCharFormat lm = marker;
+        lm.setFontWeight(QFont::Bold);
+        if (m.captured(2) != " ") {
+            QTextCharFormat done;
+            done.setFontStrikeOut(true);
+            done.setForeground(QColor("#666666"));
+            setFormat(m.capturedLength(), text.size() - m.capturedLength(), done);
+        }
+        setFormat(0, m.capturedLength(), lm);
+    }
+    static const QRegularExpression list("^\\s*([-*+]|\\d+[.)])\\s(?!\\[[ xX]\\])");
     if (const auto m = list.match(text); m.hasMatch()) {
         QTextCharFormat lm = marker;
         lm.setFontWeight(QFont::Bold);
@@ -167,4 +181,139 @@ QVariantMap MarkdownStyle::link(const QString &text, int start, int end) {
     // With text selected, the cursor goes where the address is typed; without, between the brackets.
     const int c = sel.isEmpty() ? start + 1 : start + int(sel.size()) + 3;
     return result(out, c, c);
+}
+
+static const QRegularExpression &taskRe() {
+    static const QRegularExpression re("^(\\s*)[-*+] \\[([ xX])\\] ?");
+    return re;
+}
+
+QVariantMap MarkdownStyle::task(const QString &text, int start, int end) {
+    const auto [a, b] = lineSpan(text, start, end);
+    QStringList lines = text.mid(a, b - a).split('\n');
+    static const QRegularExpression marker("^(\\s*)([-*+]|\\d+[.)]) ");
+    bool all = true;
+    for (const QString &l : lines) if (!taskRe().match(l).hasMatch()) all = false;
+    int cursorShift = 0;
+    for (int i = 0; i < lines.size(); i++) {
+        QString &l = lines[i];
+        const int before = int(l.size());
+        if (all) {
+            const auto m = taskRe().match(l);
+            l = m.captured(1) + l.mid(m.capturedLength());
+        } else if (const auto t = taskRe().match(l); t.hasMatch()) {
+            // already an item: leave it
+        } else if (const auto m = marker.match(l); m.hasMatch()) {
+            l = m.captured(1) + "- [ ] " + l.mid(m.capturedLength());
+        } else {
+            l = "- [ ] " + l;
+        }
+        if (i == 0) cursorShift = int(l.size()) - before;
+    }
+    const QString block = lines.join('\n');
+    const QString out = text.left(a) + block + text.mid(b);
+    if (start == end) { const int c = std::max(a, start + cursorShift); return result(out, c, c); }
+    return result(out, a, a + block.size());
+}
+
+QVariantMap MarkdownStyle::newline(const QString &text, int pos) {
+    const int a = pos > 0 ? int(text.lastIndexOf('\n', pos - 1)) + 1 : 0;
+    const QString line = text.mid(a, pos - a);    // the part of the line before the cursor
+    static const QRegularExpression item("^(\\s*)(?:([-*+]) \\[[ xX]\\] |([-*+]) |(\\d+)([.)]) |(>) ?)");
+    const auto m = item.match(line);
+    if (!m.hasMatch()) return {};
+    int b = text.indexOf('\n', pos);
+    if (b < 0) b = text.size();
+    const bool empty = text.mid(a, b - a).trimmed() == line.trimmed() && line.size() == m.capturedLength();
+    if (empty) {
+        // Return on an empty item ends the list: the marker goes, the line stays.
+        int c = a, c2 = a;
+        const QString out = renumber(text.left(a) + text.mid(pos), &c, &c2);
+        return result(out, c, c);
+    }
+    QString next = m.captured(1);
+    if (!m.captured(2).isEmpty()) next += m.captured(2) + " [ ] ";
+    else if (!m.captured(3).isEmpty()) next += m.captured(3) + " ";
+    else if (!m.captured(4).isEmpty()) next += QString::number(m.captured(4).toInt() + 1) + m.captured(5) + " ";
+    else next += "> ";
+    int c = pos + 1 + int(next.size()), c2 = c;
+    const QString out = renumber(text.left(pos) + "\n" + next + text.mid(pos), &c, &c2);
+    return result(out, c, c);
+}
+
+QVariantMap MarkdownStyle::toggleTask(const QString &text, int pos) {
+    const int a = pos > 0 ? int(text.lastIndexOf('\n', pos - 1)) + 1 : 0;
+    int b = text.indexOf('\n', a);
+    if (b < 0) b = text.size();
+    const auto m = taskRe().match(text.mid(a, b - a));
+    if (!m.hasMatch() || pos < a + m.capturedLength(1) || pos > a + m.capturedLength()) return {};
+    const int box = a + int(m.capturedStart(2));
+    const QString out = text.left(box) + (m.captured(2) == " " ? "x" : " ") + text.mid(box + 1);
+    return result(out, b, b);   // the cursor goes to the end of the item
+}
+
+static const QRegularExpression &itemRe() {
+    static const QRegularExpression re("^(\\s*)(?:[-*+] |\\d+[.)] )");
+    return re;
+}
+
+QString MarkdownStyle::renumber(const QString &text, int *start, int *end) {
+    static const QRegularExpression num("^(\\s*)(\\d+)([.)] )");
+    QStringList lines = text.split('\n');
+    QList<int> counters;      // the next number at each indent, for the list being walked
+    QList<int> indents;
+    int at = 0;               // where the current line starts, in the old text
+    int shift = 0;            // how far the old text has moved so far
+    int s = *start, e = *end;
+    for (QString &l : lines) {
+        const int oldLen = int(l.size());
+        if (l.trimmed().isEmpty()) { counters.clear(); indents.clear(); }
+        else if (const auto m = num.match(l); m.hasMatch()) {
+            const int ind = int(m.capturedLength(1));
+            while (!indents.isEmpty() && indents.last() > ind) { indents.removeLast(); counters.removeLast(); }
+            if (indents.isEmpty() || indents.last() < ind) { indents << ind; counters << 1; }
+            const QString n = QString::number(counters.last()++);
+            if (n != m.captured(2)) {
+                const int delta = int(n.size()) - int(m.capturedLength(2));
+                const int markEnd = at + int(m.capturedEnd(2));
+                if (*start >= markEnd) s += delta;
+                if (*end >= markEnd) e += delta;
+                l = m.captured(1) + n + l.mid(m.capturedEnd(2));
+                shift += delta;
+            }
+        } else if (const auto m = itemRe().match(l); m.hasMatch()) {
+            // a bullet at some indent closes deeper numbered lists, not this level's
+            const int ind = int(m.capturedLength(1));
+            while (!indents.isEmpty() && indents.last() > ind) { indents.removeLast(); counters.removeLast(); }
+            if (!indents.isEmpty() && indents.last() == ind) { indents.removeLast(); counters.removeLast(); }
+        } else if (!l.startsWith(' ')) { counters.clear(); indents.clear(); }
+        at += oldLen + 1;
+    }
+    Q_UNUSED(shift)
+    *start = s; *end = e;
+    return lines.join('\n');
+}
+
+QVariantMap MarkdownStyle::indent(const QString &text, int start, int end, int dir) {
+    const auto [a, b] = lineSpan(text, start, end);
+    QStringList lines = text.mid(a, b - a).split('\n');
+    if (!itemRe().match(lines.first()).hasMatch()) return {};
+    int s = start, e = end, at = a, sh = 0;   // at: the line's start in the old text; sh: the shift so far
+    auto place = [&](int orig, int len, int delta) {   // a position on this line, moved with its text
+        return std::max(at + sh, orig + sh + delta) - 0 * len;
+    };
+    for (QString &l : lines) {
+        const int len = int(l.size());
+        int delta = 0;
+        if (itemRe().match(l).hasMatch()) {
+            if (dir > 0) { l = "    " + l; delta = 4; }
+            else { int n = 0; while (n < 4 && n < l.size() && l[n] == ' ') n++; l = l.mid(n); delta = -n; }
+        }
+        if (start >= at && start <= at + len) s = place(start, len, delta);
+        if (end >= at && end <= at + len) e = place(end, len, delta);
+        sh += delta;
+        at += len + 1;
+    }
+    const QString out = renumber(text.left(a) + lines.join('\n') + text.mid(b), &s, &e);
+    return result(out, s, e);
 }

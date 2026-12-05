@@ -26,7 +26,7 @@ Rectangle {
         Repeater {
             model: [
                 { op: "h0", label: "Body" }, { op: "h", label: "Heading" }, { op: "list", label: "List" },
-                { op: "num", label: "Numbers" }, { op: "quote", label: "Blockquote" }, { sep: true },
+                { op: "num", label: "Numbers" }, { op: "task", label: "Checklist" }, { op: "quote", label: "Blockquote" }, { sep: true },
                 { op: "b", label: "Bold", bold: true }, { op: "i", label: "Italic", italic: true },
                 { op: "s", label: "Strikethrough", strike: true }, { op: "code", label: "Code", mono: true }, { sep: true },
                 { op: "link", label: "Link" }
@@ -60,6 +60,7 @@ Rectangle {
     Shortcut { sequences: ["Ctrl+E", "Alt+E"]; onActivated: root.run("code") }
     Shortcut { sequences: ["Ctrl+L", "Alt+L"]; onActivated: root.run("list") }
     Shortcut { sequences: ["Ctrl+O", "Alt+O"]; onActivated: root.run("num") }
+    Shortcut { sequences: ["Ctrl+T", "Alt+T"]; onActivated: root.run("task") }
     Shortcut { sequences: ["Ctrl+'", "Alt+'"]; onActivated: root.run("quote") }
     Shortcut { sequences: ["Ctrl+0", "Alt+0"]; onActivated: root.run("h0") }
     Shortcut { sequences: ["Ctrl+1", "Alt+1"]; onActivated: root.run("h1") }

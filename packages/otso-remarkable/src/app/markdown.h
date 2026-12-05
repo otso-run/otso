@@ -40,6 +40,18 @@ public:
     static QVariantMap prefixLines(const QString &text, int start, int end, const QString &prefix);
     static QVariantMap heading(const QString &text, int start, int end, int level);
     static QVariantMap link(const QString &text, int start, int end);
+    // Checklist items ("- [ ] "): turns the touched lines into items, or back into plain lines.
+    static QVariantMap task(const QString &text, int start, int end);
+    // Return at `pos` in a list, checklist, numbered list or quote: the next line starts the same way,
+    // and Return on an empty item ends the list. Empty when the line is none of these.
+    static QVariantMap newline(const QString &text, int pos);
+    // A tap at `pos`: if it lands on a checklist item's "- [ ]", ticks or unticks it. Empty otherwise.
+    static QVariantMap toggleTask(const QString &text, int pos);
+    // Tab / Shift+Tab in a list: indents or outdents the touched items by four spaces. Empty when the
+    // cursor isn't in a list.
+    static QVariantMap indent(const QString &text, int start, int end, int dir);
+    // Numbers each numbered list from 1, per indent level, keeping `start`/`end` on the same characters.
+    static QString renumber(const QString &text, int *start, int *end);
 signals:
     void changed();
 private:

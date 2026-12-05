@@ -7,10 +7,13 @@ Item {
     property string title
     property bool back: true
     property alias actions: actionRow.data
+    property alias leading: lead.data   // more on the left of the bar, after Back
     default property alias content: body.data
     property alias flick: flick
     property int bodySpacing: Theme.gap
     property bool chrome: true          // false hides the bar and the page buttons (the editor's focus mode)
+    property alias scrubFinger: pager.fingerY   // screenshots only: where a finger rests on the scrubber
+    property var marks: []              // [{ y, label }] in content coordinates: the scrubber's months
     property Component footer: null     // a bar fixed along the bottom, such as the formatting bar
     signal backTapped()
     // Opens the shortcuts cheatsheet in Main (pages are loaded inside it, so its `shortcuts` is in scope).
@@ -91,19 +94,77 @@ Item {
         sourceComponent: root.footer
     }
 
-    Column {
+    // The scrubber: a rail of ticks down the right edge, one per month when the page gives marks
+    // (Home's lists), otherwise one per screenful. Ticks near what's on screen are long and black.
+    // Drag or tap to choose; the list jumps once, on release, so the e-ink redraws once.
+    Item {
         id: pager
         visible: root.chrome && flick.contentHeight > flick.height + 4
-        anchors.right: parent.right; anchors.rightMargin: 12
+        width: 56
+        anchors.right: parent.right; anchors.rightMargin: 8
         anchors.top: flick.top; anchors.topMargin: Theme.pad
-        spacing: 12
-        Btn { text: "▲"; name: "Page up"; enabled: flick.contentY > 0; onClicked: flick.page(-1) }
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: Math.floor(flick.contentY / Math.max(1, flick.height - 120)) + 1 + "/" + Math.ceil((flick.contentHeight - 120) / Math.max(1, flick.height - 120))
-            font.family: Theme.sans; font.pixelSize: Theme.small
+        anchors.bottom: flick.bottom; anchors.bottomMargin: Theme.pad
+
+        readonly property real total: Math.max(1, flick.contentHeight)
+        readonly property real viewTop: flick.contentY / total * height
+        readonly property real viewBottom: (flick.contentY + flick.height) / total * height
+        readonly property var ticks: {
+            if (root.marks.length > 0)
+                return root.marks.map((m, i) => ({ y: m.y / total * height, label: m.label, at: m.y,
+                    year: i === 0 || m.label.slice(-4) !== root.marks[i - 1].label.slice(-4) }))
+            const step = Math.max(1, flick.height - 120), out = []
+            for (let at = 0, n = 1; at < flick.contentHeight - flick.height + step; at += step, n++)
+                out.push({ y: at / total * height, label: n + " of " + Math.ceil((flick.contentHeight - 120) / step), at: at, year: false })
+            return out
         }
-        Btn { text: "▼"; enabled: flick.contentY < flick.contentHeight - flick.height - 1; onClicked: flick.page(1) }
+        property real fingerY: -1
+        readonly property int nearest: {
+            if (fingerY < 0 || ticks.length === 0) return -1
+            let best = 0
+            for (let i = 1; i < ticks.length; i++)
+                if (Math.abs(ticks[i].y - fingerY) < Math.abs(ticks[best].y - fingerY)) best = i
+            return best
+        }
+
+        Repeater {
+            model: pager.ticks
+            Rectangle {
+                readonly property bool near: modelData.y >= pager.viewTop - 24 && modelData.y <= pager.viewBottom + 24
+                readonly property bool chosen: index === pager.nearest
+                anchors.right: parent.right
+                y: Math.min(pager.height - height, modelData.y)
+                width: chosen ? 48 : near ? 36 : modelData.year ? 22 : 12
+                height: chosen || near ? 3 : 2
+                color: chosen || near ? Theme.ink : Theme.faint
+            }
+        }
+        MouseArea {
+            anchors.fill: parent
+            anchors.leftMargin: -16   // a little wider than the ticks, for a finger
+            preventStealing: true
+            onPressed: (m) => pager.fingerY = Math.max(0, Math.min(pager.height, m.y))
+            onPositionChanged: (m) => pager.fingerY = Math.max(0, Math.min(pager.height, m.y))
+            onReleased: {
+                const t = pager.ticks[pager.nearest]
+                if (t) flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, t.at - (root.marks.length > 0 ? 8 : 0)))
+                pager.fingerY = -1
+            }
+            onCanceled: pager.fingerY = -1
+        }
+        // The label beside the finger.
+        Rectangle {
+            visible: pager.nearest >= 0
+            anchors.right: parent.left; anchors.rightMargin: 8
+            y: Math.max(0, Math.min(pager.height - height, pager.fingerY - height / 2))
+            width: popLabel.implicitWidth + 32; height: popLabel.implicitHeight + 20
+            color: Theme.paper; border.color: Theme.ink; border.width: 2; radius: 6
+            Text {
+                id: popLabel
+                anchors.centerIn: parent
+                text: pager.nearest >= 0 ? pager.ticks[pager.nearest].label : ""
+                font.family: Theme.sans; font.pixelSize: Theme.body; font.bold: true
+            }
+        }
     }
 
     Keys.onPressed: (event) => {

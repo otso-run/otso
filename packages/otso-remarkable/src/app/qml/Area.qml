@@ -11,11 +11,30 @@ Column {
     property int boxHeight: 400
     property bool frameless: false   // just text on the page, for the main writing area
     property bool markdown: false    // style Markdown as you type
+    property bool lists: false       // Return, Tab and taps on [ ] work Markdown lists (signals formatted())
+    signal formatted()
+
+    // A list edit from App.format: applied when it applies, else false so the key does its usual thing.
+    function listEdit(op, start, end) {
+        if (!root.lists) return false
+        const r = App.format(op, edit.text, start, end)
+        if (!r || r.text === undefined) return false
+        root.formatted()
+        root.apply(r)
+        return true
+    }
 
     // Replaces the text with a formatting result ({text, start, end}) and keeps the cursor or selection.
+    // Only the changed part is replaced, so formatting can be undone (Alt+Z) like typing.
     function apply(r) {
         edit.forceActiveFocus()
-        edit.text = r.text
+        const a = edit.text, b = r.text
+        let p = 0
+        while (p < a.length && p < b.length && a[p] === b[p]) p++
+        let s = 0
+        while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++
+        if (a.length - s > p) edit.remove(p, a.length - s)
+        if (b.length - s > p) edit.insert(p, b.substring(p, b.length - s))
         if (r.start === r.end) edit.cursorPosition = r.start
         else edit.select(r.start, r.end)
     }
@@ -45,6 +64,7 @@ Column {
             TextEdit {
                 id: edit
                 width: flick.width
+                height: Math.max(contentHeight, flick.height)   // the whole box takes taps, even when empty
                 wrapMode: TextEdit.Wrap
                 textFormat: TextEdit.PlainText   // never scanned for rich text, so each key costs less
                 font.family: root.mono ? Theme.mono : root.frameless ? Theme.writing : Theme.sans
@@ -59,6 +79,8 @@ Column {
                     const anchor = selectionStart === cursorPosition ? selectionEnd : selectionStart
                     if (e.modifiers & Qt.ShiftModifier) select(anchor, to); else cursorPosition = to
                 }
+                Shortcut { sequences: ["Ctrl+Z", "Alt+Z"]; enabled: edit.activeFocus; onActivated: edit.undo() }
+                Shortcut { sequences: ["Ctrl+Shift+Z", "Alt+Shift+Z", "Ctrl+Y", "Alt+Y"]; enabled: edit.activeFocus; onActivated: edit.redo() }
                 Keys.onDownPressed: (e) => {
                     if (positionToRectangle(cursorPosition).y >= positionToRectangle(length).y) jump(length, e)
                     else e.accepted = false
@@ -66,6 +88,21 @@ Column {
                 Keys.onUpPressed: (e) => {
                     if (positionToRectangle(cursorPosition).y <= positionToRectangle(0).y) jump(0, e)
                     else e.accepted = false
+                }
+                Keys.onReturnPressed: (e) => {
+                    e.accepted = !(e.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier))
+                        && selectionStart === selectionEnd && root.listEdit("newline", cursorPosition, cursorPosition)
+                }
+                Keys.onEnterPressed: (e) => Keys.returnPressed(e)
+                Keys.onTabPressed: (e) => { e.accepted = root.listEdit("indent", selectionStart, selectionEnd) }
+                Keys.onBacktabPressed: (e) => { e.accepted = root.listEdit("outdent", selectionStart, selectionEnd) }
+                // A tap on a checklist item's "- [ ]" ticks or unticks it.
+                TapHandler {
+                    enabled: root.lists
+                    onTapped: (pt) => {
+                        const p = edit.positionAt(pt.position.x, pt.position.y)
+                        Qt.callLater(function () { root.listEdit("toggle", p, p) })
+                    }
                 }
                 onTextChanged: if (activeFocus) { if (root.path) App.setField(root.path, text); root.edited(text) }
             }

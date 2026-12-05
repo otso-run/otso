@@ -10,14 +10,41 @@ Page {
     onBackTapped: {}
     property bool choosing: false
 
+    // The scrubber's months: where each month starts in the list that's showing.
+    function updateMarks() {
+        const rows = root.showingPosts ? postRows : draftRows
+        const out = []
+        let last = ""
+        for (let i = 0; i < rows.count; i++) {
+            const it = rows.itemAt(i)
+            if (!it || !it.month || it.month === last) continue
+            last = it.month
+            out.push({ y: it.mapToItem(root.flick.contentItem, 0, 0).y, label: it.month })
+        }
+        root.marks = out
+    }
+    Timer { id: marksLater; interval: 50; onTriggered: root.updateMarks() }
+    Connections { target: App; function onLibraryChanged() { marksLater.restart() } function onDraftsChanged() { marksLater.restart() } }
+    Component.onCompleted: marksLater.restart()
+
     actions: [
         Btn { visible: root.showingPosts; icon: "refresh"; name: "Refresh posts"; small: true; enabled: !App.syncing; onClicked: App.sync() },
         Btn { icon: "settings"; name: "Settings"; small: true; onClicked: root.nav.show("Settings") }
     ]
 
-    Shortcut { sequences: ["Ctrl+F", "Alt+F"]; onActivated: { root.nav.homeView = "posts"; search.input.forceActiveFocus() } }
+    // Search: a magnifier at the right end of the tabs, which opens into a field. It searches the view
+    // that's showing: drafts on the tablet, or posts on the site.
+    property bool searching: App.query !== "" || App.draftQuery !== ""
+    function openSearch() { root.searching = true; Qt.callLater(function () { search.input.forceActiveFocus() }) }
+    function runSearch(t) {
+        if (root.showingPosts) { App.draftQuery = ""; App.query = t } else { App.query = ""; App.draftQuery = t }
+    }
+    function searchFor(t) { root.searching = true; search.text = t; root.runSearch(t) }
+    function closeSearch() { searchDelay.stop(); search.text = ""; App.query = ""; App.draftQuery = ""; root.searching = false }
+    onShowingPostsChanged: { if (search.text !== "") runSearch(search.text); marksLater.restart() }
+    Shortcut { sequences: ["Ctrl+F", "Alt+F"]; onActivated: root.openSearch() }
     Shortcut { sequences: ["Ctrl+R", "Alt+R"]; onActivated: App.sync() }
-    Timer { id: searchDelay; interval: 350; property string text; onTriggered: App.query = text }
+    Timer { id: searchDelay; interval: 350; property string text; onTriggered: root.runSearch(text) }
 
     Column {
         width: parent.width
@@ -45,24 +72,45 @@ Page {
 
     // Two views: drafts on the tablet (the default) and all posts on the site.
     readonly property bool showingPosts: root.nav ? root.nav.homeView === "posts" : false
-    Row {
+    Item {
         visible: App.signedIn
-        spacing: 40
-        Repeater {
-            model: [{ key: "drafts", title: "Drafts" }, { key: "posts", title: "All posts" }]
-            Item {
-                readonly property bool on: root.nav.homeView === modelData.key
-                width: label.implicitWidth; height: Theme.tap
-                Text {
-                    id: label
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: modelData.title
-                    font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: parent.on
-                    color: parent.on ? Theme.ink : Theme.faint
+        width: parent.width; height: Theme.tap
+        Row {
+            id: tabs
+            spacing: 40
+            visible: !root.searching
+            Repeater {
+                model: [{ key: "drafts", title: "Drafts" }, { key: "posts", title: "All posts" }]
+                Item {
+                    readonly property bool on: root.nav.homeView === modelData.key
+                    width: label.implicitWidth; height: Theme.tap
+                    Text {
+                        id: label
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: modelData.title
+                        font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: parent.on
+                        color: parent.on ? Theme.ink : Theme.faint
+                    }
+                    Rectangle { visible: parent.on; anchors.bottom: parent.bottom; width: parent.width; height: 4; color: Theme.ink }
+                    MouseArea { anchors.fill: parent; anchors.margins: -12; onClicked: root.nav.homeView = modelData.key }
                 }
-                Rectangle { visible: parent.on; anchors.bottom: parent.bottom; width: parent.width; height: 4; color: Theme.ink }
-                MouseArea { anchors.fill: parent; anchors.margins: -12; onClicked: root.nav.homeView = modelData.key }
             }
+        }
+        Field {
+            id: search
+            visible: root.searching
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - 2 * Theme.tap - Theme.gap
+            placeholder: root.showingPosts ? Theme.keys("Search all posts") : "Search drafts"
+            onAccepted: { searchDelay.stop(); root.runSearch(input.text) }
+            // Search once typing pauses, not on every key.
+            onEdited: (t) => { searchDelay.text = t; searchDelay.restart() }
+            Keys.onEscapePressed: root.closeSearch()
+        }
+        Row {
+            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+            Btn { visible: root.searching; text: "✕"; name: "Close search"; small: true; onClicked: root.closeSearch() }
+            Btn { icon: "search"; name: "Search"; small: true; onClicked: root.searching ? root.runSearch(search.text) : root.openSearch() }
         }
     }
     Shortcut { sequences: ["Ctrl+1", "Alt+1"]; onActivated: root.nav.homeView = "drafts" }
@@ -75,12 +123,14 @@ Page {
         visible: App.signedIn && !root.showingPosts
         Text {
             visible: App.drafts.length === 0
-            text: "No drafts. Anything you start and don't publish waits here."
+            text: App.draftQuery ? "No drafts match." : "No drafts. Anything you start and don't publish waits here."
             font.family: Theme.sans; font.pixelSize: Theme.body; color: Theme.faint
         }
         Repeater {
+            id: draftRows
             model: App.drafts
             Row {
+                readonly property string month: modelData.month
                 width: parent.width
                 spacing: Theme.gap
                 // Like a post row: the words, then a faint line with the type and time.
@@ -96,7 +146,16 @@ Page {
                             width: parent.width
                             elide: Text.ElideRight
                             text: modelData.title
+                            textFormat: Text.StyledText   // search matches are marked
                             font.family: Theme.sans; font.pixelSize: Theme.body
+                        }
+                        Text {
+                            visible: modelData.snippet !== ""
+                            width: parent.width
+                            text: modelData.snippet
+                            textFormat: Text.StyledText
+                            wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                            font.family: Theme.sans; font.pixelSize: Theme.small + 2
                         }
                         Text {
                             width: parent.width
@@ -120,22 +179,6 @@ Page {
     }
 
     // Posts on the site.
-    Row {
-        width: parent.width
-        spacing: Theme.gap
-        visible: App.signedIn && root.showingPosts
-        Field {
-            id: search
-            width: parent.width - Theme.tap - Theme.gap
-            placeholder: Theme.keys("Search posts (Ctrl+F)")
-            onAccepted: { searchDelay.stop(); App.query = input.text }
-            anchors.verticalCenter: parent.verticalCenter
-            // Search once typing pauses, not on every key.
-            onEdited: (t) => { searchDelay.text = t; searchDelay.restart() }
-        }
-        Btn { icon: "search"; name: "Search"; small: true; anchors.verticalCenter: parent.verticalCenter
-              onClicked: { searchDelay.stop(); App.query = search.input.text; search.input.forceActiveFocus() } }
-    }
     // While posts load: a plain count, and an outlined bar filled in black when the total can be estimated.
     Column {
         width: parent.width
@@ -162,8 +205,10 @@ Page {
     Repeater {
         // Long lists are cut to keep the screen quick; search finds the rest.
         // Only built while shown, so the drafts view stays quick.
+        id: postRows
         model: App.signedIn && root.showingPosts ? App.posts : []
         Rectangle {
+            readonly property string month: modelData.month
             width: parent.width
             height: col.implicitHeight + 28
             border.width: 0

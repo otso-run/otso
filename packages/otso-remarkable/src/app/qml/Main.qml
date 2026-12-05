@@ -58,6 +58,8 @@ Window {
             ["composer-note", function () { nav.homeView = "drafts"; App.newDraft("note"); App.setField("content", "# A heading\n\nSome **bold** words, ~~struck~~ ones, some *italic* ones, a [link](https://example.com) and `code`.\n\n> A quote\n\n- one\n- two"); nav.show("Composer") }],
             ["details", function () { App.toggleTarget("https://bsky.app/profile/example.com"); nav.show("Details") }],
             ["social", function () { nav.show("Social") }],
+            ["composer-kinds", function () { nav.home(); App.newDraft("note"); App.setField("content", "Groceries\n\n- [ ] milk\n- [x] eggs\n- [ ] bread\n\n1. first\n    1. nested\n2. second"); nav.show("Composer"); Qt.callLater(function () { loader.item.choosingKind = true }) }],
+            ["composer-checklist", function () { loader.item.choosingKind = false }],
             ["composer-event", function () { nav.home(); App.newDraft("event"); nav.show("Composer") }],
             ["composer-itinerary", function () { nav.home(); App.newDraft("itinerary"); nav.show("Composer") }],
             ["drawing", function () { nav.home(); App.newDraft("photo"); nav.show("Composer"); nav.show("Drawing") }],
@@ -67,7 +69,9 @@ Window {
             ["signin", function () { nav.home(); nav.show("SignIn") }],
             ["composer-focus", function () { nav.home(); App.newDraft("note"); App.setField("content", "Only the words, nothing else on the page."); nav.show("Composer"); Qt.callLater(function () { loader.item.toggleFocus() }) }],
             ["home-more", function () { nav.homeView = "drafts"; nav.home(); loader.item.choosing = true }],
-            ["home-search", function () { nav.homeView = "posts"; nav.home(); App.query = "quiet" }],
+            ["home-search", function () { nav.homeView = "posts"; nav.home(); loader.item.searchFor("quiet") }],
+            ["home-drafts-search", function () { loader.item.closeSearch(); nav.homeView = "drafts"; nav.home(); loader.item.searchFor("garden") }],
+            ["home-scrub", function () { loader.item.closeSearch(); nav.homeView = "posts"; nav.home(); loader.item.scrubFinger = 700 }],
             ["shortcuts", function () { nav.home(); shortcuts.toggle() }],
             ["sleep", function () { shortcuts.toggle(); sleepScreen.state_ = "sleeping" }]
         ]
@@ -163,13 +167,14 @@ Window {
             readonly property var groups: [
                 { title: "Write", keys: [
                     ["New note", "Ctrl+N"], ["Publish or update", "Ctrl+Enter"], ["Save and close", "Ctrl+S"],
-                    ["Details", "Ctrl+D"], ["Draw", "Ctrl+P"], ["Focus mode", "Ctrl+Shift+F"] ] },
+                    ["Details", "Ctrl+D"], ["Draw", "Ctrl+P"], ["Focus mode", "Ctrl+Shift+F"], ["Undo · Redo", "Ctrl+Z · Ctrl+Shift+Z"] ] },
                 { title: "Format", keys: [
                     ["Bold", "Ctrl+B"], ["Italic", "Ctrl+I"], ["Strikethrough", "Ctrl+U"], ["Code", "Ctrl+E"],
                     ["Link", "Ctrl+K"], ["Heading 1, 2, 3", "Ctrl+1 · 2 · 3"], ["Body text", "Ctrl+0"],
-                    ["List", "Ctrl+L"], ["Numbered list", "Ctrl+O"], ["Blockquote", "Ctrl+'"] ] },
+                    ["List", "Ctrl+L"], ["Numbered list", "Ctrl+O"], ["Checklist", "Ctrl+T"], ["Blockquote", "Ctrl+'"],
+                    ["Indent · Outdent a list item", "Tab · Shift+Tab"] ] },
                 { title: "Navigate", keys: [
-                    ["Back", "Esc"], ["Home", "Ctrl+H"], ["Drafts · All posts", "Ctrl+1 · 2"], ["Search posts", "Ctrl+F"],
+                    ["Back", "Esc"], ["Home", "Ctrl+H"], ["Drafts · All posts", "Ctrl+1 · 2"], ["Search", "Ctrl+F"],
                     ["Refresh posts", "Ctrl+R"], ["Page down · up", "PgDn · PgUp"], ["Settings", "Ctrl+,"], ["Quit", "Ctrl+Q"] ] },
                 { title: "Screen", keys: [
                     ["Refresh the screen", "Ctrl+Shift+R"], ["These shortcuts", "Ctrl+/"] ] }

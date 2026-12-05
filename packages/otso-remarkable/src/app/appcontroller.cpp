@@ -316,6 +316,16 @@ void AppController::loadZone() {
     else m_zone = QTimeZone::fromSecondsAheadOfUtc(ui["guessedOffset"].toInt());
 }
 
+QString AppController::monthOf(const QDateTime &t) const {
+    return t.isValid() ? QLocale().toString(t.toTimeZone(m_zone), "MMM yyyy") : QString();
+}
+
+void AppController::setDraftQuery(const QString &q) {
+    if (q == m_draftQuery) return;
+    m_draftQuery = q;
+    emit draftsChanged();
+}
+
 QString AppController::formatTime(const QDateTime &t, bool year) const {
     if (!t.isValid()) return {};
     const QDateTime local = t.toTimeZone(m_zone);
@@ -332,7 +342,17 @@ QVariantMap AppController::format(const QString &op, const QString &text, int st
     if (op == "link") return MarkdownStyle::link(text, start, end);
     if (op == "quote") return MarkdownStyle::prefixLines(text, start, end, "> ");
     if (op == "list") return MarkdownStyle::prefixLines(text, start, end, "- ");
-    if (op == "num") return MarkdownStyle::prefixLines(text, start, end, "1. ");
+    if (op == "num") {
+        QVariantMap r = MarkdownStyle::prefixLines(text, start, end, "1. ");
+        int s = r["start"].toInt(), e = r["end"].toInt();
+        const QString t = MarkdownStyle::renumber(r["text"].toString(), &s, &e);
+        return {{"text", t}, {"start", s}, {"end", e}};
+    }
+    if (op == "task") return MarkdownStyle::task(text, start, end);
+    if (op == "indent") return MarkdownStyle::indent(text, start, end, 1);
+    if (op == "outdent") return MarkdownStyle::indent(text, start, end, -1);
+    if (op == "newline") return MarkdownStyle::newline(text, start);
+    if (op == "toggle") return MarkdownStyle::toggleTask(text, start);
     return {};
 }
 
@@ -368,7 +388,7 @@ void AppController::rebuildList() {
             if (!e.isEmpty() && !title.startsWith(e.left(40).remove(QChar(0x2026)))) snippet = Highlight::mark(e, terms);
         }
         m_shown << QVariantMap{{"url", p.url.toString()}, {"title", terms.isEmpty() ? title.toHtmlEscaped() : Highlight::mark(title, terms)},
-                               {"snippet", snippet}, {"bold", !p.name.isEmpty()},
+                               {"snippet", snippet}, {"bold", !p.name.isEmpty()}, {"month", monthOf(p.published)},
                                {"meta", QStringList{Kind::title(p.kind), p.published.isValid() ? formatTime(p.published, true) : QString(),
                                                     p.isDraft ? QString("Draft") : QString(), copies.join(", ")}.filter(QRegularExpression(".")).join(" · ")}};
     }
@@ -670,11 +690,24 @@ QVariantList AppController::drafts() const {
     QSet<QString> queued;
     for (const OutboxItem &i : m_outbox.items()) queued << i.id;
     QVariantList out;
+    const QStringList terms = Post::terms(m_draftQuery);
     for (const Draft &d : m_store.drafts()) {
         if (queued.contains(d.id)) continue;
-        out << QVariantMap{{"id", d.id}, {"title", d.displayTitle()}, {"kindTitle", Kind::title(d.kind)},
+        const QString title = d.displayTitle();
+        QString snippet;
+        if (!terms.isEmpty()) {
+            // Every word must appear somewhere in the draft, as in post search.
+            const QString all = d.title + "\n" + d.content + "\n" + d.target + "\n" + d.tags;
+            bool found = true;
+            for (const QString &t : terms) if (!all.contains(t, Qt::CaseInsensitive)) { found = false; break; }
+            if (!found) continue;
+            const QString e = Highlight::excerpt(d.content, terms);
+            if (!e.isEmpty() && !title.startsWith(QString(e.left(40)).remove(QChar(0x2026)))) snippet = Highlight::mark(e, terms);
+        }
+        out << QVariantMap{{"id", d.id}, {"title", terms.isEmpty() ? title.toHtmlEscaped() : Highlight::mark(title, terms)},
+                           {"snippet", snippet}, {"kindTitle", Kind::title(d.kind)},
                            {"editing", !d.editUrl.isEmpty()},
-                           {"date", formatTime(d.modified)}};
+                           {"date", formatTime(d.modified)}, {"month", monthOf(d.modified)}};
     }
     return out;
 }

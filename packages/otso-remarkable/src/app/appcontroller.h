@@ -42,6 +42,7 @@ class AppController : public QObject {
     Q_PROPERTY(QString syncText READ syncText NOTIFY syncProgress)
 
     Q_PROPERTY(QVariantList drafts READ drafts NOTIFY draftsChanged)
+    Q_PROPERTY(QString draftQuery READ draftQuery WRITE setDraftQuery NOTIFY draftsChanged)
     Q_PROPERTY(QVariantList receipts READ receipts NOTIFY draftsChanged)
     Q_PROPERTY(QVariantList outbox READ outbox NOTIFY outboxChanged)
     Q_PROPERTY(int pendingCount READ pendingCount NOTIFY outboxChanged)
@@ -83,6 +84,9 @@ public:
     QString setupStatus() const { return m_setupStatus; }
 
     QString query() const { return m_query; }
+    QString draftQuery() const { return m_draftQuery; }
+    void setDraftQuery(const QString &q);
+    QString monthOf(const QDateTime &t) const;
     void setQuery(const QString &q);
     QVariantList posts() const { return m_shown; }
     int matchCount() const { return m_matchCount; }
@@ -246,7 +250,7 @@ private:
     qint64 m_keyTotal = 0, m_syncTotal = 0, m_renderTotal = 0, m_syncAt = -1, m_renderAt = -1;
     int m_keyCount = 0;
     int m_syncLoaded = 0, m_syncExpected = 0;
-    QString m_query, m_notice, m_setupStatus;
+    QString m_query, m_draftQuery, m_notice, m_setupStatus;
     bool m_listFresh = false;
     bool m_syncing = false, m_loadingPost = false, m_online = true;
     QFile m_log;
