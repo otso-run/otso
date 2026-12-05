@@ -20,3 +20,6 @@ the Quill name.
 Otso for reMarkable (packages/otso-remarkable) includes the iA Writer Quattro, Duo and Mono
 fonts by Information Architects Inc., based on IBM Plex, unmodified, under the SIL Open Font
 License 1.1 (packages/otso-remarkable/fonts/LICENSE.md).
+
+Otso for reMarkable (packages/otso-remarkable/icons) includes icons from Lucide
+(https://lucide.dev), ISC License, Copyright (c) Lucide Contributors; see icons/LICENSE.

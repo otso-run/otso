@@ -1,4 +1,5 @@
 #include "appcontroller.h"
+#include <QTimer>
 #include "markdown.h"
 #include "payload.h"
 #include "text.h"
@@ -104,6 +105,14 @@ void AppController::log(const QString &line) {
 void AppController::say(const QString &message) {
     m_notice = message;
     emit noticeChanged();
+    // A notice is news, not a label: it goes after a few seconds, so the footer stays empty.
+    static int serial = 0;
+    const int mine = ++serial;
+    QTimer::singleShot(6000, this, [this, mine] {
+        if (mine != serial || m_notice.isEmpty()) return;
+        m_notice.clear();
+        emit noticeChanged();
+    });
 }
 
 void AppController::quit() {
@@ -178,7 +187,7 @@ void AppController::signedInWith(const Account &a, const QString &token) {
     m_outbox.setAccount(m_account, m_token);
     log("signed in to " + a.me.host());
     stopSetup();
-    say("Signed in to " + a.me.host() + ".");
+    say("Signed in.");   // the site itself is shown only in Settings
     emit accountChanged();
     emit libraryChanged();
     sync();

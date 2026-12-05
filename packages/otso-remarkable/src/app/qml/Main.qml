@@ -64,7 +64,10 @@ Window {
             ["post", function () { App.discardDraft(); nav.home(); nav.show("Post", App.posts[0].url) }],
             ["outbox", function () { nav.home(); nav.show("Outbox") }],
             ["settings", function () { nav.home(); nav.show("Settings") }],
-            ["signin", function () { nav.home(); nav.show("SignIn") }]
+            ["signin", function () { nav.home(); nav.show("SignIn") }],
+            ["composer-focus", function () { nav.home(); App.newDraft("note"); App.setField("content", "Only the words, nothing else on the page."); nav.show("Composer"); Qt.callLater(function () { loader.item.toggleFocus() }) }],
+            ["home-more", function () { nav.home(); loader.item.choosing = true }],
+            ["shortcuts", function () { nav.home(); shortcuts.toggle() }]
         ]
         shooter.running = true
     }
@@ -110,7 +113,7 @@ Window {
             anchors.bottom: parent.bottom
             width: parent.width
             // Quiet: no rule, and no space taken when there's nothing to say.
-            height: App.notice !== "" || queueText.text !== "" ? 56 : 0
+            height: (App.notice !== "" || queueText.text !== "") && !(loader.item && loader.item.focusMode === true) ? 56 : 0
             visible: height > 0
             color: Theme.paper
             Text {
@@ -139,9 +142,69 @@ Window {
             z: 99
             color: Theme.ink
             visible: false
-            function start() { visible = true; drawn.restart() }
-            Timer { id: drawn; interval: 120; onTriggered: { nav.loadNow(); flashTimer.restart() } }
+            property bool reload: true
+            function start() { reload = true; visible = true; drawn.restart() }
+            // A full refresh of what's on screen, without changing it (Alt+Shift+R, and the cheatsheet).
+            function refresh() { if (!App.onTablet) return; reload = false; visible = true; drawn.restart() }
+            Timer { id: drawn; interval: 120; onTriggered: { if (clearFlash.reload) nav.loadNow(); flashTimer.restart() } }
             Timer { id: flashTimer; interval: 60; onTriggered: clearFlash.visible = false }
+        }
+
+        // Every keyboard shortcut, from the ? icon or Alt+/. Esc, a tap or the same key closes it.
+        Rectangle {
+            id: shortcuts
+            anchors.fill: parent
+            z: 98
+            visible: false
+            color: Theme.paper
+            function toggle() { visible = !visible; clearFlash.refresh(); if (!visible) loader.item.forceActiveFocus() }
+            readonly property var groups: [
+                { title: "Write", keys: [
+                    ["New note", "Ctrl+N"], ["Publish or update", "Ctrl+Enter"], ["Save and close", "Ctrl+S"],
+                    ["Details", "Ctrl+D"], ["Draw", "Ctrl+P"], ["Focus mode", "Ctrl+Shift+F"] ] },
+                { title: "Format", keys: [
+                    ["Bold", "Ctrl+B"], ["Italic", "Ctrl+I"], ["Strikethrough", "Ctrl+U"], ["Code", "Ctrl+E"],
+                    ["Link", "Ctrl+K"], ["Heading 1, 2, 3", "Ctrl+1 · 2 · 3"], ["Body text", "Ctrl+0"],
+                    ["List", "Ctrl+L"], ["Numbered list", "Ctrl+O"], ["Blockquote", "Ctrl+'"] ] },
+                { title: "Navigate", keys: [
+                    ["Back", "Esc"], ["Home", "Ctrl+H"], ["Drafts · All posts", "Ctrl+1 · 2"], ["Search posts", "Ctrl+F"],
+                    ["Refresh posts", "Ctrl+R"], ["Page down · up", "PgDn · PgUp"], ["Settings", "Ctrl+,"], ["Quit", "Ctrl+Q"] ] },
+                { title: "Screen", keys: [
+                    ["Refresh the screen", "Ctrl+Shift+R"], ["These shortcuts", "Ctrl+/"] ] }
+            ]
+            Text {
+                x: Theme.pad; y: Theme.pad
+                text: "Keyboard shortcuts"
+                font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true
+            }
+            Text {
+                anchors.right: parent.right; anchors.rightMargin: Theme.pad; y: Theme.pad + 8
+                text: "Esc or tap to close"
+                font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
+            }
+            Flow {
+                x: Theme.pad; y: Theme.pad + 100
+                width: parent.width - 2 * Theme.pad
+                spacing: 48
+                Repeater {
+                    model: shortcuts.groups
+                    Column {
+                        width: (shortcuts.width - 2 * Theme.pad - 48) / 2
+                        spacing: 6
+                        Text { text: modelData.title; font.family: Theme.sans; font.pixelSize: Theme.body; font.bold: true; bottomPadding: 6 }
+                        Rectangle { width: parent.width; height: 1; color: Theme.ink }
+                        Repeater {
+                            model: modelData.keys
+                            Item {
+                                width: parent.width; height: 44
+                                Text { anchors.verticalCenter: parent.verticalCenter; text: modelData[0]; font.family: Theme.sans; font.pixelSize: Theme.small + 2 }
+                                Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: Theme.keys(modelData[1]); font.family: Theme.mono; font.pixelSize: Theme.small }
+                            }
+                        }
+                    }
+                }
+            }
+            MouseArea { anchors.fill: parent; onClicked: shortcuts.toggle() }
         }
 
         // Sleep and power off. The reMarkable interface is stopped while Otso is open, so Otso
@@ -186,7 +249,13 @@ Window {
     }
 
     // Keyboard shortcuts that work everywhere. Ctrl+Q quits (handled in C++ so it works inside text fields too).
-    Shortcut { sequences: ["Escape", "Ctrl+W", "Alt+W", "Ctrl+["]; onActivated: nav.back() }
+    Shortcut { sequences: ["Escape", "Ctrl+W", "Alt+W", "Ctrl+["]; onActivated: {
+            if (shortcuts.visible) shortcuts.toggle()
+            else if (loader.item && loader.item.focusMode === true) loader.item.toggleFocus()   // Esc leaves focus mode first
+            else nav.back()
+        } }
+    Shortcut { sequences: ["Ctrl+/", "Alt+/", "Ctrl+?", "Alt+?", "Ctrl+Shift+/", "Alt+Shift+/"]; onActivated: shortcuts.toggle() }
+    Shortcut { sequences: ["Ctrl+Shift+R", "Alt+Shift+R"]; onActivated: { App.log("screen refresh"); clearFlash.refresh() } }
     Shortcut { sequences: ["Ctrl+N", "Alt+N"]; enabled: App.signedIn; onActivated: { App.newDraft("note"); nav.show("Composer") } }
     Shortcut { sequences: ["Ctrl+H", "Alt+H"]; onActivated: { App.closeDraft(); nav.home() } }
     Shortcut { sequences: ["Ctrl+,", "Alt+,"]; onActivated: nav.show("Settings") }

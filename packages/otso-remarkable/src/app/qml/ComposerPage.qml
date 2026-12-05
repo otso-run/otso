@@ -10,6 +10,10 @@ Page {
     readonly property string k: d.kind || "note"
     readonly property bool editing: App.editing
     property bool choosingKind: false
+    // Focus mode: only the words. The bar, the other fields and the formatting row are hidden.
+    property bool focusMode: false
+    chrome: !focusMode
+    function toggleFocus() { focusMode = !focusMode; App.log("focus " + focusMode); content.edit.forceActiveFocus() }
     property string error: ""
     title: editing ? "Editing" : ""
     // Back keeps what you wrote: the draft is saved (and left out if nothing changed).
@@ -23,23 +27,35 @@ Page {
     readonly property bool hasContent: !has(["like", "repost", "weight", "exercise", "itinerary"])
 
     actions: [
-        Btn { visible: App.socialTargets().length > 0 || (d.syndication || []).length > 0; text: "Social text"; small: true; onClicked: nav.show("Social") },
-        Btn { visible: d.takesDrawings === true; text: "Draw"; small: true; onClicked: nav.show("Drawing") },
-        Btn { text: "Details"; small: true; key: "Ctrl+D"; onClicked: nav.show("Details") },
-        Btn { text: editing ? "Update" : "Publish"; primary: true; key: "Ctrl+Enter"; onClicked: root.publish() }
+        Btn { visible: content.visible; icon: "focus"; name: "Focus"; onClicked: root.toggleFocus() },
+        Btn { visible: App.socialTargets().length > 0 || (d.syndication || []).length > 0; icon: "social"; name: "Social text"; onClicked: nav.show("Social") },
+        Btn { visible: d.takesDrawings === true; icon: "draw"; name: "Draw"; onClicked: nav.show("Drawing") },
+        Btn { icon: "details"; name: "Details"; onClicked: nav.show("Details") },
+        Btn { text: editing ? "Update" : "Publish"; outlined: true; onClicked: root.publish() }
     ]
 
     Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter", "Alt+Return", "Alt+Enter"]; onActivated: root.publish() }
     // Formatting along the bottom, for posts whose text can be Markdown. Using it turns a plain-text post into Markdown.
     footer: Component {
         FormatBar {
-            visible: content.visible && d.format !== "html" && (d.formats || []).indexOf("markdown") >= 0
+            visible: !root.focusMode && content.visible && d.format !== "html" && (d.formats || []).indexOf("markdown") >= 0
             enabled: visible
             area: content
             onUsed: if (d.format === "plain") App.setField("format", "markdown")
         }
     }
 
+    Shortcut { sequences: ["Ctrl+Shift+F", "Alt+Shift+F"]; enabled: content.visible; onActivated: root.toggleFocus() }
+    // In focus mode the same icon stays in the corner, faint, to come back.
+    Btn {
+        parent: root
+        z: 5
+        visible: root.focusMode
+        icon: "focus"; name: "Leave focus"
+        opacity: 0.6
+        anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 16
+        onClicked: root.toggleFocus()
+    }
     Shortcut { sequences: ["Ctrl+S", "Alt+S"]; onActivated: { App.saveDraft(); nav.back(); App.closeDraft() } }
     Shortcut { sequences: ["Ctrl+D", "Alt+D"]; onActivated: nav.show("Details") }
     Shortcut { sequences: ["Ctrl+P", "Alt+P"]; enabled: d.takesDrawings === true; onActivated: nav.show("Drawing") }
@@ -57,130 +73,148 @@ Page {
 
     Connections { target: App; function onPostOpened() { content.edit.forceActiveFocus() } }
 
-    Text {
-        visible: App.loadingPost
-        text: "Opening the post from your site…"
-        font.family: Theme.sans; font.pixelSize: Theme.body
-    }
-
-    // Post type, quietly at the top: tap to change while the post is new.
-    Text {
-        visible: !App.loadingPost
-        height: Theme.tap - 24
-        verticalAlignment: Text.AlignVCenter
-        text: (d.kindTitle || "") + (root.editing ? "" : root.choosingKind ? "  ▴" : "  ▾")
-        font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
-        MouseArea { anchors.fill: parent; anchors.margins: -16; enabled: !root.editing; onClicked: root.choosingKind = !root.choosingKind }
-    }
-    Choice {
+    Column {
         width: parent.width
-        visible: root.choosingKind
-        options: App.kinds
-        current: root.k
-        onChosen: (key) => { root.choosingKind = false; App.setKind(key) }
-    }
+        spacing: Theme.gap
+        visible: !root.focusMode
+        Text {
+            visible: App.loadingPost
+            text: "Opening the post from your site…"
+            font.family: Theme.sans; font.pixelSize: Theme.body
+        }
 
-    Field {
-        id: titleField
-        width: parent.width
-        visible: has(["article", "event", "bookmark"])
-        label: k === "event" ? "Event name" : k === "bookmark" ? "Title (optional)" : "Title"
-        text: d.title || ""
-        path: "title"
-    }
-    Field {
-        id: target
-        width: parent.width
-        visible: has(["reply", "bookmark", "like", "repost"])
-        label: ({ reply: "Replying to", bookmark: "Page to bookmark", like: "Page you like", repost: "Page to repost" })[k] || ""
-        placeholder: "https://"
-        text: d.target || ""
-        path: "target"
-    }
-    Choice {
-        width: parent.width
-        visible: k === "reply"
-        label: "RSVP, when replying to an event"
-        options: [{ key: "", title: "None" }, "yes", "no", "maybe", "interested"]
-        current: (d.fields || {}).rsvp || ""
-        onChosen: (key) => { App.setField("fields.rsvp", key); current = key }
-    }
-
-    // Event
-    Row {
-        width: parent.width; spacing: Theme.gap; visible: k === "event"
-        Field { id: start; width: (parent.width - Theme.gap) / 2; label: "Starts"; placeholder: "2026-12-05T18:00:00-05:00"; text: (d.fields || {}).start || ""; path: "fields.start"
-                hint: App.validDate(text) ? "" : "Use a date, time and time zone offset" }
-        Field { width: (parent.width - Theme.gap) / 2; label: "Ends (optional)"; placeholder: "2026-12-05T20:00:00-05:00"; text: (d.fields || {}).end || ""; path: "fields.end"
-                hint: App.validDate(text) ? "" : "Use a date, time and time zone offset" }
-    }
-    Btn { visible: k === "event" && start.text === ""; small: true; text: "Starts now"; onClicked: { start.text = App.now(); App.setField("fields.start", start.text) } }
-    Row {
-        width: parent.width; spacing: Theme.gap; visible: k === "event"
-        Field { width: (parent.width - Theme.gap) / 2; label: "Place (optional)"; text: (d.fields || {})["place-name"] || ""; path: "fields.place-name" }
-        Field { width: (parent.width - Theme.gap) / 2; label: "Town or city"; text: (d.fields || {}).locality || ""; path: "fields.locality" }
-    }
-    Row {
-        width: parent.width; spacing: Theme.gap; visible: k === "event"
-        Field { width: (parent.width - Theme.gap) / 2; label: "Part of a conference (optional)"; text: (d.fields || {})["conference-name"] || ""; path: "fields.conference-name" }
-        Field { width: (parent.width - Theme.gap) / 2; label: "Conference link"; placeholder: "https://"; text: (d.fields || {})["conference-url"] || ""; path: "fields.conference-url" }
-    }
-
-    // Review
-    Row {
-        width: parent.width; spacing: Theme.gap; visible: k === "review"
-        Field { width: (parent.width - Theme.gap) / 2; label: "What you're reviewing"; text: (d.fields || {})["item-name"] || ""; path: "fields.item-name" }
-        Field { width: (parent.width - Theme.gap) / 2; label: "Its link"; placeholder: "https://"; text: (d.fields || {})["item-url"] || ""; path: "fields.item-url" }
-    }
-    Choice {
-        width: parent.width; visible: k === "review"
-        label: "Rating"
-        options: ["1", "2", "3", "4", "5"]
-        current: String((d.fields || {}).rating || "5")
-        onChosen: (key) => { App.setField("fields.rating", key); current = key }
-    }
-    Field { width: parent.width; visible: has(["review", "bookmark"]); label: k === "review" ? "Summary (optional)" : "Quote or summary (optional)"; text: (d.fields || {}).summary || ""; path: "fields.summary" }
-
-    // Measures
-    Field { width: 500; visible: k === "weight"; label: "Weight (" + App.prefs.weightUnit + ")"; text: (d.fields || {}).weight || ""; path: "fields.weight" }
-    Row {
-        width: parent.width; spacing: Theme.gap; visible: k === "exercise"
-        Field { width: (parent.width - 2 * Theme.gap) / 3; label: "Activity"; placeholder: "running"; text: (d.fields || {}).activity || ""; path: "fields.activity" }
-        Field { width: (parent.width - 2 * Theme.gap) / 3; label: "Minutes"; text: (d.fields || {}).minutes || ""; path: "fields.minutes" }
-        Field { width: (parent.width - 2 * Theme.gap) / 3; label: "Heart rate (optional)"; text: (d.fields || {}).heartrate || ""; path: "fields.heartrate" }
-    }
-    Field { width: 500; visible: k === "code"; label: "Language"; placeholder: "swift"; text: (d.fields || {}).language || ""; path: "fields.language" }
-
-    // Itinerary
-    Repeater {
-        model: k === "itinerary" ? (d.legs || []) : []
-        Column {
+        // Post type, quietly at the top: its icon and name. Tap to change while the post is new.
+        Item {
+            visible: !App.loadingPost
+            width: kindRow.implicitWidth; height: Theme.tap - 16
+            Row {
+                id: kindRow
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 12
+                Image {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 40; height: 40
+                    source: "qrc:/icons/" + root.k + ".png"
+                    sourceSize: Qt.size(96, 96); smooth: true; mipmap: true
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: (d.kindTitle || "") + (root.editing ? "" : root.choosingKind ? "  ▴" : "  ▾")
+                    font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
+                }
+            }
+            MouseArea { anchors.fill: parent; anchors.margins: -16; enabled: !root.editing; onClicked: root.choosingKind = !root.choosingKind }
+        }
+        KindPicker {
             width: parent.width
-            spacing: 10
-            property int leg: index
-            Row {
-                spacing: Theme.gap
-                Text { anchors.verticalCenter: parent.verticalCenter; text: "Leg " + (index + 1); font.family: Theme.sans; font.pixelSize: Theme.body; font.bold: true }
-                Choice { width: 900; options: ["air", "train", "bus", "boat", "car"]; current: modelData.transitType || "air"
-                         onChosen: (key) => { App.setField("legs." + leg + ".transitType", key); current = key } }
-                Btn { small: true; text: "Remove"; visible: (d.legs || []).length > 1; onClicked: App.removeLeg(leg) }
-            }
-            Row {
-                width: parent.width; spacing: Theme.gap
-                Field { width: (parent.width - 3 * Theme.gap) / 4; label: "From"; text: modelData.origin || ""; path: "legs." + leg + ".origin" }
-                Field { width: (parent.width - 3 * Theme.gap) / 4; label: "To"; text: modelData.destination || ""; path: "legs." + leg + ".destination" }
-                Field { width: (parent.width - 3 * Theme.gap) / 4; label: "Operator"; text: modelData.operatorName || ""; path: "legs." + leg + ".operator" }
-                Field { width: (parent.width - 3 * Theme.gap) / 4; label: "Number"; text: modelData.number || ""; path: "legs." + leg + ".number" }
-            }
-            Row {
-                width: parent.width; spacing: Theme.gap
-                Field { width: (parent.width - Theme.gap) / 2; label: "Departs"; placeholder: "2026-12-05T09:30:00-05:00"; text: modelData.departure || ""; path: "legs." + leg + ".departure" }
-                Field { width: (parent.width - Theme.gap) / 2; label: "Arrives"; placeholder: "2026-12-05T12:10:00-08:00"; text: modelData.arrival || ""; path: "legs." + leg + ".arrival" }
+            visible: root.choosingKind
+            current: root.k
+            onChosen: (key) => { root.choosingKind = false; App.setKind(key) }
+        }
+
+        Field {
+            id: titleField
+            width: parent.width
+            visible: has(["article", "event", "bookmark"])
+            label: k === "event" ? "Event name" : k === "bookmark" ? "Title (optional)" : "Title"
+            text: d.title || ""
+            path: "title"
+        }
+        Field {
+            id: target
+            width: parent.width
+            visible: has(["reply", "bookmark", "like", "repost"])
+            label: ({ reply: "Replying to", bookmark: "Page to bookmark", like: "Page you like", repost: "Page to repost" })[k] || ""
+            placeholder: "https://"
+            text: d.target || ""
+            path: "target"
+        }
+        Choice {
+            width: parent.width
+            visible: k === "reply"
+            label: "RSVP, when replying to an event"
+            options: [{ key: "", title: "None" }, "yes", "no", "maybe", "interested"]
+            current: (d.fields || {}).rsvp || ""
+            onChosen: (key) => { App.setField("fields.rsvp", key); current = key }
+        }
+
+        // Event
+        Row {
+            width: parent.width; spacing: Theme.gap; visible: k === "event"
+            Field { id: start; width: (parent.width - Theme.gap) / 2; label: "Starts"; placeholder: "2026-12-05T18:00:00-05:00"; text: (d.fields || {}).start || ""; path: "fields.start"
+                    hint: App.validDate(text) ? "" : "Use a date, time and time zone offset" }
+            Field { width: (parent.width - Theme.gap) / 2; label: "Ends (optional)"; placeholder: "2026-12-05T20:00:00-05:00"; text: (d.fields || {}).end || ""; path: "fields.end"
+                    hint: App.validDate(text) ? "" : "Use a date, time and time zone offset" }
+        }
+        Btn { visible: k === "event" && start.text === ""; small: true; text: "Starts now"; onClicked: { start.text = App.now(); App.setField("fields.start", start.text) } }
+        Row {
+            width: parent.width; spacing: Theme.gap; visible: k === "event"
+            Field { width: (parent.width - Theme.gap) / 2; label: "Place (optional)"; text: (d.fields || {})["place-name"] || ""; path: "fields.place-name" }
+            Field { width: (parent.width - Theme.gap) / 2; label: "Town or city"; text: (d.fields || {}).locality || ""; path: "fields.locality" }
+        }
+        Row {
+            width: parent.width; spacing: Theme.gap; visible: k === "event"
+            Field { width: (parent.width - Theme.gap) / 2; label: "Part of a conference (optional)"; text: (d.fields || {})["conference-name"] || ""; path: "fields.conference-name" }
+            Field { width: (parent.width - Theme.gap) / 2; label: "Conference link"; placeholder: "https://"; text: (d.fields || {})["conference-url"] || ""; path: "fields.conference-url" }
+        }
+
+        // Review
+        Row {
+            width: parent.width; spacing: Theme.gap; visible: k === "review"
+            Field { width: (parent.width - Theme.gap) / 2; label: "What you're reviewing"; text: (d.fields || {})["item-name"] || ""; path: "fields.item-name" }
+            Field { width: (parent.width - Theme.gap) / 2; label: "Its link"; placeholder: "https://"; text: (d.fields || {})["item-url"] || ""; path: "fields.item-url" }
+        }
+        Choice {
+            width: parent.width; visible: k === "review"
+            label: "Rating"
+            options: ["1", "2", "3", "4", "5"]
+            current: String((d.fields || {}).rating || "5")
+            onChosen: (key) => { App.setField("fields.rating", key); current = key }
+        }
+        Field { width: parent.width; visible: has(["review", "bookmark"]); label: k === "review" ? "Summary (optional)" : "Quote or summary (optional)"; text: (d.fields || {}).summary || ""; path: "fields.summary" }
+
+        // Measures
+        Field { width: 500; visible: k === "weight"; label: "Weight (" + App.prefs.weightUnit + ")"; text: (d.fields || {}).weight || ""; path: "fields.weight" }
+        Row {
+            width: parent.width; spacing: Theme.gap; visible: k === "exercise"
+            Field { width: (parent.width - 2 * Theme.gap) / 3; label: "Activity"; placeholder: "running"; text: (d.fields || {}).activity || ""; path: "fields.activity" }
+            Field { width: (parent.width - 2 * Theme.gap) / 3; label: "Minutes"; text: (d.fields || {}).minutes || ""; path: "fields.minutes" }
+            Field { width: (parent.width - 2 * Theme.gap) / 3; label: "Heart rate (optional)"; text: (d.fields || {}).heartrate || ""; path: "fields.heartrate" }
+        }
+        Field { width: 500; visible: k === "code"; label: "Language"; placeholder: "swift"; text: (d.fields || {}).language || ""; path: "fields.language" }
+
+        // Itinerary
+        Repeater {
+            model: k === "itinerary" ? (d.legs || []) : []
+            Column {
+                width: parent.width
+                spacing: 10
+                property int leg: index
+                Row {
+                    spacing: Theme.gap
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: "Leg " + (index + 1); font.family: Theme.sans; font.pixelSize: Theme.body; font.bold: true }
+                    Choice { width: 900; options: ["air", "train", "bus", "boat", "car"]; current: modelData.transitType || "air"
+                             onChosen: (key) => { App.setField("legs." + leg + ".transitType", key); current = key } }
+                    Btn { small: true; text: "Remove"; visible: (d.legs || []).length > 1; onClicked: App.removeLeg(leg) }
+                }
+                Row {
+                    width: parent.width; spacing: Theme.gap
+                    Field { width: (parent.width - 3 * Theme.gap) / 4; label: "From"; text: modelData.origin || ""; path: "legs." + leg + ".origin" }
+                    Field { width: (parent.width - 3 * Theme.gap) / 4; label: "To"; text: modelData.destination || ""; path: "legs." + leg + ".destination" }
+                    Field { width: (parent.width - 3 * Theme.gap) / 4; label: "Operator"; text: modelData.operatorName || ""; path: "legs." + leg + ".operator" }
+                    Field { width: (parent.width - 3 * Theme.gap) / 4; label: "Number"; text: modelData.number || ""; path: "legs." + leg + ".number" }
+                }
+                Row {
+                    width: parent.width; spacing: Theme.gap
+                    Field { width: (parent.width - Theme.gap) / 2; label: "Departs"; placeholder: "2026-12-05T09:30:00-05:00"; text: modelData.departure || ""; path: "legs." + leg + ".departure" }
+                    Field { width: (parent.width - Theme.gap) / 2; label: "Arrives"; placeholder: "2026-12-05T12:10:00-08:00"; text: modelData.arrival || ""; path: "legs." + leg + ".arrival" }
+                }
             }
         }
-    }
-    Btn { visible: k === "itinerary"; small: true; text: "Add a leg"; onClicked: App.addLeg() }
+        Btn { visible: k === "itinerary"; small: true; text: "Add a leg"; onClicked: App.addLeg() }
 
+
+    }
 
     Area {
         id: content
@@ -196,31 +230,37 @@ Page {
         path: "content"
     }
 
-    // Drawings attached to the post
-    Repeater {
-        model: d.attachments || []
-        Row {
-            width: parent.width
-            spacing: Theme.gap
-            Rectangle {
-                width: 260; height: 200; border.width: Theme.border
-                Image { anchors.fill: parent; anchors.margins: 4; source: modelData.path ? "file://" + modelData.path : ""; fillMode: Image.PreserveAspectFit; asynchronous: false }
-            }
-            Column {
-                width: parent.width - 260 - Theme.gap
-                spacing: 10
-                Field { width: parent.width; label: "Describe the drawing (alt text)"; text: modelData.alt || ""; path: "alt." + modelData.id }
-                Btn { small: true; text: "Remove drawing"; onClicked: App.removeAttachment(modelData.id) }
+    Column {
+        width: parent.width
+        spacing: Theme.gap
+        visible: !root.focusMode
+        // Drawings attached to the post
+        Repeater {
+            model: d.attachments || []
+            Row {
+                width: parent.width
+                spacing: Theme.gap
+                Rectangle {
+                    width: 260; height: 200; border.width: Theme.border
+                    Image { anchors.fill: parent; anchors.margins: 4; source: modelData.path ? "file://" + modelData.path : ""; fillMode: Image.PreserveAspectFit; asynchronous: false }
+                }
+                Column {
+                    width: parent.width - 260 - Theme.gap
+                    spacing: 10
+                    Field { width: parent.width; label: "Describe the drawing (alt text)"; text: modelData.alt || ""; path: "alt." + modelData.id }
+                    Btn { small: true; text: "Remove drawing"; onClicked: App.removeAttachment(modelData.id) }
+                }
             }
         }
-    }
 
-    Text {
-        width: parent.width
-        visible: root.error !== ""
-        text: root.error
-        wrapMode: Text.Wrap
-        font.family: Theme.sans; font.pixelSize: Theme.body; font.bold: true
+        Text {
+            width: parent.width
+            visible: root.error !== ""
+            text: root.error
+            wrapMode: Text.Wrap
+            font.family: Theme.sans; font.pixelSize: Theme.body; font.bold: true
+        }
+
     }
 
 }

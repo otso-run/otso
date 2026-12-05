@@ -73,7 +73,8 @@ Page {
     }
     Btn {
         property bool sure: false
-        text: sure ? "Delete this draft? Tap again" : (App.editing ? "Discard changes" : "Delete draft")
+        icon: "trash"; outlined: sure
+        text: sure ? "Delete this draft?" : (App.editing ? "Discard changes" : "Delete draft")
         onClicked: { if (sure) { App.discardDraft(); root.nav.home() } else sure = true }
     }
     Text {

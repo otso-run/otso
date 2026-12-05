@@ -12,9 +12,9 @@ Page {
     onBackTapped: nav.back()
 
     actions: [
-        Btn { visible: p.editable === true && App.canUpdate; text: "Edit"; primary: true; small: true
+        Btn { visible: p.editable === true && App.canUpdate; text: "Edit"; outlined: true; small: true
               onClicked: { App.editPost(root.arg); root.nav.show("Composer") } },
-        Btn { visible: App.canDelete; text: root.confirmDelete ? "Delete? Tap again" : "Delete"; small: true; primary: root.confirmDelete
+        Btn { visible: App.canDelete; icon: "trash"; name: "Delete post"; text: root.confirmDelete ? "Delete?" : ""; small: true; outlined: root.confirmDelete
               onClicked: { if (root.confirmDelete) { App.deletePost(root.arg); root.nav.back() } else root.confirmDelete = true } }
     ]
 

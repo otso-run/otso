@@ -8,6 +8,11 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Changed
 
+- Otso for reMarkable uses line icons (Lucide): Note and Article are the main ways to start a post, the other types are a palette of icons, the post type in the editor is an icon you can tap to change, and Back, Settings, Refresh, Draw, Details and Delete are icons. Publish is outlined instead of solid black. Delete still asks for a second tap. [#139](https://github.com/otso-run/otso/pull/139)
+- Otso for reMarkable has a focus mode in the editor (the dot-in-a-circle icon, or Alt+Shift+F) that hides everything but your words, a cheatsheet of every keyboard shortcut (the ? icon, or Alt+/), and Alt+Shift+R to fully refresh the screen. [#139](https://github.com/otso-run/otso/pull/139)
+- Otso for reMarkable's status messages clear after a few seconds, and drafts are named by their first line without Markdown markers. [#139](https://github.com/otso-run/otso/pull/139)
+- The reMarkable power-button launcher gives three presses 2 seconds, and opens Otso with your own data folder. [#139](https://github.com/otso-run/otso/pull/139)
+
 - While Otso for reMarkable loads your posts, Home shows how many have arrived and an outlined black bar measured against how many there were last time, updated once per page of posts rather than animated. [#139](https://github.com/otso-run/otso/pull/139)
 - Otso for reMarkable is much quicker with a big site: Home builds its post list once per change (at most 200 rows) instead of on every read, which removes the long freezes after saving, publishing or going back, and search waits until you pause typing. [#139](https://github.com/otso-run/otso/pull/139)
 - Otso for reMarkable opens Home on your drafts, with a toggle for all posts; typing and scrolling use a fast e-ink refresh with a clean redraw when you pause; the note editor is frameless; opening a draft or post without changing it no longer leaves a draft; times use a time zone you can pick in Settings (the tablet's clock is UTC); shortcut hints say Alt on the tablet and work with Alt or Ctrl; the site address moved from the status bar to Settings. [#139](https://github.com/otso-run/otso/pull/139)

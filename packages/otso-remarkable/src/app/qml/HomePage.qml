@@ -11,7 +11,7 @@ Page {
     property bool choosing: false
 
     actions: [
-        Btn { text: "Settings"; small: true; onClicked: root.nav.show("Settings") }
+        Btn { icon: "settings"; name: "Settings"; small: true; onClicked: root.nav.show("Settings") }
     ]
 
     Shortcut { sequences: ["Ctrl+F", "Alt+F"]; onActivated: { root.nav.homeView = "posts"; search.input.forceActiveFocus() } }
@@ -26,22 +26,20 @@ Page {
         Btn { text: "Sign in"; primary: true; onClicked: root.nav.show("SignIn") }
     }
 
-    // New post: the common types up front, the rest one tap away.
-    Flow {
-        width: parent.width
+    // New post: Note and Article up front, a drawing, and the other types behind the ⋯ icon.
+    Row {
         spacing: 14
         visible: App.signedIn
-        Btn { text: "New note"; primary: true; key: "Ctrl+N"; onClicked: { App.newDraft("note"); root.nav.show("Composer") } }
-        Btn { text: "New drawing"; outlined: true; onClicked: { App.newDraft("photo"); root.nav.show("Composer"); root.nav.show("Drawing") } }
-        Repeater {
-            model: root.choosing ? App.kinds : []
-            Btn {
-                visible: modelData.key !== "note"
-                text: modelData.title; small: true
-                onClicked: { root.choosing = false; App.newDraft(modelData.key); root.nav.show("Composer") }
-            }
-        }
-        Btn { text: root.choosing ? "Fewer" : "More types…"; small: true; onClicked: root.choosing = !root.choosing }
+        Btn { icon: "note"; text: "Note"; outlined: true; onClicked: { App.newDraft("note"); root.nav.show("Composer") } }
+        Btn { icon: "article"; text: "Article"; outlined: true; onClicked: { App.newDraft("article"); root.nav.show("Composer") } }
+        Btn { icon: "draw"; text: "Drawing"; onClicked: { App.newDraft("photo"); root.nav.show("Composer"); root.nav.show("Drawing") } }
+        Btn { icon: "more"; name: "More types"; checked: root.choosing; onClicked: root.choosing = !root.choosing }
+    }
+    KindPicker {
+        width: parent.width
+        visible: App.signedIn && root.choosing
+        except: ["note", "article"]
+        onChosen: (key) => { root.choosing = false; App.newDraft(key); root.nav.show("Composer") }
     }
 
     // Two views: drafts on the tablet (the default) and all posts on the site.
@@ -112,7 +110,7 @@ Page {
                 Btn {
                     id: del
                     property bool sure: false
-                    text: sure ? "Delete? Tap again" : "Delete"; small: true; primary: sure
+                    icon: "trash"; name: "Delete draft"; text: sure ? "Delete?" : ""; small: true; outlined: sure
                     anchors.verticalCenter: parent.verticalCenter
                     onClicked: { if (sure) App.deleteDraft(modelData.id); else sure = true }
                 }
@@ -133,7 +131,7 @@ Page {
             // Search once typing pauses, not on every key.
             onEdited: (t) => { searchDelay.text = t; searchDelay.restart() }
         }
-        Btn { text: App.syncing ? "Loading…" : "Refresh"; small: true; enabled: !App.syncing; anchors.verticalCenter: parent.verticalCenter; onClicked: App.sync() }
+        Btn { icon: "refresh"; name: "Refresh"; text: App.syncing ? "Loading…" : ""; small: true; enabled: !App.syncing; anchors.verticalCenter: parent.verticalCenter; onClicked: App.sync() }
     }
     // While posts load: a plain count, and an outlined bar filled in black when the total can be estimated.
     Column {
