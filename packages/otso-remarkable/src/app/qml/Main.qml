@@ -67,6 +67,8 @@ Window {
             ["drawing", function () { nav.home(); App.newDraft("photo"); nav.show("Composer"); nav.show("Drawing") }],
             ["post", function () { App.discardDraft(); nav.home(); nav.show("Post", App.posts[0].url) }],
             ["outbox", function () { nav.home(); nav.show("Outbox") }],
+            ["wifi", function () { nav.home(); nav.show("Wifi") }],
+            ["wifi-join", function () { loader.item.picked = "Cafe 42" }],
             ["settings", function () { nav.home(); nav.show("Settings") }],
             ["signin", function () { nav.home(); nav.show("SignIn") }],
             ["composer-focus", function () { nav.home(); App.newDraft("note"); App.setField("content", "Only the words, nothing else on the page."); nav.show("Composer"); Qt.callLater(function () { loader.item.toggleFocus() }) }],

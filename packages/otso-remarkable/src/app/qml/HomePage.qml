@@ -48,6 +48,7 @@ Page {
 
     actions: [
         Btn { visible: root.showingPosts; icon: "refresh"; name: "Refresh posts"; small: true; enabled: !App.syncing; onClicked: App.sync() },
+        Btn { visible: Wifi.available; icon: Wifi.state === "connected" ? "wifi" : "wifi-off"; name: "Wi-Fi"; small: true; onClicked: root.nav.show("Wifi") },
         Btn { icon: "settings"; name: "Settings"; small: true; onClicked: root.nav.show("Settings") }
     ]
 
