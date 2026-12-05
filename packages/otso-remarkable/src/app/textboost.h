@@ -5,6 +5,13 @@
 
 class MatrixFilter;
 
+// Counts for the typing log (read and reset by AppController every 40 keys).
+struct TextBoostStats {
+    static inline int updates = 0, held = 0, moved = 0, added = 0, removed = 0, other = 0;
+    static inline qint64 updateNs = 0;
+    static void reset() { updates = held = moved = added = removed = other = 0; updateNs = 0; }
+};
+
 // A TextEdit that redraws only what a keystroke changed, on the tablet's renderer or Qt's software one.
 //
 // Qt's TextEdit (6.10) costs a full redraw of the text on every key, for two reasons:
@@ -27,6 +34,7 @@ public:
     ~FastTextEdit() override;
 protected:
     QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *data) override;
+    QSGNode *boostedUpdate(QSGNode *old, UpdatePaintNodeData *data);
 private Q_SLOTS:
     void textChanged();
 private:
@@ -34,5 +42,4 @@ private:
     int m_blocks = -1;
     qreal m_height = -1;
     std::unique_ptr<MatrixFilter> m_filter;
-    int m_updates = 0;
 };

@@ -25,6 +25,8 @@ int main(int argc, char *argv[]) {
     for (QObject *o : engine.rootObjects())
         if (auto *w = qobject_cast<QQuickWindow *>(o)) {
             QObject::connect(w, &QQuickWindow::beforeSynchronizing, &controller, &AppController::frameSyncing, Qt::DirectConnection);
+            QObject::connect(w, &QQuickWindow::afterSynchronizing, &controller, &AppController::frameSynced, Qt::DirectConnection);
+            QObject::connect(w, &QQuickWindow::beforeRendering, &controller, &AppController::frameRenderStarting, Qt::DirectConnection);
             QObject::connect(w, &QQuickWindow::afterRendering, &controller, &AppController::frameRendered, Qt::DirectConnection);
             QObject::connect(w, &QQuickWindow::frameSwapped, &controller, &AppController::frameShown);
         }

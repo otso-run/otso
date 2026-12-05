@@ -1,4 +1,5 @@
 #include "appcontroller.h"
+#include "textboost.h"
 #include <QTimer>
 #include "markdown.h"
 #include "payload.h"
@@ -159,9 +160,26 @@ bool AppController::eventFilter(QObject *o, QEvent *e) {
             if (k->modifiers() & Qt::ShiftModifier) quit(); else reload();
             return true;
         }
+        // A held key repeats faster than e-ink can draw (a frame takes ~140 ms, repeats come every
+        // ~30): while a frame is on its way, repeats wait and are applied together once it shows.
+        if (k->isAutoRepeat() && !m_replaying && m_framePending.isValid() && m_framePending.elapsed() < 400) {
+            if (m_heldCount && (m_held->key() != k->key() || m_held->modifiers() != k->modifiers())) replayHeld();
+            if (!m_heldCount) { m_held.reset(static_cast<QKeyEvent *>(k->clone())); m_heldWindow = qobject_cast<QWindow *>(o); }
+            ++m_heldCount;
+            if (!m_heldFlush) {
+                m_heldFlush = new QTimer(this);
+                m_heldFlush->setSingleShot(true);
+                connect(m_heldFlush, &QTimer::timeout, this, &AppController::replayHeld);
+            }
+            if (!m_heldFlush->isActive()) m_heldFlush->start(400);   // in case no frame comes (nothing changed)
+            return true;
+        }
+        m_framePending.start();
         // Only plain typing is timed; shortcuts change screens and would skew the average.
-        if (!(k->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) && !m_keyClock.isValid()) { m_keyClock.start(); m_syncAt = m_renderAt = -1; }
+        if (!(k->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) && !m_keyClock.isValid()) { m_keyClock.start(); m_syncAt = m_renderAt = m_syncedAt = m_renderStartAt = -1; }
         emit typed();
+    } else if (e->type() == QEvent::KeyRelease && static_cast<QKeyEvent *>(e)->isAutoRepeat() && !m_replaying && m_heldCount) {
+        return true;   // the release half of a held-back repeat
     } else if (e->type() == QEvent::TouchBegin) {
         auto *t = static_cast<QTouchEvent *>(e);
         if (!t->points().isEmpty())
@@ -171,19 +189,48 @@ bool AppController::eventFilter(QObject *o, QEvent *e) {
 }
 
 void AppController::frameSyncing() { if (m_keyClock.isValid() && m_syncAt < 0) m_syncAt = m_keyClock.elapsed(); }
+void AppController::frameSynced() { if (m_keyClock.isValid() && m_syncAt >= 0 && m_syncedAt < 0) m_syncedAt = m_keyClock.elapsed(); }
+void AppController::frameRenderStarting() { if (m_keyClock.isValid() && m_syncAt >= 0 && m_renderStartAt < 0) m_renderStartAt = m_keyClock.elapsed(); }
 void AppController::frameRendered() { if (m_keyClock.isValid() && m_renderAt < 0) m_renderAt = m_keyClock.elapsed(); }
 
+void AppController::replayHeld() {
+    if (m_heldFlush) m_heldFlush->stop();
+    const int n = m_heldCount;
+    m_heldCount = 0;
+    if (!n || !m_heldWindow || !m_held) return;
+    m_replaying = true;
+    for (int i = 0; i < n; ++i) {
+        std::unique_ptr<QKeyEvent> ev(static_cast<QKeyEvent *>(m_held->clone()));
+        QCoreApplication::sendEvent(m_heldWindow, ev.get());
+    }
+    m_replaying = false;
+    m_framePending.start();
+}
+
 void AppController::frameShown() {
+    m_framePending.invalidate();
+    if (m_heldCount) QMetaObject::invokeMethod(this, &AppController::replayHeld, Qt::QueuedConnection);
     if (!m_keyClock.isValid()) return;
     const qint64 shown = m_keyClock.elapsed();
     m_keyTotal += shown;
     m_syncTotal += m_syncAt < 0 ? shown : m_syncAt;
     m_renderTotal += m_renderAt < 0 ? shown : m_renderAt;
+    m_syncedTotal += m_syncedAt < 0 ? shown : m_syncedAt;
+    m_renderStartTotal += m_renderStartAt < 0 ? shown : m_renderStartAt;
     m_keyClock.invalidate();
     if (++m_keyCount == 40) {
-        log(QString("typing (%1): key to frame %2 ms on average; to sync %3, to rendered %4")
-                .arg(prefs().value("typingMode").toString()).arg(m_keyTotal / m_keyCount).arg(m_syncTotal / m_keyCount).arg(m_renderTotal / m_keyCount));
-        m_keyCount = 0; m_keyTotal = m_syncTotal = m_renderTotal = 0;
+        const int n = m_keyCount;
+        log(QString("typing (%1): key to frame %2 ms on average; to sync %3, synced %4, render start %5, rendered %6")
+                .arg(prefs().value("typingMode").toString()).arg(m_keyTotal / n).arg(m_syncTotal / n)
+                .arg(m_syncedTotal / n).arg(m_renderStartTotal / n).arg(m_renderTotal / n));
+        using S = TextBoostStats;
+        log(QString("text nodes per update (%1 updates, %2 ms each): held back %3, moved %4, added %5, removed %6, other %7")
+                .arg(S::updates).arg(S::updates ? double(S::updateNs) / S::updates / 1e6 : 0.0, 0, 'f', 1)
+                .arg(S::updates ? double(S::held) / S::updates : 0.0, 0, 'f', 1).arg(S::updates ? double(S::moved) / S::updates : 0.0, 0, 'f', 1)
+                .arg(S::updates ? double(S::added) / S::updates : 0.0, 0, 'f', 1).arg(S::updates ? double(S::removed) / S::updates : 0.0, 0, 'f', 1)
+                .arg(S::updates ? double(S::other) / S::updates : 0.0, 0, 'f', 1));
+        S::reset();
+        m_keyCount = 0; m_keyTotal = m_syncTotal = m_renderTotal = m_syncedTotal = m_renderStartTotal = 0;
     }
 }
 

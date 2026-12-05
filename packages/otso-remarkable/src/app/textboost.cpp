@@ -5,6 +5,7 @@
 #include <private/qquickwindow_p.h>
 #include <private/qsgabstractrenderer_p.h>
 #include <QSGTransformNode>
+#include <QElapsedTimer>
 
 static bool boostOff() { return qEnvironmentVariableIsSet("OTSO_NO_TEXTBOOST"); }
 
@@ -78,8 +79,11 @@ protected:
     void nodeChanged(QSGNode *n, QSGNode::DirtyState s) override {
         if (s == QSGNode::DirtyMatrix) {
             const auto it = before.constFind(n);
-            if (it != before.constEnd() && *it == static_cast<QSGTransformNode *>(n)->matrix()) { ++dropped; return; }
-        }
+            if (it != before.constEnd() && *it == static_cast<QSGTransformNode *>(n)->matrix()) { ++dropped; ++TextBoostStats::held; return; }
+            ++TextBoostStats::moved;
+        } else if (s & QSGNode::DirtyNodeAdded) ++TextBoostStats::added;
+        else if (s & QSGNode::DirtyNodeRemoved) ++TextBoostStats::removed;
+        else ++TextBoostStats::other;
         for (QSGAbstractRenderer *r : std::as_const(real)) Call::forward(r, n, s);
     }
 };
@@ -87,6 +91,15 @@ protected:
 FastTextEdit::~FastTextEdit() = default;
 
 QSGNode *FastTextEdit::updatePaintNode(QSGNode *old, UpdatePaintNodeData *data) {
+    QElapsedTimer clock;
+    clock.start();
+    QSGNode *node = boostedUpdate(old, data);
+    ++TextBoostStats::updates;
+    TextBoostStats::updateNs += clock.nsecsElapsed();
+    return node;
+}
+
+QSGNode *FastTextEdit::boostedUpdate(QSGNode *old, UpdatePaintNodeData *data) {
     QSGRootNode *root = nullptr;
     if (m_boost && old && old->type() == QSGNode::TransformNodeType) {
         for (QSGNode *p = old->parent(); p; p = p->parent()) {
@@ -109,6 +122,5 @@ QSGNode *FastTextEdit::updatePaintNode(QSGNode *old, UpdatePaintNodeData *data) 
     QSGNode *node = QQuickTextEdit::updatePaintNode(old, data);
     renderers = m_filter->real;
     m_filter->before.clear();
-    if (++m_updates == 20) qInfo("text boost: on, %d unmoved text nodes not redrawn in the first 20 updates", m_filter->dropped);
     return node;
 }

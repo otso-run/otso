@@ -7,6 +7,10 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QObject>
+#include <QWindow>
+#include <memory>
+#include <QKeyEvent>
+#include <QPointer>
 #include <QTimeZone>
 #include <QTimer>
 #include <QVariant>
@@ -224,6 +228,8 @@ public:
     // synchronised (event handling, bindings, text layout), -> rendered, -> shown.
     void frameSyncing();
     void frameRendered();
+    void frameSynced();
+    void frameRenderStarting();
 signals:
     void imagesChanged();
     void typed();          // a key was pressed: the composer switches to the fast refresh
@@ -282,6 +288,16 @@ private:
     QTimer m_autosave, m_tick;
     QElapsedTimer m_syncTimer, m_keyClock;
     qint64 m_keyTotal = 0, m_syncTotal = 0, m_renderTotal = 0, m_syncAt = -1, m_renderAt = -1;
+    // A held key: repeats that arrive while the last key's frame is still being drawn are held back
+    // and applied together once it shows, so the screen catches up instead of lagging behind.
+    QElapsedTimer m_framePending;
+    std::unique_ptr<QKeyEvent> m_held;
+    QPointer<QWindow> m_heldWindow;
+    int m_heldCount = 0;
+    bool m_replaying = false;
+    QTimer *m_heldFlush = nullptr;
+    void replayHeld();
+    qint64 m_syncedTotal = 0, m_renderStartTotal = 0, m_syncedAt = -1, m_renderStartAt = -1;
     int m_keyCount = 0;
     int m_syncLoaded = 0, m_syncExpected = 0;
     QString m_query, m_draftQuery, m_notice, m_setupStatus;
