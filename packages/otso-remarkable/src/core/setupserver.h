@@ -22,6 +22,8 @@ public:
     QString clientId = "https://www.otso.run/app/";
     QString relayUri = "https://www.otso.run/app/remarkable/";
     void setCode(const QString &code) { m_code = code; }
+    // Finds the site's Micropub endpoint and checks the token against it. Used by the page and by the tablet's own form.
+    void checkToken(const QString &site, const QString &token, std::function<void(std::optional<Account>, QString token, QString error)> done);
 signals:
     void signedIn(const Account &account, const QString &token);
     void status(const QString &message);

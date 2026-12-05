@@ -1,0 +1,716 @@
+#include "appcontroller.h"
+#include "payload.h"
+#include "text.h"
+#include <QCoreApplication>
+#include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QKeyEvent>
+#include <QQmlEngine>
+#include <QRandomGenerator>
+#include <QSet>
+#include <QStandardPaths>
+#include <QQuickWindow>
+#include <QWindow>
+
+static QVariantMap mapOf(const QJsonObject &o) { return o.toVariantMap(); }
+
+AppController::AppController(QObject *parent)
+    : QObject(parent), m_store(qEnvironmentVariable("OTSO_DATA_DIR")), m_outbox(&m_store, &m_http), m_setup(&m_http) {
+    m_log.setFileName(m_store.root() + "/otso.log");
+    if (m_log.open(QIODevice::Append | QIODevice::Text) && m_log.size() > 2 * 1024 * 1024) m_log.resize(0);
+    log(QString("start, version %1").arg(version()));
+
+    m_prefs = m_store.preferences();
+    m_config = m_store.config();
+    m_library = m_store.library();
+    m_receipts = m_store.receipts();
+    m_account = m_store.account();
+    if (m_account) m_token = m_store.token();
+    if (m_account && m_token.isEmpty()) m_account.reset();
+    m_outbox.setAccount(m_account, m_token);
+    m_outbox.setConfig(m_config);
+    m_outbox.setPreferences(m_prefs);
+
+    connect(&m_outbox, &Outbox::changed, this, [this] { emit outboxChanged(); emit draftsChanged(); });
+    connect(&m_outbox, &Outbox::online, this, [this](bool on) {
+        if (on != m_online) { m_online = on; emit outboxChanged(); }
+    });
+    connect(&m_outbox, &Outbox::published, this, [this](const Draft &d, const QUrl &url) {
+        m_library.upsert(Post::fromDraft(d, url));
+        m_store.saveLibrary(m_library);
+        m_receipts.prepend(Receipt::from(d, url));
+        while (m_receipts.size() > 30) m_receipts.removeLast();
+        m_store.saveReceipts(m_receipts);
+        log("sent " + url.toString());
+        say((d.editUrl.isEmpty() ? "Published: " : "Updated: ") + d.displayTitle());
+        emit libraryChanged();
+        emit draftsChanged();
+    });
+    connect(&m_outbox, &Outbox::deleted, this, [this](const QUrl &url) {
+        QList<Post> kept;
+        for (const Post &p : std::as_const(m_library.posts)) if (p.url != url) kept << p;
+        m_library.posts = kept;
+        m_store.saveLibrary(m_library);
+        say("Deleted.");
+        emit libraryChanged();
+    });
+    connect(&m_setup, &SetupServer::status, this, [this](const QString &s) { m_setupStatus = s; emit setupChanged(); });
+    connect(&m_setup, &SetupServer::signedIn, this, &AppController::signedInWith);
+
+    m_autosave.setSingleShot(true);
+    m_autosave.setInterval(1500);
+    connect(&m_autosave, &QTimer::timeout, this, &AppController::autosave);
+    // Retries the queue and checks for a connection now and then; the outbox also schedules its own retries.
+    m_tick.setInterval(60 * 1000);
+    connect(&m_tick, &QTimer::timeout, this, [this] { if (m_account) m_outbox.process(); });
+    m_tick.start();
+
+    if (m_account) {
+        QTimer::singleShot(500, this, [this] { m_outbox.process(); });
+        if (m_library.posts.isEmpty()) QTimer::singleShot(800, this, &AppController::sync);
+        else QTimer::singleShot(3000, this, &AppController::refreshConfig);
+    }
+}
+
+AppController::~AppController() { autosave(); }
+
+AppController *AppController::create(QQmlEngine *, QJSEngine *) {
+    QJSEngine::setObjectOwnership(s_instance, QJSEngine::CppOwnership);
+    return s_instance;
+}
+
+int AppController::rotation() const {
+    bool ok = false;
+    const int r = qEnvironmentVariableIntValue("OTSO_ROTATION", &ok);
+    return ok ? r : (onTablet() ? 90 : 0);
+}
+QString AppController::version() const { return QStringLiteral(OTSO_VERSION); }
+bool AppController::onTablet() const { return QFile::exists("/usr/bin/xochitl") || qEnvironmentVariableIsSet("OTSO_TABLET"); }
+
+void AppController::log(const QString &line) {
+    if (!m_log.isOpen()) return;
+    m_log.write((QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss ") + line + "\n").toUtf8());
+    m_log.flush();
+}
+
+void AppController::say(const QString &message) {
+    m_notice = message;
+    emit noticeChanged();
+}
+
+void AppController::quit() {
+    autosave();
+    log("quit");
+    QCoreApplication::quit();
+}
+
+bool AppController::grab(QObject *window, const QString &path) const {
+    auto *w = qobject_cast<QQuickWindow *>(window);
+    return w && w->grabWindow().save(path);
+}
+
+// Ctrl+Q quits from anywhere, even when a text field has focus. Taps and keys are logged so problems
+// on the tablet can be traced from otso.log.
+bool AppController::eventFilter(QObject *o, QEvent *e) {
+    if (!qobject_cast<QWindow *>(o)) return QObject::eventFilter(o, e);
+    if (e->type() == QEvent::KeyPress) {
+        auto *k = static_cast<QKeyEvent *>(e);
+        if ((k->modifiers() & Qt::ControlModifier) && k->key() == Qt::Key_Q) { quit(); return true; }
+    } else if (e->type() == QEvent::TouchBegin) {
+        auto *t = static_cast<QTouchEvent *>(e);
+        if (!t->points().isEmpty())
+            log(QString("tap %1,%2").arg(int(t->points().first().scenePosition().x())).arg(int(t->points().first().scenePosition().y())));
+    }
+    return QObject::eventFilter(o, e);
+}
+
+// MARK: Sign-in
+
+void AppController::startSetup() {
+    if (m_setup.isRunning()) return;
+    m_setup.setCode(QString::number(QRandomGenerator::system()->bounded(100000, 1000000)));
+    if (!m_setup.start(8418)) m_setupStatus = "Couldn't open the sign-in page on port 8418.";
+    else m_setupStatus = "Waiting for you to sign in.";
+    log("sign-in page " + QString(m_setup.isRunning() ? "open" : "failed"));
+    emit setupChanged();
+}
+
+void AppController::stopSetup() {
+    m_setup.stop();
+    emit setupChanged();
+}
+
+void AppController::signInWithToken(const QString &site, const QString &token) {
+    m_setupStatus = "Checking the token…";
+    emit setupChanged();
+    m_setup.checkToken(site, token, [this](std::optional<Account> a, QString token, QString error) {
+        if (!a) { m_setupStatus = error; emit setupChanged(); return; }
+        signedInWith(*a, token);
+    });
+}
+
+void AppController::signedInWith(const Account &a, const QString &token) {
+    if (!m_store.saveAccount(a, token)) { m_setupStatus = "Couldn't save the sign-in on the tablet."; emit setupChanged(); return; }
+    // Another site's posts don't belong in the list.
+    if (m_account && m_account->me != a.me) { m_library = Library(); m_store.deleteLibrary(); }
+    m_account = a;
+    m_token = token;
+    m_outbox.setAccount(m_account, m_token);
+    log("signed in to " + a.me.host());
+    stopSetup();
+    say("Signed in to " + a.me.host() + ".");
+    emit accountChanged();
+    emit libraryChanged();
+    sync();
+    m_outbox.process(true);
+}
+
+void AppController::signOut() {
+    m_store.clearAccount();
+    m_store.deleteLibrary();
+    m_library = Library();
+    m_account.reset();
+    m_token.clear();
+    m_outbox.setAccount(std::nullopt, {});
+    log("signed out");
+    emit accountChanged();
+    emit libraryChanged();
+}
+
+// MARK: Posts
+
+void AppController::refreshConfig() {
+    if (!m_account) return;
+    MicropubClient(&m_http, m_account->micropub, m_token).configuration([this](std::optional<ServerConfig> c, QString error) {
+        if (!c) { log("config: " + error); return; }
+        m_config = *c;
+        m_store.saveConfig(m_config);
+        m_outbox.setConfig(m_config);
+        emit configChanged();
+    });
+}
+
+void AppController::sync() {
+    if (!m_account || m_syncing) return;
+    m_syncing = true;
+    emit libraryChanged();
+    refreshConfig();
+    const MicropubClient client(&m_http, m_account->micropub, m_token);
+    LibrarySync::fetch(&m_http, client, m_account->me, {}, [](const QList<Post> &) {}, [this](LibrarySync::Result r) {
+        m_syncing = false;
+        if (!r.error.isEmpty() && r.posts.isEmpty()) {
+            log("sync: " + r.error);
+            say(r.error);
+            emit libraryChanged();
+            return;
+        }
+        // A feed only has recent posts, so older ones already on the tablet are kept.
+        m_library.replace(r.posts, r.source, r.source == "feed" || !r.finished, r.finished && r.source == "micropub");
+        m_store.saveLibrary(m_library);
+        log(QString("sync: %1 posts from %2").arg(r.posts.size()).arg(r.source));
+        emit libraryChanged();
+    });
+}
+
+void AppController::setQuery(const QString &q) {
+    if (q == m_query) return;
+    m_query = q;
+    emit libraryChanged();
+}
+
+QVariantMap AppController::postMap(const Post &p) const {
+    QVariantMap m;
+    m["url"] = p.url.toString();
+    m["kind"] = Kind::key(p.kind);
+    m["kindTitle"] = Kind::title(p.kind);
+    m["title"] = p.displayTitle();
+    m["name"] = p.name;
+    m["text"] = p.text;
+    m["target"] = p.target;
+    m["tags"] = p.categories.join(", ");
+    m["date"] = p.published.isValid() ? QLocale().toString(p.published.toLocalTime(), "d MMM yyyy, h:mm ap") : QString();
+    m["isDraft"] = p.isDraft;
+    m["hasPhoto"] = !p.photo.isEmpty();
+    m["photoAlt"] = p.photoAlt;
+    QStringList copies;
+    for (const QUrl &u : p.syndication) copies << SyndicatedCopy::service(u);
+    m["copies"] = copies.join(", ");
+    m["editable"] = Kind::isEditable(p.kind);
+    return m;
+}
+
+QVariantList AppController::posts() const {
+    QVariantList out;
+    for (const Post &p : m_library.search(m_query)) out << postMap(p);
+    return out;
+}
+
+QString AppController::libraryNote() const {
+    if (m_syncing) return "Loading posts…";
+    if (m_library.posts.isEmpty()) return m_account ? "No posts yet." : QString();
+    QString s = QString("%1 posts").arg(m_library.posts.size());
+    if (m_library.source == "feed") s += " (recent posts from your feed)";
+    if (m_library.synced.isValid()) s += ", updated " + QLocale().toString(m_library.synced.toLocalTime(), "d MMM, h:mm ap");
+    return s;
+}
+
+QVariantMap AppController::post(const QString &url) const {
+    for (const Post &p : m_library.posts) if (p.url.toString() == url) return postMap(p);
+    return {};
+}
+
+void AppController::editPost(const QString &url) {
+    if (!m_account) return;
+    // A draft already open for this post keeps the changes made offline.
+    for (const Draft &d : m_store.drafts()) {
+        if (d.editUrl.toString() == url) { openDraft(d.id); emit postOpened(); return; }
+    }
+    m_loadingPost = true;
+    emit draftChanged();
+    MicropubClient(&m_http, m_account->micropub, m_token).source(QUrl(url), [this](std::optional<Draft> d, QString error) {
+        m_loadingPost = false;
+        if (!d) { say(error.isEmpty() ? "Couldn't open that post." : error); emit draftChanged(); return; }
+        d->accountUrl = m_account ? m_account->me : QUrl();
+        m_current = *d;
+        m_store.saveDraft(*m_current);
+        emit draftChanged();
+        emit draftsChanged();
+        emit postOpened();
+    });
+}
+
+void AppController::deletePost(const QString &url) {
+    QString title;
+    for (const Post &p : std::as_const(m_library.posts)) if (p.url.toString() == url) title = p.displayTitle();
+    m_outbox.enqueueDelete(QUrl(url), title);
+    say("Deleting when your site can be reached.");
+}
+
+QVariantList AppController::unsyndicated(const QString &url) const {
+    QVariantList out;
+    for (const Post &p : m_library.posts) {
+        if (p.url.toString() != url) continue;
+        for (const SyndicationTarget &t : ::unsyndicated(p, m_config.targets)) out << QVariantMap{{"uid", t.uid}, {"name", t.name}};
+    }
+    return out;
+}
+
+void AppController::syndicatePost(const QString &url, const QStringList &uids) {
+    if (!m_account || uids.isEmpty()) return;
+    QString error;
+    const QJsonObject body = Payload::syndicate(QUrl(url), uids, {}, {}, m_prefs, &error);
+    if (!error.isEmpty()) { say(error); return; }
+    say("Sending…");
+    MicropubClient(&m_http, m_account->micropub, m_token).syndicate(body, [this](std::optional<OtsoError> e, const Response &) {
+        say(e ? e->message : QString("Sent. The copies appear after your site posts them."));
+        if (!e) QTimer::singleShot(4000, this, &AppController::sync);
+    });
+}
+
+// MARK: The draft being written
+
+QVariantMap AppController::draft() const {
+    if (!m_current) return {};
+    QVariantMap m = mapOf(m_current->toJson());
+    m["kindTitle"] = Kind::title(m_current->kind);
+    m["format"] = Format::key(m_current->format());
+    m["takesDrawings"] = Kind::hasPhotoProperty(m_current->kind) || m_current->kind == PostKind::Article;
+    m["targetProperty"] = Kind::targetProperty(m_current->kind);
+    m["displayTitle"] = m_current->displayTitle();
+    return m;
+}
+
+void AppController::newDraft(const QString &kind) {
+    autosave();
+    Draft d(Kind::fromKey(kind).value_or(PostKind::Note));
+    prepareDraft(d, d.kind, m_prefs);
+    if (m_account) d.accountUrl = m_account->me;
+    m_current = d;
+    emit draftChanged();
+}
+
+void AppController::openDraft(const QString &id) {
+    autosave();
+    for (const Draft &d : m_store.drafts()) {
+        if (d.id == id) { m_current = d; emit draftChanged(); return; }
+    }
+}
+
+void AppController::closeDraft() {
+    autosave();
+    m_current.reset();
+    emit draftChanged();
+}
+
+void AppController::setKind(const QString &kind) {
+    if (!m_current) return;
+    const auto k = Kind::fromKey(kind);
+    if (!k || !m_current->editUrl.isEmpty()) return; // a published post keeps its type
+    prepareDraft(*m_current, *k, m_prefs);
+    m_autosave.start();
+    emit draftChanged();
+}
+
+// Text fields write through here as the person types. Structural changes emit draftChanged;
+// plain text does not, so the field being typed in isn't rebuilt (and the screen isn't redrawn).
+void AppController::setField(const QString &path, const QVariant &value) {
+    if (!m_current) return;
+    Draft &d = *m_current;
+    const QString s = value.toString();
+    const QStringList parts = path.split('.');
+    bool structural = false;
+    if (parts[0] == "fields" && parts.size() == 2) d.fields[parts[1]] = s;
+    else if (parts[0] == "legs" && parts.size() == 3) {
+        const int i = parts[1].toInt();
+        if (i < 0 || i >= d.legs.size()) return;
+        Leg &l = d.legs[i];
+        const QString &f = parts[2];
+        if (f == "transitType") l.transitType = s; else if (f == "operator") l.operatorName = s; else if (f == "number") l.number = s;
+        else if (f == "origin") l.origin = s; else if (f == "destination") l.destination = s;
+        else if (f == "departure") l.departure = s; else if (f == "arrival") l.arrival = s;
+    } else if (parts[0] == "alt" && parts.size() == 2) {
+        for (Attachment &a : d.attachments) if (a.id == parts[1]) a.alt = s;
+    } else if (path == "title") d.title = s;
+    else if (path == "content") d.content = s;
+    else if (path == "target") d.target = s;
+    else if (path == "tags") d.tags = s;
+    else if (path == "slug") d.slug = s;
+    else if (path == "visibility") { d.visibility = s; structural = true; }
+    else if (path == "channel") { d.channel = s; structural = true; }
+    else if (path == "location") d.location = s;
+    else if (path == "published") d.published = s;
+    else if (path == "remoteDraft") { d.remoteDraft = value.toBool(); structural = true; }
+    else if (path == "format") {
+        if (const auto f = Format::fromKey(s)) d.setFormat(*f);
+        structural = true;
+    } else return;
+    m_autosave.start();
+    if (structural) emit draftChanged();
+}
+
+void AppController::toggleTarget(const QString &uid) {
+    if (!m_current) return;
+    if (m_current->syndication.contains(uid)) m_current->syndication.removeAll(uid);
+    else m_current->syndication << uid;
+    m_autosave.start();
+    emit draftChanged();
+}
+
+void AppController::addLeg() {
+    if (!m_current) return;
+    m_current->legs << Leg();
+    m_autosave.start();
+    emit draftChanged();
+}
+
+void AppController::removeLeg(int index) {
+    if (!m_current || index < 0 || index >= m_current->legs.size()) return;
+    m_current->legs.removeAt(index);
+    m_autosave.start();
+    emit draftChanged();
+}
+
+QString AppController::drawingPath() const {
+    return m_store.mediaDir() + "/drawing-" + QString::number(QDateTime::currentMSecsSinceEpoch()) + ".png";
+}
+
+void AppController::addDrawing(const QString &path, const QString &alt) {
+    if (!m_current || !QFile::exists(path)) return;
+    // A note with a drawing becomes a photo post, as on iOS.
+    if (m_current->kind == PostKind::Note && m_current->editUrl.isEmpty()) prepareDraft(*m_current, PostKind::Photo, m_prefs);
+    m_current->attachments << Attachment::make(path, "image/png", alt);
+    m_store.saveDraft(*m_current);
+    emit draftChanged();
+    emit draftsChanged();
+}
+
+void AppController::removeAttachment(const QString &id) {
+    if (!m_current) return;
+    for (int i = 0; i < m_current->attachments.size(); ++i) {
+        if (m_current->attachments[i].id != id) continue;
+        const QString path = m_current->attachments[i].path;
+        if (path.startsWith(m_store.mediaDir())) QFile::remove(path);
+        m_current->attachments.removeAt(i);
+        break;
+    }
+    m_store.saveDraft(*m_current);
+    emit draftChanged();
+}
+
+QVariantList AppController::formats() const {
+    QVariantList out;
+    if (!m_current) return out;
+    for (ContentFormat f : Format::supported(m_current->kind)) out << QVariantMap{{"key", Format::key(f)}, {"title", Format::title(f)}};
+    return out;
+}
+
+QString AppController::problem() const {
+    if (!m_current) return {};
+    QString p = Payload::validate(*m_current);
+    if (p.isEmpty()) p = socialProblem();
+    return p;
+}
+
+QString AppController::requestPreview() const {
+    if (!m_current) return {};
+    QString error;
+    const QJsonObject body = m_current->editUrl.isEmpty() ? Payload::create(*m_current, m_prefs, m_config.thread, &error)
+                                                          : Payload::update(*m_current, m_prefs, &error);
+    if (!error.isEmpty()) return error;
+    QString text = QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Indented));
+    // Drawings are uploaded first; until then the preview shows where each one goes.
+    for (const Attachment &a : m_current->attachments)
+        if (!a.path.isEmpty()) text.replace(QUrl::fromLocalFile(a.path).toString(), "(" + a.filename + ", uploaded first)");
+    return "POST " + (m_account ? m_account->micropub.toString() : QString("your Micropub endpoint")) + "\n\n" + text;
+}
+
+QString AppController::publish() {
+    if (!m_current) return "Nothing to publish.";
+    if (!m_account) return "Sign in first.";
+    if (!m_current->editUrl.isEmpty() && !canUpdate()) return "Your sign-in doesn't allow editing posts. Sign in again.";
+    const QString p = problem();
+    if (!p.isEmpty()) return p;
+    m_autosave.stop();
+    m_outbox.enqueuePublish(*m_current);
+    log("queued a " + Kind::key(m_current->kind) + (m_current->editUrl.isEmpty() ? QString() : QString(" edit")));
+    say(m_online ? "Sending…" : "Saved to send when you're online.");
+    m_current.reset();
+    emit draftChanged();
+    emit draftsChanged();
+    return {};
+}
+
+void AppController::autosave() {
+    m_autosave.stop();
+    if (!m_current) return;
+    if (m_current->isBlank() && m_current->editUrl.isEmpty()) { m_store.deleteDraft(m_current->id); emit draftsChanged(); return; }
+    m_store.saveDraft(*m_current);
+    emit draftsChanged();
+}
+
+void AppController::saveDraft() {
+    autosave();
+    say("Draft saved on the tablet.");
+}
+
+void AppController::discardDraft() {
+    if (!m_current) return;
+    m_autosave.stop();
+    m_store.deleteDraft(m_current->id);
+    m_current.reset();
+    emit draftChanged();
+    emit draftsChanged();
+}
+
+void AppController::deleteDraft(const QString &id) {
+    if (m_current && m_current->id == id) { discardDraft(); return; }
+    m_store.deleteDraft(id);
+    emit draftsChanged();
+}
+
+QVariantList AppController::drafts() const {
+    QSet<QString> queued;
+    for (const OutboxItem &i : m_outbox.items()) queued << i.id;
+    QVariantList out;
+    for (const Draft &d : m_store.drafts()) {
+        if (queued.contains(d.id)) continue;
+        out << QVariantMap{{"id", d.id}, {"title", d.displayTitle()}, {"kindTitle", Kind::title(d.kind)},
+                           {"editing", !d.editUrl.isEmpty()},
+                           {"date", QLocale().toString(d.modified.toLocalTime(), "d MMM, h:mm ap")}};
+    }
+    return out;
+}
+
+QVariantList AppController::receipts() const {
+    QVariantList out;
+    for (const Receipt &r : m_receipts)
+        out << QVariantMap{{"title", r.title}, {"status", r.status}, {"url", r.url.toString()},
+                           {"date", QLocale().toString(r.date.toLocalTime(), "d MMM, h:mm ap")}};
+    return out;
+}
+
+QVariantList AppController::outbox() const {
+    QVariantList out;
+    for (const OutboxItem &i : m_outbox.items()) {
+        QString state;
+        if (i.status == "queued") state = i.attempts == 0 ? "Waiting to send" : "Waiting for a connection (" + QString::number(i.attempts) + " tries)";
+        else if (i.status == "sending") state = "Sending…";
+        else if (i.status == "held") state = "The connection dropped while sending. It may already be on your site.";
+        else state = "Your site refused it.";
+        out << QVariantMap{{"id", i.id}, {"title", i.action == "delete" ? "Delete: " + i.title : i.title}, {"status", i.status},
+                           {"state", state}, {"error", i.error}, {"action", i.action}};
+    }
+    return out;
+}
+
+// MARK: Targets, kinds and preferences
+
+QVariantList AppController::targets() const {
+    QVariantList out;
+    for (const SyndicationTarget &t : m_config.targets) {
+        const auto s = Social::forTarget(t);
+        out << QVariantMap{{"uid", t.uid}, {"name", t.name}, {"service", s ? Social::key(*s) : QString()}};
+    }
+    return out;
+}
+
+QStringList AppController::visibilityOptions() const {
+    return m_config.visibility.isEmpty() ? QStringList{"public", "unlisted", "private"} : m_config.visibility;
+}
+
+QVariantList AppController::kinds() const {
+    QVariantList out;
+    for (PostKind k : m_prefs.visibleKinds()) out << QVariantMap{{"key", Kind::key(k)}, {"title", Kind::title(k)}};
+    return out;
+}
+
+QVariantList AppController::allKinds() const {
+    QVariantList out;
+    for (PostKind k : Kind::all()) {
+        QVariantList formats;
+        for (ContentFormat f : Format::supported(k)) formats << QVariantMap{{"key", Format::key(f)}, {"title", Format::title(f)}};
+        const auto f = m_prefs.formatFor(k);
+        out << QVariantMap{{"key", Kind::key(k)}, {"title", Kind::title(k)}, {"hidden", m_prefs.hiddenKinds.contains(k)},
+                           {"formats", formats}, {"format", f ? Format::key(*f) : QString()}};
+    }
+    return out;
+}
+
+QVariantMap AppController::prefs() const {
+    QVariantMap m = mapOf(m_prefs.toJson());
+    m["format"] = Format::key(m_prefs.format);
+    const QJsonObject ui = m_store.readJson("ui.json");
+    m["typingMode"] = ui["typingMode"].toString("default");
+    m["drawingMode"] = ui["drawingMode"].toString("Pen");
+    return m;
+}
+
+void AppController::setPref(const QString &name, const QVariant &value) {
+    if (name == "typingMode" || name == "drawingMode") {
+        QJsonObject ui = m_store.readJson("ui.json");
+        ui[name] = value.toString();
+        m_store.writeJson("ui.json", ui);
+    } else {
+        if (name == "slugField") m_prefs.slugField = value.toString();
+        else if (name == "syndicationField") m_prefs.syndicationField = value.toString();
+        else if (name == "htmlContent") m_prefs.htmlContent = value.toBool();
+        else if (name == "weightUnit") m_prefs.weightUnit = value.toString();
+        else if (name == "format") { if (auto f = Format::fromKey(value.toString())) m_prefs.format = *f; }
+        else return;
+        m_store.savePreferences(m_prefs);
+        m_outbox.setPreferences(m_prefs);
+    }
+    emit prefsChanged();
+}
+
+void AppController::setKindHidden(const QString &kind, bool hidden) {
+    const auto k = Kind::fromKey(kind);
+    if (!k) return;
+    m_prefs.hiddenKinds.removeAll(*k);
+    if (hidden) m_prefs.hiddenKinds << *k;
+    m_store.savePreferences(m_prefs);
+    emit prefsChanged();
+}
+
+void AppController::setKindFormat(const QString &kind, const QString &format) {
+    const auto k = Kind::fromKey(kind);
+    const auto f = Format::fromKey(format);
+    if (!k || !f) return;
+    m_prefs.formatOverrides[*k] = *f;
+    m_store.savePreferences(m_prefs);
+    m_outbox.setPreferences(m_prefs);
+    emit prefsChanged();
+}
+
+// MARK: Social text
+
+std::optional<SocialService> AppController::serviceFor(const QString &uid) const {
+    for (const SyndicationTarget &t : m_config.targets) if (t.uid == uid) return Social::forTarget(t);
+    return std::nullopt;
+}
+
+QString AppController::likelyLink() const {
+    return Social::likelyLink(m_account ? m_account->me : QUrl());
+}
+
+QVariantList AppController::socialTargets() const {
+    QVariantList out;
+    if (!m_current) return out;
+    for (const SyndicationTarget &t : m_config.targets) {
+        if (!m_current->syndication.contains(t.uid)) continue;
+        const auto s = Social::forTarget(t);
+        if (!s) continue;
+        out << QVariantMap{{"uid", t.uid}, {"name", t.name}, {"service", Social::key(*s)}, {"limit", Social::limit(*s, m_config.thread)}};
+    }
+    return out;
+}
+
+QVariantMap AppController::social() const {
+    if (!m_current) return {};
+    const SocialCopy c = m_current->socialCopy.value_or(SocialCopy());
+    QVariantMap targets;
+    for (auto it = c.targets.begin(); it != c.targets.end(); ++it) targets[it.key()] = it.value();
+    return {{"shared", c.shared}, {"targets", targets}, {"separate", c.separate}, {"linkBack", c.linkBack}};
+}
+
+void AppController::setSocial(const QString &uid, const QStringList &posts) {
+    if (!m_current) return;
+    SocialCopy c = m_current->socialCopy.value_or(SocialCopy());
+    c.set(posts, uid);
+    m_current->socialCopy = c.isEmpty() ? std::nullopt : std::optional<SocialCopy>(c);
+    m_autosave.start();
+}
+
+void AppController::setSocialOption(const QString &name, bool value) {
+    if (!m_current) return;
+    SocialCopy c = m_current->socialCopy.value_or(SocialCopy());
+    if (name == "separate") c.separate = value;
+    else if (name == "linkBack") c.linkBack = value;
+    m_current->socialCopy = c;
+    m_autosave.start();
+    emit draftChanged();
+}
+
+// For each post of a thread: its count and whether it fits. The last one counts the link back to the post.
+QVariantList AppController::socialCounts(const QString &uid, const QStringList &posts) const {
+    QVariantList out;
+    const auto s = serviceFor(uid);
+    if (!s) return out;
+    const int limit = Social::limit(*s, m_config.thread);
+    const bool linking = !m_current || m_current->socialCopy.value_or(SocialCopy()).linkBack;
+    for (int i = 0; i < posts.size(); ++i) {
+        const bool last = i == posts.size() - 1;
+        const int n = last && linking ? Social::countLinking(posts[i], *s, likelyLink()) : Social::count(posts[i], *s);
+        out << QVariantMap{{"count", n}, {"limit", limit}, {"fits", n <= limit}};
+    }
+    return out;
+}
+
+int AppController::defaultSocialCount(const QString &uid) const {
+    const auto s = serviceFor(uid);
+    if (!s || !m_current) return 0;
+    return Social::defaultCount(m_current->title, m_current->content, likelyLink(), *s);
+}
+
+QStringList AppController::splitSocial(const QString &uid, const QString &text) const {
+    const auto s = serviceFor(uid);
+    if (!s) return {text};
+    const int limit = Social::limit(*s, m_config.thread);
+    const SocialService service = *s;
+    return Social::split(text, [limit, service](const QString &t) { return Social::count(t, service) <= limit; }, likelyLink());
+}
+
+QString AppController::socialProblem() const {
+    if (!m_current || !m_current->socialCopy || !m_config.thread) return {};
+    return Social::problem(*m_current->socialCopy, m_current->syndication, *m_config.thread);
+}
+
+// MARK: Queue
+
+void AppController::sendNow() { m_outbox.process(true); }
+void AppController::retry(const QString &id) { m_outbox.retry(id); }
+void AppController::returnToDrafts(const QString &id) {
+    m_outbox.returnToDrafts(id);
+    emit draftsChanged();
+}

@@ -1,0 +1,43 @@
+---
+title: reMarkable
+description: Otso for the reMarkable 2, a Micropub client for writing, drawing and editing posts on e-ink, with an offline queue.
+sidebar:
+  order: 6
+  badge:
+    text: In progress
+    variant: default
+banner:
+  content: |
+    <strong>In progress.</strong> The reMarkable app passes its tests on a computer and is being tried on a tablet. <a href="/overview/key-capabilities/">See what works today</a>.
+---
+
+Otso for reMarkable is a Micropub client for the reMarkable 2. It loads your posts, edits them, and publishes new ones of every type the [iPhone app](/reference/apps/ios/) has, written with the Type Folio or drawn with the Marker. It has the iPhone app's publishing features but not its archive. The code is in [`packages/otso-remarkable`](https://github.com/otso-run/otso/tree/main/packages/otso-remarkable).
+
+It is a standalone app built with reMarkable's official Qt Quick SDK. While it's open, the tablet's own interface is stopped, and quitting brings it back.
+
+## Writing offline
+
+Drafts are saved on the tablet as you type. When you publish, edit or delete a post, it goes into a queue on the tablet and is sent when your site can be reached, retrying with backoff. If the connection drops while a post is being sent, it is held rather than sent again, so it can't be published twice; you choose whether to send it again or move it back to drafts.
+
+## Drawings
+
+Draw opens a full-screen canvas that uses the tablet's fast Pen refresh, so lines appear as you draw. The Marker's eraser end erases. The drawing is cropped to what you drew, uploaded to your site's media endpoint when the post is sent, and added with your alt text.
+
+## Signing in
+
+Passkeys can't be used on the tablet itself, so signing in happens in a browser on your computer or phone. The tablet's Sign in screen shows an address, such as `http://10.11.99.1:8418` over USB, and a six-digit code. In the browser you enter the code, then either sign in with your website through IndieAuth or paste an access token. After IndieAuth, your site sends the browser to `https://www.otso.run/app/remarkable/`, which hands it back to the tablet on your local network; that page only forwards to private network addresses. The token is kept only on the tablet.
+
+## Keyboard
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+N | New note |
+| Ctrl+Enter | Publish |
+| Ctrl+S | Save draft |
+| Ctrl+D | Details |
+| Ctrl+P | Draw |
+| Ctrl+F | Search posts |
+| Esc or Ctrl+W | Back |
+| Ctrl+Q | Quit |
+
+Building and installing are described in the package's [README](https://github.com/otso-run/otso/tree/main/packages/otso-remarkable#readme).

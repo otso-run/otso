@@ -1,0 +1,82 @@
+import QtQuick
+
+// One screen: a bar with Back, a title and actions, then content that pages up and down.
+// Paging instead of smooth scrolling suits e-ink: each page is one clean redraw.
+Item {
+    id: root
+    property string title
+    property bool back: true
+    property alias actions: actionRow.data
+    default property alias content: body.data
+    property alias flick: flick
+    property int bodySpacing: Theme.gap
+    signal backTapped()
+
+    Rectangle {
+        id: bar
+        width: parent.width
+        height: Theme.tap + 2 * 16
+        color: Theme.paper
+        Row {
+            id: lead
+            x: Theme.pad
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Theme.gap
+            Btn { visible: root.back; text: "‹ Back"; onClicked: root.backTapped() }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.title
+                font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true
+                elide: Text.ElideRight
+                width: Math.min(implicitWidth, root.width - actionRow.width - 3 * Theme.pad - (root.back ? 200 : 0))
+            }
+        }
+        Row {
+            id: actionRow
+            anchors.right: parent.right; anchors.rightMargin: Theme.pad
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 14
+        }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Theme.border; color: Theme.ink }
+    }
+
+    Flickable {
+        id: flick
+        anchors { top: bar.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+        anchors.leftMargin: Theme.pad; anchors.rightMargin: Theme.pad + (pager.visible ? pager.width + 12 : 0)
+        contentWidth: width
+        contentHeight: body.implicitHeight + 2 * Theme.pad
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        flickDeceleration: 100000
+        function page(dir) {
+            contentY = Math.max(0, Math.min(contentHeight - height, contentY + dir * (height - 120)))
+        }
+        Column {
+            id: body
+            y: Theme.pad
+            width: flick.width
+            spacing: root.bodySpacing
+        }
+    }
+
+    Column {
+        id: pager
+        visible: flick.contentHeight > flick.height + 4
+        anchors.right: parent.right; anchors.rightMargin: 12
+        anchors.top: flick.top; anchors.topMargin: Theme.pad
+        spacing: 12
+        Btn { text: "▲"; small: true; enabled: flick.contentY > 0; onClicked: flick.page(-1) }
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: Math.floor(flick.contentY / Math.max(1, flick.height - 120)) + 1 + "/" + Math.ceil((flick.contentHeight - 120) / Math.max(1, flick.height - 120))
+            font.family: Theme.sans; font.pixelSize: Theme.small
+        }
+        Btn { text: "▼"; small: true; enabled: flick.contentY < flick.contentHeight - flick.height - 1; onClicked: flick.page(1) }
+    }
+
+    Keys.onPressed: (event) => {
+        if (event.key === Qt.Key_PageDown) { flick.page(1); event.accepted = true }
+        else if (event.key === Qt.Key_PageUp) { flick.page(-1); event.accepted = true }
+    }
+}

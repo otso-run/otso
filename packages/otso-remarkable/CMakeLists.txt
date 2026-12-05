@@ -16,14 +16,23 @@ target_include_directories(otso_core PUBLIC src/core)
 target_link_libraries(otso_core PUBLIC Qt6::Core Qt6::Network)
 
 if(OTSO_APP)
-qt_add_executable(otso src/app/main.cpp src/app/appcontroller.cpp src/app/pencanvas.cpp src/app/fastmode.cpp)
+qt_add_executable(otso src/app/main.cpp)
+# The QML files live in src/app/qml but are served from the module's root, so they find the C++ types.
+file(GLOB OTSO_QML RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} src/app/qml/*.qml)
+foreach(f ${OTSO_QML})
+  get_filename_component(n ${f} NAME)
+  set_source_files_properties(${f} PROPERTIES QT_RESOURCE_ALIAS ${n})
+endforeach()
+set_source_files_properties(src/app/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(otso URI Otso VERSION 1.0
+  SOURCES
+    src/app/appcontroller.h src/app/appcontroller.cpp src/app/pencanvas.h src/app/pencanvas.cpp
+    src/app/fastmode.h src/app/fastmode.cpp
   QML_FILES
     src/app/qml/Main.qml src/app/qml/Theme.qml src/app/qml/Btn.qml src/app/qml/Field.qml src/app/qml/Area.qml
     src/app/qml/HomePage.qml src/app/qml/ComposerPage.qml src/app/qml/DetailsPage.qml src/app/qml/DrawingPage.qml
     src/app/qml/SettingsPage.qml src/app/qml/SignInPage.qml src/app/qml/OutboxPage.qml src/app/qml/SocialPage.qml
-    src/app/qml/PostPage.qml src/app/qml/Choice.qml)
-set_source_files_properties(src/app/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+    src/app/qml/PostPage.qml src/app/qml/Choice.qml src/app/qml/Cursor.qml src/app/qml/Toggle.qml src/app/qml/Page.qml)
 target_include_directories(otso PRIVATE src/app)
 target_compile_definitions(otso PRIVATE OTSO_VERSION="${PROJECT_VERSION}")
 target_link_libraries(otso PRIVATE otso_core Qt6::Quick)

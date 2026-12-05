@@ -150,24 +150,33 @@ void SetupServer::handle(QTcpSocket *socket, const Request &req) {
 
 void SetupServer::tokenSignIn(QTcpSocket *socket, const QString &site, const QString &token) {
     QPointer<QTcpSocket> s(socket);
+    checkToken(site, token, [this, s](std::optional<Account> account, QString token, QString error) {
+        if (!account) { reply(s, 400, form(error)); return; }
+        reply(s, 200, page("Signed in", "<p>Your reMarkable is signed in to <b>" + HTML::escape(account->me.host()) + "</b>. You can close this page.</p>"));
+        emit signedIn(*account, token);
+    });
+}
+
+void SetupServer::checkToken(const QString &site, const QString &token, std::function<void(std::optional<Account>, QString, QString)> done) {
     QString err;
     const auto me = WebURL::site(site, &err);
-    if (!me || token.isEmpty()) { reply(s, 400, form(token.isEmpty() ? "Paste a token." : err)); return; }
-    if (!Net::secure(*me)) { reply(s, 400, form("Token sign-in needs an https site.")); return; }
+    const QString t = token.trimmed();
+    if (!me || t.isEmpty()) { done(std::nullopt, {}, t.isEmpty() ? "Paste a token." : err); return; }
+    if (!Net::secure(*me)) { done(std::nullopt, {}, "Token sign-in needs an https site."); return; }
     emit status("Checking the token…");
-    m_http->get(*me, [this, s, me, token](const Response &r) {
-        if (auto e = Net::check(r)) { reply(s, 400, form(e->message)); emit status(e->message); return; }
+    m_http->get(*me, [this, me, t, done](const Response &r) {
+        if (auto e = Net::check(r)) { emit status(e->message); done(std::nullopt, {}, e->message); return; }
         const auto links = Discovery::parse(QString::fromUtf8(r.body), r.header("link"), r.url.isEmpty() ? *me : r.url);
         const QUrl endpoint = links.value("micropub");
-        if (endpoint.isEmpty() || !Net::secure(endpoint)) { reply(s, 400, form("No Micropub endpoint found on this site.")); return; }
+        if (endpoint.isEmpty() || !Net::secure(endpoint)) { done(std::nullopt, {}, "No Micropub endpoint found on this site."); return; }
         Account account;
         account.me = *me; account.micropub = endpoint; account.tokenEndpoint = links.value("token_endpoint");
         account.scope = "create update delete media draft";
         // q=config proves the token works before it is kept.
-        MicropubClient(m_http, endpoint, token).configuration([this, s, account, token](std::optional<ServerConfig> config, QString error) {
-            if (!config) { reply(s, 400, form(error)); emit status(error); return; }
-            reply(s, 200, page("Signed in", "<p>Your reMarkable is signed in to <b>" + HTML::escape(account.me.host()) + "</b>. You can close this page.</p>"));
-            emit signedIn(account, token);
+        MicropubClient(m_http, endpoint, t).configuration([this, account, t, done](std::optional<ServerConfig> config, QString error) {
+            if (!config) { emit status(error); done(std::nullopt, {}, error); return; }
+            emit status("Signed in.");
+            done(account, t, {});
         });
     });
 }
