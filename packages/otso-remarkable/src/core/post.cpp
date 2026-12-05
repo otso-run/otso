@@ -10,6 +10,16 @@
 
 QMap<QString, QString> editableValuesFor(const Draft &d);
 
+// A picture's type from its address: a drawing is a .png, most photos .jpg.
+static QString imageType(const QString &link) {
+    const QString ext = QUrl(link).path().section('.', -1).toLower();
+    if (ext == "png") return "image/png";
+    if (ext == "gif") return "image/gif";
+    if (ext == "webp") return "image/webp";
+    if (ext == "svg") return "image/svg+xml";
+    return "image/jpeg";
+}
+
 namespace MF2 {
 QString text(const QJsonValue &value) {
     const QJsonValue first = value.isArray() ? value.toArray().first() : value;
@@ -86,7 +96,7 @@ std::optional<Draft> draftFromSource(const QJsonObject &value, const QUrl &url, 
             const QString link = v.isString() ? v.toString() : v.toObject()["value"].toString();
             if (link.isEmpty()) continue;
             Attachment a;
-            a.id = link; a.filename = QUrl(link).fileName(); a.mimeType = "image/jpeg";
+            a.id = link; a.filename = QUrl(link).fileName(); a.mimeType = imageType(link);
             a.alt = v.toObject()["alt"].toString(); a.remoteUrl = QUrl(link);
             d.attachments << a;
         }

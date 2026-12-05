@@ -653,6 +653,12 @@ QString AppController::publish() {
     if (!m_current->editUrl.isEmpty() && !canUpdate()) return "Your sign-in doesn't allow editing posts. Sign in again.";
     const QString p = problem();
     if (!p.isEmpty()) return p;
+    if (!m_current->editUrl.isEmpty()) {
+        // An edit with no changes isn't sent at all (it used to land in the outbox as a failure).
+        QString error;
+        Payload::update(*m_current, m_prefs, &error);
+        if (error == "Nothing has changed.") return "Nothing has changed, so there's nothing to update. Drawings already on the post can't be redrawn here yet: add a new drawing and remove the old one.";
+    }
     m_autosave.stop();
     m_outbox.enqueuePublish(*m_current);
     log("queued a " + Kind::key(m_current->kind) + (m_current->editUrl.isEmpty() ? QString() : QString(" edit")));
@@ -740,7 +746,7 @@ QVariantList AppController::outbox() const {
         if (i.status == "queued") state = i.attempts == 0 ? "Waiting to send" : "Waiting for a connection (" + QString::number(i.attempts) + " tries)";
         else if (i.status == "sending") state = "Sending…";
         else if (i.status == "held") state = "The connection dropped while sending. It may already be on your site.";
-        else state = "Your site refused it.";
+        else state = i.error.contains("HTTP") || i.error.contains("site") ? "Your site refused it." : "Not sent.";
         out << QVariantMap{{"id", i.id}, {"title", i.action == "delete" ? "Delete: " + i.title : i.title}, {"status", i.status},
                            {"state", state}, {"error", i.error}, {"action", i.action}};
     }
