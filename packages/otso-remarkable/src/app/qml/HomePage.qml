@@ -98,8 +98,25 @@ Page {
         }
         Btn { text: App.syncing ? "Loading…" : "Refresh"; small: true; enabled: !App.syncing; anchors.verticalCenter: parent.verticalCenter; onClicked: App.sync() }
     }
+    // While posts load: a plain count, and an outlined bar filled in black when the total can be estimated.
+    Column {
+        width: parent.width
+        spacing: 10
+        visible: App.signedIn && App.syncing
+        Text { text: App.syncText; font.family: Theme.sans; font.pixelSize: Theme.body }
+        Rectangle {
+            visible: App.syncExpected > 0
+            width: parent.width; height: 20
+            border.width: Theme.border; border.color: Theme.ink
+            Rectangle {
+                x: 4; y: 4; height: parent.height - 8
+                width: (parent.width - 8) * Math.min(1, App.syncLoaded / Math.max(1, App.syncExpected))
+                color: Theme.ink
+            }
+        }
+    }
     Text {
-        visible: App.signedIn
+        visible: App.signedIn && !App.syncing
         text: App.libraryNote + (App.query ? " · " + App.posts.length + " match" : "")
         font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
     }

@@ -194,10 +194,18 @@ void AppController::refreshConfig() {
 void AppController::sync() {
     if (!m_account || m_syncing) return;
     m_syncing = true;
+    m_syncLoaded = 0;
+    m_syncExpected = m_library.posts.size(); // the last sync's count, as an estimate: Micropub gives no total
+    m_syncTimer.start();
+    log(QString("sync started, %1 posts last time").arg(m_syncExpected));
     emit libraryChanged();
     refreshConfig();
     const MicropubClient client(&m_http, m_account->micropub, m_token);
-    LibrarySync::fetch(&m_http, client, m_account->me, {}, [](const QList<Post> &) {}, [this](LibrarySync::Result r) {
+    LibrarySync::fetch(&m_http, client, m_account->me, {}, [this](const QList<Post> &page) {
+        // One update per page of posts, so the screen redraws a few times, not constantly.
+        m_syncLoaded += page.size();
+        emit syncProgress();
+    }, [this](LibrarySync::Result r) {
         m_syncing = false;
         if (!r.error.isEmpty() && r.posts.isEmpty()) {
             log("sync: " + r.error);
@@ -208,7 +216,7 @@ void AppController::sync() {
         // A feed only has recent posts, so older ones already on the tablet are kept.
         m_library.replace(r.posts, r.source, r.source == "feed" || !r.finished, r.finished && r.source == "micropub");
         m_store.saveLibrary(m_library);
-        log(QString("sync: %1 posts from %2").arg(r.posts.size()).arg(r.source));
+        log(QString("sync: %1 posts from %2 in %3 s").arg(r.posts.size()).arg(r.source).arg(m_syncTimer.elapsed() / 1000));
         emit libraryChanged();
     });
 }
@@ -246,8 +254,16 @@ QVariantList AppController::posts() const {
     return out;
 }
 
+QString AppController::syncText() const {
+    if (!m_syncing) return {};
+    const QLocale l;
+    if (m_syncExpected > 0 && m_syncLoaded <= m_syncExpected)
+        return QString("Loading posts… %1 of about %2").arg(l.toString(m_syncLoaded), l.toString(m_syncExpected));
+    return QString("Loading posts… %1").arg(l.toString(m_syncLoaded));
+}
+
 QString AppController::libraryNote() const {
-    if (m_syncing) return "Loading posts…";
+    if (m_syncing) return syncText();
     if (m_library.posts.isEmpty()) return m_account ? "No posts yet." : QString();
     QString s = QString("%1 posts").arg(m_library.posts.size());
     if (m_library.source == "feed") s += " (recent posts from your feed)";

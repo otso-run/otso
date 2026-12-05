@@ -3,6 +3,7 @@
 #include "outbox.h"
 #include "setupserver.h"
 #include "store.h"
+#include <QElapsedTimer>
 #include <QFile>
 #include <QObject>
 #include <QTimer>
@@ -30,6 +31,10 @@ class AppController : public QObject {
     Q_PROPERTY(int postCount READ postCount NOTIFY libraryChanged)
     Q_PROPERTY(QString libraryNote READ libraryNote NOTIFY libraryChanged)
     Q_PROPERTY(bool syncing READ syncing NOTIFY libraryChanged)
+    // While posts load: how many have arrived, and the last sync's total as an estimate (0 if unknown).
+    Q_PROPERTY(int syncLoaded READ syncLoaded NOTIFY syncProgress)
+    Q_PROPERTY(int syncExpected READ syncExpected NOTIFY libraryChanged)
+    Q_PROPERTY(QString syncText READ syncText NOTIFY syncProgress)
 
     Q_PROPERTY(QVariantList drafts READ drafts NOTIFY draftsChanged)
     Q_PROPERTY(QVariantList receipts READ receipts NOTIFY draftsChanged)
@@ -78,6 +83,9 @@ public:
     int postCount() const { return m_library.posts.size(); }
     QString libraryNote() const;
     bool syncing() const { return m_syncing; }
+    int syncLoaded() const { return m_syncLoaded; }
+    int syncExpected() const { return m_syncExpected; }
+    QString syncText() const;
 
     QVariantList drafts() const;
     QVariantList receipts() const;
@@ -178,6 +186,7 @@ signals:
     void configChanged();
     void prefsChanged();
     void noticeChanged();
+    void syncProgress();
     // The post asked for with editPost is ready in the composer.
     void postOpened();
 
@@ -201,6 +210,8 @@ private:
     QList<Receipt> m_receipts;
     std::optional<Draft> m_current;
     QTimer m_autosave, m_tick;
+    QElapsedTimer m_syncTimer;
+    int m_syncLoaded = 0, m_syncExpected = 0;
     QString m_query, m_notice, m_setupStatus;
     bool m_syncing = false, m_loadingPost = false, m_online = true;
     QFile m_log;
