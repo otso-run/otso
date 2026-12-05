@@ -101,7 +101,16 @@ bool PenCanvas::savePng(const QString &path) {
     if (m_image.isNull()) return false;
     QDir().mkpath(QFileInfo(path).absolutePath());
     QRect crop = m_ink.isEmpty() ? m_image.rect() : m_ink.adjusted(-24, -24, 24, 24).intersected(m_image.rect());
-    return m_image.copy(crop).save(path, "PNG");
+    // Transparent, not white: black ink whose opacity is how dark the pen drew, so a drawing sits on
+    // any page colour (a site's dark mode too).
+    const QImage paper = m_image.copy(crop);
+    QImage out(paper.size(), QImage::Format_ARGB32);
+    for (int y = 0; y < paper.height(); ++y) {
+        const uchar *in = paper.constScanLine(y);
+        auto *px = reinterpret_cast<QRgb *>(out.scanLine(y));
+        for (int x = 0; x < paper.width(); ++x) px[x] = qRgba(0, 0, 0, 255 - in[x]);
+    }
+    return out.save(path, "PNG");
 }
 
 // For screenshots and tests on a computer, where there is no pen: draws a line in item coordinates.
