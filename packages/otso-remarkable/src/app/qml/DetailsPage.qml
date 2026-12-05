@@ -99,13 +99,9 @@ Page {
         spacing: 10
         visible: App.targets.length > 0 && !App.editing
         Text { text: "Also post to"; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
-        Flow {
-            width: parent.width
-            spacing: 12
-            Repeater {
-                model: App.targets
-                Btn { small: true; text: modelData.name; checked: (d.syndication || []).indexOf(modelData.uid) >= 0; onClicked: App.toggleTarget(modelData.uid) }
-            }
+        Repeater {
+            model: App.targets
+            Toggle { text: modelData.name; checked: (d.syndication || []).indexOf(modelData.uid) >= 0; onToggled: App.toggleTarget(modelData.uid) }
         }
         Text {
             visible: d.visibility && d.visibility !== "public" && (d.syndication || []).length > 0
