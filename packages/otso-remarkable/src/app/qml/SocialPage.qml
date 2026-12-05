@@ -42,6 +42,9 @@ Page {
             property var posts: root.postsFor(uid)
             property int revision: 0
             function save() { App.setSocial(uid, posts); revision++ }
+            // Changes go through the editor: a change that shrinks the list destroys the delegate whose
+            // button started it, so code left in that delegate's handler would never run (and save would be lost).
+            function replace(i, count, parts) { const p = posts.slice(); p.splice.apply(p, [i, count].concat(parts)); posts = p; save() }
             function countText(i) {
                 revision
                 const uids = uid ? [uid] : root.targets.map(function (t) { return t.uid })
@@ -69,23 +72,21 @@ Page {
                         boxHeight: 220
                         label: editor.posts.length > 1 ? "Post " + (i + 1) : ""
                         text: editor.posts[i]
-                        onEdited: (t) => { const p = editor.posts.slice(); p[i] = t; editor.posts = p; editor.save() }
+                        onEdited: (t) => editor.replace(i, 1, [t])
                     }
                     Row {
                         spacing: Theme.gap
                         Text { anchors.verticalCenter: parent.verticalCenter; text: editor.countText(i); font.family: Theme.sans; font.pixelSize: Theme.small; font.bold: text.indexOf("too long") >= 0 }
                         Btn { small: true; visible: App.threads && editor.countText(i).indexOf("too long") >= 0; text: "Split into a thread"
                               onClicked: {
-                                  const parts = App.splitSocial(editor.uid || root.targets[0].uid, editor.posts[i])
-                                  const p = editor.posts.slice(0, i).concat(parts).concat(editor.posts.slice(i + 1))
-                                  editor.posts = p; editor.save()
+                                  editor.replace(i, 1, App.splitSocial(editor.uid || root.targets[0].uid, editor.posts[i]))
                               } }
                         Btn { small: true; visible: editor.posts.length > 1; text: "Remove"
-                              onClicked: { const p = editor.posts.slice(); p.splice(i, 1); editor.posts = p; editor.save() } }
+                              onClicked: editor.replace(i, 1, []) }
                     }
                 }
             }
-            Btn { small: true; visible: App.threads; text: "Add a post to the thread"; onClicked: { editor.posts = editor.posts.concat([""]); editor.save() } }
+            Btn { small: true; visible: App.threads; text: "Add a post to the thread"; onClicked: editor.replace(editor.posts.length, 0, [""]) }
         }
     }
     Text {
