@@ -3,8 +3,8 @@
 #include <QTextDocument>
 #include <private/qquicktextedit_p_p.h>
 #include <private/qquickwindow_p.h>
-#include <private/qsgabstractsoftwarerenderer_p.h>
-#include <private/qsgsoftwarerenderablenode_p.h>
+#include <private/qsgabstractrenderer_p.h>
+#include <QSGTransformNode>
 
 static bool boostOff() { return qEnvironmentVariableIsSet("OTSO_NO_TEXTBOOST"); }
 
@@ -53,35 +53,62 @@ void FastTextEdit::textChanged() {
 }
 
 namespace {
-struct Seen { QSGSoftwareRenderableNode *renderable; QRect rect; bool dirty; };
-void collect(QSGNode *n, QSGAbstractSoftwareRenderer *r, QHash<QSGNode *, Seen> &out) {
-    for (QSGNode *c = n->firstChild(); c; c = c->nextSibling()) {
-        if (auto *rn = r->renderableNode(c)) out.insert(c, {rn, rn->boundingRectMax(), rn->isDirty()});
-        collect(c, r, out);
-    }
-}
-void settle(QSGNode *n, QSGAbstractSoftwareRenderer *r, const QHash<QSGNode *, Seen> &before) {
-    for (QSGNode *c = n->firstChild(); c; c = c->nextSibling()) {
-        const auto it = before.constFind(c);
-        if (it != before.constEnd() && !it->dirty) {
-            auto *rn = r->renderableNode(c);
-            // The same node, in the same place, that only got marked by the root's setMatrix().
-            if (rn == it->renderable && rn->isDirty() && rn->boundingRectMax() == it->rect)
-                rn->subtractDirtyRegion(QRegion(it->rect));
-        }
-        settle(c, r, before);
-    }
-}
+// QSGRootNode keeps its renderers in a private list; this reaches it without changing Qt's headers
+// (an explicit instantiation may name a private member).
+struct RootRenderers { using type = QList<QSGAbstractRenderer *> QSGRootNode::*; friend type renderersOf(RootRenderers); };
+template <typename Tag, typename Tag::type M> struct Reach { friend typename Tag::type renderersOf(Tag) { return M; } };
+template struct Reach<RootRenderers, &QSGRootNode::m_renderers>;
+
+// nodeChanged() is protected; a pointer to it, taken inside a subclass, calls any renderer's.
+struct Call : QSGAbstractRenderer {
+    static void forward(QSGAbstractRenderer *r, QSGNode *n, QSGNode::DirtyState s) { (r->*(&Call::nodeChanged))(n, s); }
+};
 }
 
+// Stands in for the window's renderers while TextEdit updates its nodes: passes every change on,
+// except a setMatrix() that left a node exactly where it was. Works with any renderer, including
+// reMarkable's own (libqsgepaper), which doesn't share Qt's software renderer's classes.
+class MatrixFilter : public QSGAbstractRenderer {
+public:
+    QList<QSGAbstractRenderer *> real;
+    QHash<QSGNode *, QMatrix4x4> before;
+    int dropped = 0;
+    void renderScene() override {}
+protected:
+    void nodeChanged(QSGNode *n, QSGNode::DirtyState s) override {
+        if (s == QSGNode::DirtyMatrix) {
+            const auto it = before.constFind(n);
+            if (it != before.constEnd() && *it == static_cast<QSGTransformNode *>(n)->matrix()) { ++dropped; return; }
+        }
+        for (QSGAbstractRenderer *r : std::as_const(real)) Call::forward(r, n, s);
+    }
+};
+
+FastTextEdit::~FastTextEdit() = default;
+
 QSGNode *FastTextEdit::updatePaintNode(QSGNode *old, UpdatePaintNodeData *data) {
-    QSGAbstractSoftwareRenderer *r = nullptr;
-    if (m_boost && old && window())
-        r = dynamic_cast<QSGAbstractSoftwareRenderer *>(QQuickWindowPrivate::get(window())->renderer);
-    if (!r) return QQuickTextEdit::updatePaintNode(old, data);
-    QHash<QSGNode *, Seen> before;
-    collect(old, r, before);
+    QSGRootNode *root = nullptr;
+    if (m_boost && old && old->type() == QSGNode::TransformNodeType) {
+        for (QSGNode *p = old->parent(); p; p = p->parent()) {
+            if (p->type() != QSGNode::RootNodeType) continue;
+            if (root) { root = nullptr; break; }   // nested roots (a layer): leave it to Qt
+            root = static_cast<QSGRootNode *>(p);
+        }
+    }
+    if (!root) return QQuickTextEdit::updatePaintNode(old, data);
+
+    if (!m_filter) m_filter = std::make_unique<MatrixFilter>();
+    m_filter->before.clear();
+    m_filter->before.insert(old, static_cast<QSGTransformNode *>(old)->matrix());
+    for (QSGNode *c = old->firstChild(); c; c = c->nextSibling())
+        if (c->type() == QSGNode::TransformNodeType) m_filter->before.insert(c, static_cast<QSGTransformNode *>(c)->matrix());
+
+    auto &renderers = root->*renderersOf(RootRenderers());
+    m_filter->real = renderers;
+    renderers = { m_filter.get() };
     QSGNode *node = QQuickTextEdit::updatePaintNode(old, data);
-    if (node == old) settle(node, r, before);
+    renderers = m_filter->real;
+    m_filter->before.clear();
+    if (++m_updates == 20) qInfo("text boost: on, %d unmoved text nodes not redrawn in the first 20 updates", m_filter->dropped);
     return node;
 }
