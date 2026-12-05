@@ -269,7 +269,8 @@ QString callbackCode(const QUrlQuery &query, const Pending &pending, QString *er
         if (names.contains(item.first)) return fail("Sign-in returned duplicate parameters.");
         names.insert(item.first);
     }
-    if (query.queryItemValue("state") != pending.state) return fail("Sign-in state did not match. Please try again.");
+    // Fully decoded: browsers and sites send the "~" before the tablet's address as %7E.
+    if (query.queryItemValue("state", QUrl::FullyDecoded) != pending.state) return fail("Sign-in state did not match. Please try again.");
     if (!pending.config.issuer.isEmpty() && query.queryItemValue("iss", QUrl::FullyDecoded) != pending.config.issuer)
         return fail("Sign-in returned an unexpected authorization server.");
     if (query.hasQueryItem("error")) return fail("Your site declined sign-in.");

@@ -3,6 +3,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QSignalSpy>
+#include <QTcpSocket>
 #include <QtTest>
 
 class SetupTest : public QObject {
@@ -53,12 +54,14 @@ private slots:
         QVERIFY(q.queryItemValue("state").endsWith(QString("~127.0.0.1:%1").arg(server.port())));
         QCOMPARE(q.queryItemValue("redirect_uri", QUrl::FullyDecoded), QString("https://www.otso.run/app/remarkable/"));
         // The relay page on otso.run would now send the browser here.
-        QUrl callback = base.resolved(QUrl("/callback"));
-        QUrlQuery cq; cq.addQueryItem("code", "abc"); cq.addQueryItem("state", q.queryItemValue("state"));
-        callback.setQuery(cq);
-        QNetworkReply *r = nam.get(QNetworkRequest(callback));
+        // As a browser sends it: the "~" percent-encoded, which QUrl would otherwise normalise away.
+        const QString state = q.queryItemValue("state", QUrl::FullyDecoded);
+        QTcpSocket raw;
+        raw.connectToHost(QHostAddress::LocalHost, server.port());
+        QVERIFY(raw.waitForConnected(3000));
+        raw.write("GET /callback?code=abc&state=" + QUrl::toPercentEncoding(state, "", "~") + " HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        QVERIFY(QUrl::toPercentEncoding(state, "", "~").contains("%7E"));
         QTRY_COMPARE(signedIn.count(), 1);
-        r->deleteLater();
     }
     void tooManyWrongCodesLocksOut() {
         SetupServer server(&http);
