@@ -5,6 +5,11 @@
 #include "text.h"
 #include <QCoreApplication>
 #include <QDir>
+#include <QCryptographicHash>
+#include <QDirIterator>
+#include <QImage>
+#include <QPainter>
+#include <QThreadPool>
 #include <QFile>
 #include <QFileInfo>
 #include <QUuid>
@@ -310,6 +315,16 @@ QVariantMap AppController::postMap(const Post &p) const {
     m["date"] = p.published.isValid() ? formatTime(p.published, true) : QString();
     m["isDraft"] = p.isDraft;
     m["hasPhoto"] = !p.photo.isEmpty();
+    // Pictures to show: the photo, then any images written into the text (Markdown or HTML).
+    QStringList images;
+    if (!p.photo.isEmpty()) images << p.photo.toString();
+    static const QRegularExpression img(R"re(!\[[^\]]*\]\((\S+?)(?:\s+"[^"]*")?\)|<img[^>]*\ssrc="([^"]+)")re");
+    for (auto it = img.globalMatch(p.text); it.hasNext();) {
+        const auto m = it.next();
+        const QString u = m.captured(1).isEmpty() ? m.captured(2) : m.captured(1);
+        if (u.startsWith("https://") && !images.contains(u)) images << u;
+    }
+    m["images"] = images;
     m["photoAlt"] = p.photoAlt;
     QStringList copies;
     for (const QUrl &u : p.syndication) copies << SyndicatedCopy::service(u);
@@ -750,6 +765,60 @@ void AppController::duplicateDraft(const QString &id) {
         emit draftsChanged();
         m_github.syncNow();
         return;
+    }
+}
+
+QString AppController::imageCachePath(const QString &url) const {
+    return m_store.root() + "/cache/images/" + QCryptographicHash::hash(url.toUtf8(), QCryptographicHash::Sha1).toHex() + ".jpg";
+}
+
+QString AppController::cachedImage(const QString &url) {
+    if (!url.startsWith("https://") && !url.startsWith("http://")) return {};
+    const QString path = imageCachePath(url);
+    if (QFile::exists(path)) return QUrl::fromLocalFile(path).toString();
+    if (m_fetchingImages.contains(url)) return {};   // tried even when the site seems unreachable: pictures often live elsewhere
+    m_fetchingImages << url;
+    m_http.get(QUrl(url), [this, url, path](const Response &r) {
+        if (r.status != 200 || r.body.isEmpty()) { m_fetchingImages.remove(url); return; }
+        // Decoding a phone photo takes a while on the tablet, so it happens off the interface thread.
+        const QByteArray data = r.body;
+        QThreadPool::globalInstance()->start([this, url, path, data] {
+            QImage im = QImage::fromData(data);
+            bool ok = false;
+            if (!im.isNull()) {
+                if (im.width() > 1404) im = im.scaledToWidth(1404, Qt::SmoothTransformation);
+                if (im.hasAlphaChannel()) {   // transparent drawings go on white paper
+                    QImage paper(im.size(), QImage::Format_RGB32);
+                    paper.fill(Qt::white);
+                    QPainter(&paper).drawImage(0, 0, im);
+                    im = paper;
+                }
+                QDir().mkpath(QFileInfo(path).path());
+                ok = im.convertToFormat(QImage::Format_Grayscale8).save(path + ".part", "JPG", 85) && QFile::rename(path + ".part", path);
+            }
+            QMetaObject::invokeMethod(this, [this, url, ok] {
+                m_fetchingImages.remove(url);
+                if (!ok) return;
+                pruneImageCache();
+                m_imagesRevision++;
+                emit imagesChanged();
+            });
+        });
+    }, 40 * 1024 * 1024);
+    return {};
+}
+
+// Keeps the picture cache under about 100 MB, dropping the least recently cached first.
+void AppController::pruneImageCache() {
+    QFileInfoList files = QDir(m_store.root() + "/cache/images").entryInfoList({"*.jpg"}, QDir::Files);
+    qint64 total = 0;
+    for (const QFileInfo &f : files) total += f.size();
+    if (total < 100 * 1024 * 1024) return;
+    std::sort(files.begin(), files.end(), [](const QFileInfo &a, const QFileInfo &b) { return a.lastModified() < b.lastModified(); });
+    for (const QFileInfo &f : files) {
+        if (total < 80 * 1024 * 1024) break;
+        total -= f.size();
+        QFile::remove(f.filePath());
     }
 }
 

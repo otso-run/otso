@@ -66,6 +66,7 @@ Window {
             ["composer-itinerary", function () { nav.home(); App.newDraft("itinerary"); nav.show("Composer") }],
             ["drawing", function () { nav.home(); App.newDraft("photo"); nav.show("Composer"); nav.show("Drawing") }],
             ["post", function () { App.discardDraft(); nav.home(); nav.show("Post", App.posts[0].url) }],
+            ["post-again", function () { nav.back(); nav.show("Post", App.posts[0].url) }],
             ["outbox", function () { nav.home(); nav.show("Outbox") }],
             ["wifi", function () { nav.home(); nav.show("Wifi") }],
             ["wifi-join", function () { loader.item.picked = "Cafe 42" }],

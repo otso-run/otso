@@ -51,6 +51,7 @@ class AppController : public QObject {
     Q_PROPERTY(QVariantList outbox READ outbox NOTIFY outboxChanged)
     Q_PROPERTY(int pendingCount READ pendingCount NOTIFY outboxChanged)
     Q_PROPERTY(bool online READ online NOTIFY outboxChanged)
+    Q_PROPERTY(int imagesRevision MEMBER m_imagesRevision NOTIFY imagesChanged)
 
     Q_PROPERTY(QVariantMap draft READ draft NOTIFY draftChanged)
     Q_PROPERTY(bool editing READ editing NOTIFY draftChanged)
@@ -171,6 +172,9 @@ public:
     Q_INVOKABLE void discardDraft();
     Q_INVOKABLE void deleteDraft(const QString &id);
     Q_INVOKABLE void duplicateDraft(const QString &id);
+    // A post's picture from the local cache, as a file URL; empty until it is cached. When the site can
+    // be reached it starts the download (shrunk and kept in greyscale), and imagesRevision changes when done.
+    Q_INVOKABLE QString cachedImage(const QString &url);
 
     // Social text for Bluesky and Mastodon
     Q_INVOKABLE QVariantList socialTargets() const;
@@ -213,6 +217,7 @@ public:
     void frameSyncing();
     void frameRendered();
 signals:
+    void imagesChanged();
     void typed();          // a key was pressed: the composer switches to the fast refresh
     void accountChanged();
     void setupChanged();
@@ -241,6 +246,10 @@ private:
     QString formatTime(const QDateTime &t, bool year = false) const;
 
     Store m_store;
+    int m_imagesRevision = 0;
+    QSet<QString> m_fetchingImages;
+    QString imageCachePath(const QString &url) const;
+    void pruneImageCache();
     Http m_http;
     Outbox m_outbox;
     GitHubSync m_github;

@@ -25,7 +25,31 @@ Page {
         font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
     }
     Text { visible: !!p.target; width: parent.width; wrapMode: Text.WrapAnywhere; text: "↳ " + (p.target || ""); font.family: Theme.sans; font.pixelSize: Theme.small }
-    Text { visible: !!p.hasPhoto; text: "Photo" + (p.photoAlt ? ": " + p.photoAlt : ""); font.family: Theme.sans; font.pixelSize: Theme.small }
+    // Pictures, from the tablet's cache (fetched the first time the post is opened with a connection).
+    Repeater {
+        model: p.images || []
+        Column {
+            width: parent.width
+            spacing: 6
+            readonly property string file: { App.imagesRevision; return App.cachedImage(modelData) }
+            Image {
+                visible: parent.file !== ""
+                source: parent.file
+                width: Math.min(parent.width, implicitWidth || parent.width)
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+                sourceSize.width: parent.width
+            }
+            Text {
+                visible: parent.file === "" || (index === 0 && !!p.photoAlt)
+                width: parent.width; wrapMode: Text.Wrap
+                text: parent.file !== "" ? p.photoAlt
+                    : (Wifi.state === "connected" ? "Loading picture…" : "Picture (shown once this post has been opened with Wi-Fi on)")
+                      + (index === 0 && p.photoAlt ? ": " + p.photoAlt : "")
+                font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
+            }
+        }
+    }
     Text { width: parent.width; wrapMode: Text.Wrap; text: p.text || ""; font.family: Theme.sans; font.pixelSize: Theme.body; lineHeight: 1.2 }
     Text { width: parent.width; wrapMode: Text.WrapAnywhere; text: root.arg || ""; font.family: Theme.mono; font.pixelSize: 22; color: Theme.faint }
     Text { visible: !!p.copies; text: "Copies on " + p.copies; font.family: Theme.sans; font.pixelSize: Theme.small }
