@@ -71,7 +71,7 @@ Column {
                 if (contentY >= r.y) contentY = r.y
                 else if (contentY + height <= r.y + r.height) contentY = r.y + r.height - height
             }
-            TextEdit {
+            FastTextEdit {
                 id: edit
                 width: flick.width
                 height: Math.max(contentHeight, flick.height)   // the whole box takes taps, even when empty
