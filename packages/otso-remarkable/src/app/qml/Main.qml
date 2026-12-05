@@ -1,0 +1,128 @@
+import QtQuick
+import QtQuick.Window
+
+Window {
+    id: win
+    width: App.onTablet ? Screen.width : 1872
+    height: App.onTablet ? Screen.height : 1404
+    visible: true
+    color: "white"
+    title: "Otso"
+    property int rot: App.rotation
+
+    // Navigation: a stack of screen names. Each screen is a QML file with a `nav` property.
+    QtObject {
+        id: nav
+        property var stack: ["Home"]
+        property var args: [null]
+        readonly property string current: stack[stack.length - 1]
+        function show(name, arg) { stack = stack.concat([name]); args = args.concat([arg === undefined ? null : arg]); load() }
+        function back() {
+            if (stack.length <= 1) return
+            stack = stack.slice(0, -1); args = args.slice(0, -1)
+            load()
+        }
+        function home() { stack = ["Home"]; args = [null]; load() }
+        function load() {
+            App.log("screen " + current)
+            loader.setSource(Qt.resolvedUrl(current + "Page.qml"), { nav: nav, arg: args[args.length - 1] })
+        }
+    }
+
+    // Screenshots on a computer (OTSO_SHOTS): visit each screen and save it.
+    property var shots: []
+    Timer {
+        id: shooter
+        interval: 700
+        repeat: true
+        running: false
+        property int step: 0
+        onTriggered: {
+            if (step > 0) App.grab(win, App.shotsDir() + "/" + win.shots[step - 1][0] + ".png")
+            if (step >= win.shots.length) { running = false; App.quit(); return }
+            win.shots[step][1]()
+            step++
+        }
+    }
+    function startShots() {
+        shots = [
+            ["home", function () { nav.home() }],
+            ["composer-note", function () { App.newDraft("note"); nav.show("Composer") }],
+            ["details", function () { App.toggleTarget("https://bsky.app/profile/example.com"); nav.show("Details") }],
+            ["social", function () { nav.show("Social") }],
+            ["composer-event", function () { nav.home(); App.newDraft("event"); nav.show("Composer") }],
+            ["composer-itinerary", function () { nav.home(); App.newDraft("itinerary"); nav.show("Composer") }],
+            ["drawing", function () { nav.home(); App.newDraft("photo"); nav.show("Composer"); nav.show("Drawing") }],
+            ["post", function () { App.discardDraft(); nav.home(); nav.show("Post", App.posts[0].url) }],
+            ["outbox", function () { nav.home(); nav.show("Outbox") }],
+            ["settings", function () { nav.home(); nav.show("Settings") }],
+            ["signin", function () { nav.home(); nav.show("SignIn") }]
+        ]
+        shooter.running = true
+    }
+
+    Component.onCompleted: {
+        if (App.shotsDir() !== "") Qt.callLater(startShots)
+        App.log("window " + width + "x" + height + " rotation " + rot)
+        if (!App.signedIn) { nav.stack = ["Home", "SignIn"]; nav.args = [null, null] }
+        nav.load()
+    }
+    Connections {
+        target: App
+        function onAccountChanged() { if (App.signedIn && nav.current === "SignIn") nav.home() }
+    }
+
+    Item {
+        id: page
+        anchors.centerIn: parent
+        width: (win.rot % 180 === 0) ? win.width : win.height
+        height: (win.rot % 180 === 0) ? win.height : win.width
+        rotation: win.rot
+
+        Loader {
+            id: loader
+            anchors { top: parent.top; left: parent.left; right: parent.right; bottom: status.top }
+            focus: true
+            onLoaded: item.forceActiveFocus()
+        }
+
+        // An optional faster refresh while typing (Settings > Screen). Off by default.
+        Loader {
+            anchors.fill: loader
+            active: nav.current === "Composer" && App.prefs.typingMode !== "default"
+            sourceComponent: Component { FastMode { mode: App.prefs.typingMode } }
+        }
+
+        // The status line: what just happened, and whether the queue is waiting for a connection.
+        Rectangle {
+            id: status
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: 64
+            color: Theme.paper
+            Rectangle { width: parent.width; height: Theme.border; color: Theme.ink }
+            Text {
+                x: Theme.pad
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - queueText.width - 3 * Theme.pad
+                text: App.notice
+                elide: Text.ElideRight
+                font.family: Theme.sans; font.pixelSize: Theme.small
+            }
+            Text {
+                id: queueText
+                anchors.right: parent.right; anchors.rightMargin: Theme.pad
+                anchors.verticalCenter: parent.verticalCenter
+                text: (App.online ? "" : "Offline · ") + (App.pendingCount > 0 ? App.pendingCount + " waiting to send" : (App.signedIn ? App.site : "Not signed in"))
+                font.family: Theme.sans; font.pixelSize: Theme.small; font.bold: App.pendingCount > 0
+            }
+            MouseArea { anchors.fill: parent; onClicked: if (App.pendingCount > 0) nav.show("Outbox") }
+        }
+    }
+
+    // Keyboard shortcuts that work everywhere. Ctrl+Q quits (handled in C++ so it works inside text fields too).
+    Shortcut { sequences: ["Escape", "Ctrl+W", "Ctrl+["]; onActivated: nav.back() }
+    Shortcut { sequence: "Ctrl+N"; enabled: App.signedIn; onActivated: { App.newDraft("note"); nav.show("Composer") } }
+    Shortcut { sequence: "Ctrl+H"; onActivated: { App.closeDraft(); nav.home() } }
+    Shortcut { sequence: "Ctrl+,"; onActivated: nav.show("Settings") }
+}
