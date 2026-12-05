@@ -73,8 +73,9 @@ private:
     void readDraft(const QString &path, std::function<void(std::optional<Draft>, QStringList files)> done);
     void fetchMedia(Draft d, QStringList files, int i, std::function<void(Draft)> done);
     void pushNext();
-    void writeFile(const QString &path, const QByteArray &data, const QString &sha, bool retried, std::function<void(QString sha)> done);
-    void removeFile(const QString &path, const QString &sha, bool retried, std::function<void()> done);
+    static QString commitTitle(const DraftMirror::Step &step);
+    void writeFile(const QString &path, const QByteArray &data, const QString &sha, const QString &message, bool retried, std::function<void(QString sha)> done);
+    void removeFile(const QString &path, const QString &sha, const QString &message, bool retried, std::function<void()> done);
 
     Store *m_store;
     Http *m_http;

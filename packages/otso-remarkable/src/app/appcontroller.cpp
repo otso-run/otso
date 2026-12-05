@@ -512,6 +512,7 @@ void AppController::closeDraft() {
     autosave();
     m_current.reset();
     emit draftChanged();
+    m_github.syncNow();   // leaving a post sends it to GitHub straight away
 }
 
 void AppController::setKind(const QString &kind) {
@@ -678,12 +679,14 @@ void AppController::discardDraft() {
     m_current.reset();
     emit draftChanged();
     emit draftsChanged();
+    m_github.syncNow();
 }
 
 void AppController::deleteDraft(const QString &id) {
     if (m_current && m_current->id == id) { discardDraft(); return; }
     m_store.deleteDraft(id);
     emit draftsChanged();
+    m_github.syncNow();
 }
 
 QVariantList AppController::drafts() const {

@@ -1,3 +1,4 @@
+#include <QRegularExpression>
 #include "githubsync.h"
 #include <QDir>
 #include <QFile>
@@ -214,6 +215,7 @@ void GitHubSync::soon() { if (isOn()) m_soon.start(); }
 
 void GitHubSync::syncNow() {
     if (!isOn()) return;
+    m_soon.stop();
     if (m_busy) { m_again = true; return; }
     m_busy = true; m_pulled = m_pushed = 0;
     m_status = "Syncing drafts…";
@@ -371,7 +373,9 @@ void GitHubSync::pushNext() {
         if (!w.localFile.isEmpty()) { QFile f(w.localFile); if (f.open(QIODevice::ReadOnly)) data = f.readAll(); }
         const QString id = step.id;
         const QString sha = m_mirror.drafts.value(id).files.value(w.path, m_remote.value(w.path, m_remoteMedia.value(w.path)));
-        writeFile(w.path, data, sha, false, [this, id, path = w.path](QString newSha) {
+        const QString message = w.path.endsWith(".md") ? (sha.isEmpty() ? "Add draft: " : "Update draft: ") + commitTitle(step)
+                                                       : "Add drawing to draft: " + commitTitle(step);
+        writeFile(w.path, data, sha, message, false, [this, id, path = w.path](QString newSha) {
             m_mirror.wrote(id, path, newSha);
             pushNext();
         });
@@ -380,7 +384,9 @@ void GitHubSync::pushNext() {
     if (!step.removals.isEmpty()) {
         const DraftMirror::Removal rm = step.removals.takeFirst();
         const QString id = step.id;
-        removeFile(rm.path, rm.sha, false, [this, id, path = rm.path] { m_mirror.removed(id, path); pushNext(); });
+        const QString message = step.removesDraft() ? "Delete draft: " + commitTitle(step)
+                                                    : "Remove drawing from draft: " + commitTitle(step);
+        removeFile(rm.path, rm.sha, message, false, [this, id, path = rm.path] { m_mirror.removed(id, path); pushNext(); });
         return;
     }
     m_mirror.finished(step);
@@ -390,15 +396,29 @@ void GitHubSync::pushNext() {
     pushNext();
 }
 
-void GitHubSync::writeFile(const QString &path, const QByteArray &data, const QString &sha, bool retried, std::function<void(QString)> done) {
-    QJsonObject body{{"message", "Draft from Otso for reMarkable"}, {"content", QString::fromLatin1(data.toBase64())}};
+// A commit names what changed and which draft, as the iPhone's do: "Update draft: Groceries (reMarkable)".
+QString GitHubSync::commitTitle(const DraftMirror::Step &step) {
+    QString t = step.title.simplified();
+    if (t.endsWith(".md")) {   // a deleted draft is known only by its file name: drop the id and dashes
+        t.chop(3);
+        static const QRegularExpression id("-[0-9a-f]{8}$");
+        t.remove(id);
+        t.replace('-', ' ');
+    }
+    if (t.isEmpty()) t = "Untitled";
+    if (t.size() > 60) t = t.left(59) + "…";
+    return t + " (reMarkable)";
+}
+
+void GitHubSync::writeFile(const QString &path, const QByteArray &data, const QString &sha, const QString &message, bool retried, std::function<void(QString)> done) {
+    QJsonObject body{{"message", message}, {"content", QString::fromLatin1(data.toBase64())}};
     if (!sha.isEmpty()) body["sha"] = sha;
-    api("PUT", contents(path), body, [this, path, data, retried, done](int status, const QJsonDocument &doc, const Response &r) {
+    api("PUT", contents(path), body, [this, path, data, message, retried, done](int status, const QJsonDocument &doc, const Response &r) {
         if (status == 200 || status == 201) { done(doc.object()["content"].toObject()["sha"].toString()); return; }
         if ((status == 409 || status == 422) && !retried) {
             // The file changed since: this device's copy wins, as on the iPhone. Look up its sha and write again.
-            api("GET", contents(path), {}, [this, path, data, done](int s, const QJsonDocument &d, const Response &) {
-                writeFile(path, data, s == 200 ? d.object()["sha"].toString() : QString(), true, done);
+            api("GET", contents(path), {}, [this, path, data, message, done](int s, const QJsonDocument &d, const Response &) {
+                writeFile(path, data, s == 200 ? d.object()["sha"].toString() : QString(), message, true, done);
             });
             return;
         }
@@ -406,14 +426,14 @@ void GitHubSync::writeFile(const QString &path, const QByteArray &data, const QS
     });
 }
 
-void GitHubSync::removeFile(const QString &path, const QString &sha, bool retried, std::function<void()> done) {
-    api("DELETE", contents(path), {{"message", "Draft removed in Otso for reMarkable"}, {"sha", sha}},
-        [this, path, retried, done](int status, const QJsonDocument &doc, const Response &r) {
+void GitHubSync::removeFile(const QString &path, const QString &sha, const QString &message, bool retried, std::function<void()> done) {
+    api("DELETE", contents(path), {{"message", message}, {"sha", sha}},
+        [this, path, message, retried, done](int status, const QJsonDocument &doc, const Response &r) {
             if (status == 200 || status == 404) { done(); return; }
             if ((status == 409 || status == 422) && !retried) {
-                api("GET", contents(path), {}, [this, path, done](int s, const QJsonDocument &d, const Response &) {
+                api("GET", contents(path), {}, [this, path, message, done](int s, const QJsonDocument &d, const Response &) {
                     if (s != 200) { done(); return; }
-                    removeFile(path, d.object()["sha"].toString(), true, done);
+                    removeFile(path, d.object()["sha"].toString(), message, true, done);
                 });
                 return;
             }
