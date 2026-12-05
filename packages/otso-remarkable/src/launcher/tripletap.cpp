@@ -1,7 +1,7 @@
 // otso-tripletap: starts Otso when the power button is pressed three times quickly.
 //
 // It only listens: the tablet still sees every press, so one press sleeps and wakes as usual.
-// Three presses within 1.5 seconds start /home/root/otso/run.sh, which stops the reMarkable
+// Three presses within 2 seconds start /home/root/otso/run.sh, which stops the reMarkable
 // interface while Otso is open and brings it back when Otso quits. Runs as a systemd service.
 #include <cerrno>
 #include <cstdio>
@@ -58,7 +58,7 @@ static bool otsoRunning() {
 
 int main(int argc, char **argv) {
     const char *run = argc > 1 ? argv[1] : "/home/root/otso/run.sh";
-    const double window = 1.5;
+    const double window = 2.0;
     std::string name;
     int fd = -1;
     while ((fd = openPowerKey(name)) < 0) sleep(5); // the device appears early in boot, but be patient
