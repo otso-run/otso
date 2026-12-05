@@ -239,6 +239,7 @@ signals:
     void syncProgress();
     // The post asked for with editPost is ready in the composer.
     void postOpened();
+    void postFailed(const QString &url);   // couldn't fetch a post to edit (offline): it opens to read instead
 
 private:
     void signedInWith(const Account &a, const QString &token);

@@ -71,6 +71,7 @@ Window {
             ["article-pictures", function () { App.setMainImage(App.draft.images[0].key); const f = loader.item.flick; f.contentY = Math.max(0, f.contentHeight - f.height) }],
             ["article-social", function () { App.toggleTarget("https://bsky.app/profile/example.com"); App.toggleSocialImage(App.draft.images[0].key); nav.show("Social") }],
             ["post", function () { App.discardDraft(); nav.home(); nav.show("Post", App.posts[0].url) }],
+            ["article-details", function () { nav.home(); App.newDraft("article"); App.setField("title", "A walk"); App.setField("content", "Text.\n\n![A photo](https://example.com/photo.jpg)"); App.toggleTarget("https://bsky.app/profile/example.com"); nav.show("Composer"); nav.show("Details") }],
             ["post-again", function () { nav.back(); nav.show("Post", App.posts[0].url) }],
             ["outbox", function () { nav.home(); nav.show("Outbox") }],
             ["wifi", function () { nav.home(); nav.show("Wifi") }],

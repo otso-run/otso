@@ -287,7 +287,12 @@ Page {
                     font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
                 }
             }
-            MouseArea { anchors.fill: parent; onClicked: root.nav.show("Post", modelData.url) }
+            // A post opens straight in the editor (when it can be edited here); otherwise as a page to read.
+            MouseArea { anchors.fill: parent; onClicked: {
+                const p = App.post(modelData.url)
+                if (p.editable === true && App.canUpdate) { App.editPost(modelData.url); root.nav.show("Composer") }
+                else root.nav.show("Post", modelData.url)
+            } }
         }
     }
     Btn {

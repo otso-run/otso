@@ -474,9 +474,12 @@ void AppController::editPost(const QString &url) {
     }
     m_loadingPost = true;
     emit draftChanged();
-    MicropubClient(&m_http, m_account->micropub, m_token).source(QUrl(url), [this](std::optional<Draft> d, QString error) {
+    MicropubClient(&m_http, m_account->micropub, m_token).source(QUrl(url), [this, url](std::optional<Draft> d, QString error) {
         m_loadingPost = false;
-        if (!d) { say(error.isEmpty() ? "Couldn't open that post." : error); emit draftChanged(); return; }
+        if (!d) {
+            say(m_online ? (error.isEmpty() ? "Couldn't open that post to edit." : error) : QString("Editing a post needs Wi-Fi the first time."));
+            emit draftChanged(); emit postFailed(url); return;
+        }
         d->accountUrl = m_account ? m_account->me : QUrl();
         begin(*d);
         emit draftChanged();

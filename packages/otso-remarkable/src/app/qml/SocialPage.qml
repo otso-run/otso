@@ -31,47 +31,6 @@ Page {
                  onToggled: (c) => { App.setSocialOption("linkBack", c); root.copy = App.social() } }
     }
 
-    // An article's pictures: tap one to send it with the posts (photos go on the last post of a thread).
-    readonly property var d: App.draft
-    Column {
-        width: parent.width
-        spacing: 12
-        visible: root.targets.length > 0 && root.d.kind === "article" && (root.d.images || []).length > 0
-        Text { text: "Pictures with the posts"; font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true }
-        Text {
-            width: parent.width; wrapMode: Text.Wrap
-            text: "Tap a picture to include it or leave it out (up to four)."
-            font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
-        }
-        Flow {
-            width: parent.width
-            spacing: Theme.gap
-            Repeater {
-                model: root.d.images || []
-                Column {
-                    spacing: 6
-                    readonly property bool on: (root.d.socialImages || []).indexOf(modelData.key) >= 0
-                    Rectangle {
-                        width: 220; height: 165
-                        border.width: parent.on ? 5 : Theme.border
-                        border.color: parent.on ? Theme.ink : Theme.rule
-                        Image {
-                            anchors.fill: parent; anchors.margins: 8
-                            source: { App.imagesRevision; return App.imageSource(modelData.key) }
-                            fillMode: Image.PreserveAspectFit; asynchronous: true; sourceSize.width: 440
-                            opacity: parent.parent.on ? 1 : 0.35
-                        }
-                        MouseArea { anchors.fill: parent; onClicked: App.toggleSocialImage(modelData.key) }
-                    }
-                    Text {
-                        text: parent.on ? "✓ Included" : "Left out"
-                        font.family: Theme.sans; font.pixelSize: Theme.small; font.bold: parent.on
-                    }
-                }
-            }
-        }
-    }
-
     Repeater {
         // One editor for all networks, or one for each.
         model: root.copy.separate ? root.targets : (root.targets.length ? [{ uid: "", name: root.targets.map(function (t) { return t.name }).join(" and ") }] : [])

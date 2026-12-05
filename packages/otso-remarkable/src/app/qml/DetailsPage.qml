@@ -8,6 +8,8 @@ Page {
     property var arg
     readonly property var d: App.draft
     property bool showRequest: false
+    readonly property string postUrl: App.editing ? (d.editURL || "") : ""
+    property var chosen: []
     title: "Details"
     onBackTapped: nav.back()
 
@@ -18,6 +20,53 @@ Page {
         Field { id: published; width: (parent.width - Theme.gap) / 2; label: "Date"; placeholder: "now"; text: d.published || ""; path: "published"
                 hint: App.validDate(text) ? "Leave empty for now. A later date schedules the post if your site supports it." : "Use a date, time and time zone offset, such as " + App.now() }
     }
+// The post's pictures: drawings and pictures in the text. One can be the main picture, which goes
+// in the post's metadata (`featured`, and first for a photo post). An article's pictures can go
+// with its Bluesky and Mastodon copies (up to four).
+    Text {
+        visible: (root.d.images || []).length > 0
+        text: "Pictures"
+        font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true
+    }
+    Repeater {
+        model: root.d.images || []
+        Row {
+            width: parent.width
+            spacing: Theme.gap
+            readonly property bool main: root.d.mainImage === modelData.key
+            Rectangle {
+                width: 260; height: 200; border.width: parent.main ? 4 : Theme.border
+                Image {
+                    anchors.fill: parent; anchors.margins: 6
+                    source: { App.imagesRevision; return App.imageSource(modelData.key) }
+                    fillMode: Image.PreserveAspectFit; asynchronous: true; sourceSize.width: 520
+                }
+            }
+            Column {
+                width: parent.width - 260 - Theme.gap
+                spacing: 10
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: modelData.inText ? (modelData.alt ? "In the text: " + modelData.alt : "In the text (no description)")
+                        : modelData.removed ? "Deleted from the text, so it won't be posted." : ""
+                    visible: text !== ""
+                    font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
+                }
+                Field { visible: !modelData.inText && !modelData.removed; width: parent.width; label: "Describe the picture (alt text)"; text: modelData.alt || ""; path: "alt." + modelData.key }
+                Row {
+                    spacing: Theme.gap
+                    Btn { small: true; text: parent.parent.parent.main ? "Main picture ✓" : "Make main picture"; primary: parent.parent.parent.main
+                          visible: (root.d.images || []).length > 1 || root.d.kind === "article"; onClicked: App.setMainImage(modelData.key) }
+                    Btn { small: true; visible: root.d.kind === "article" && App.socialTargets().length > 0
+                          readonly property bool on: (root.d.socialImages || []).indexOf(modelData.key) >= 0
+                          text: on ? "With social posts ✓" : "Add to social posts"; primary: on
+                          onClicked: App.toggleSocialImage(modelData.key) }
+                    Btn { small: true; visible: modelData.key.indexOf("http") !== 0; text: "Remove"; onClicked: App.removeAttachment(modelData.key) }
+                }
+            }
+        }
+    }
+
     Field { width: parent.width; label: "Location (optional)"; placeholder: "geo:40.7,-74.0 or a place name"; text: d.location || ""; path: "location" }
 
     Choice {
@@ -66,6 +115,23 @@ Page {
         Btn { visible: App.socialTargets().length > 0; small: true; text: "Write the text for these posts"; onClicked: nav.show("Social") }
     }
 
+    // A published post: send copies to places it hasn't gone yet (no View page any more).
+    Column {
+        width: parent.width
+        spacing: 10
+        visible: root.postUrl !== "" && App.unsyndicated(root.postUrl).length > 0
+        Text { text: "Send a copy to"; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
+        Flow {
+            width: parent.width; spacing: 12
+            Repeater {
+                model: root.postUrl !== "" ? App.unsyndicated(root.postUrl) : []
+                Btn { small: true; text: modelData.name; checked: root.chosen.indexOf(modelData.uid) >= 0
+                      onClicked: root.chosen = checked ? root.chosen.filter(function (u) { return u !== modelData.uid }) : root.chosen.concat([modelData.uid]) }
+            }
+        }
+        Btn { small: true; text: "Send"; enabled: root.chosen.length > 0 && App.online; onClicked: { App.syndicatePost(root.postUrl, root.chosen); root.chosen = [] } }
+    }
+
     Row {
         spacing: Theme.gap
         Btn { small: true; text: root.showRequest ? "Hide the request" : "Show the request"; onClicked: root.showRequest = !root.showRequest }
@@ -76,6 +142,13 @@ Page {
         icon: "trash"; outlined: sure
         text: sure ? "Delete this draft?" : (App.editing ? "Discard changes" : "Delete draft")
         onClicked: { if (sure) { App.discardDraft(); root.nav.home() } else sure = true }
+    }
+    Btn {
+        property bool sure: false
+        visible: root.postUrl !== "" && App.canDelete
+        icon: "trash"; outlined: sure
+        text: sure ? "Delete it from your site?" : "Delete post"
+        onClicked: { if (sure) { const u = root.postUrl; App.discardDraft(); App.deletePost(u); root.nav.home() } else sure = true }
     }
     Text {
         visible: root.showRequest

@@ -178,7 +178,11 @@ Page {
         }
     }
 
-    Connections { target: App; function onPostOpened() { content.edit.forceActiveFocus() } }
+    Connections {
+        target: App
+        function onPostOpened() { content.edit.forceActiveFocus() }
+        function onPostFailed(url) { nav.back(); nav.show("Post", url) }
+    }
 
     Column {
         width: parent.width
@@ -320,48 +324,6 @@ Page {
         width: parent.width
         spacing: Theme.gap
         visible: !root.focusMode
-        // The post's pictures: drawings and pictures in the text. One can be the main picture, which goes
-        // in the post's metadata (`featured`, and first for a photo post).
-        Text {
-            visible: (d.images || []).length > 0
-            text: "Pictures"
-            font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true
-        }
-        Repeater {
-            model: d.images || []
-            Row {
-                width: parent.width
-                spacing: Theme.gap
-                readonly property bool main: d.mainImage === modelData.key
-                Rectangle {
-                    width: 260; height: 200; border.width: parent.main ? 4 : Theme.border
-                    Image {
-                        anchors.fill: parent; anchors.margins: 6
-                        source: { App.imagesRevision; return App.imageSource(modelData.key) }
-                        fillMode: Image.PreserveAspectFit; asynchronous: true; sourceSize.width: 520
-                    }
-                }
-                Column {
-                    width: parent.width - 260 - Theme.gap
-                    spacing: 10
-                    Text {
-                        width: parent.width; wrapMode: Text.Wrap
-                        text: modelData.inText ? (modelData.alt ? "In the text: " + modelData.alt : "In the text (no description)")
-                            : modelData.removed ? "Deleted from the text, so it won't be posted." : ""
-                        visible: text !== ""
-                        font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
-                    }
-                    Field { visible: !modelData.inText && !modelData.removed; width: parent.width; label: "Describe the picture (alt text)"; text: modelData.alt || ""; path: "alt." + modelData.key }
-                    Row {
-                        spacing: Theme.gap
-                        Btn { small: true; text: parent.parent.parent.main ? "Main picture ✓" : "Make main picture"; primary: parent.parent.parent.main
-                              visible: (d.images || []).length > 1 || k === "article"; onClicked: App.setMainImage(modelData.key) }
-                        Btn { small: true; visible: modelData.key.indexOf("http") !== 0; text: "Remove"; onClicked: App.removeAttachment(modelData.key) }
-                    }
-                }
-            }
-        }
-
         Text {
             width: parent.width
             visible: root.error !== ""
