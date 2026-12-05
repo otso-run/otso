@@ -75,6 +75,7 @@ Page {
         current: root.pr.drawingMode
         onChosen: (key) => App.setPref("drawingMode", key)
     }
+    Toggle { text: "Full refresh when changing screens (clears ghosting)"; checked: root.pr.fullRefresh; onToggled: (c) => App.setPref("fullRefresh", c) }
     Choice {
         width: parent.width
         label: "Refresh while scrolling (faster modes leave some ghosting until it stops)"

@@ -703,13 +703,18 @@ QVariantMap AppController::prefs() const {
     m["typingMode"] = ui["typingMode"].toString("Pen");
     m["drawingMode"] = ui["drawingMode"].toString("Pen");
     m["scrollMode"] = ui["scrollMode"].toString("Animation");
+    m["fullRefresh"] = ui["fullRefresh"].toBool(true);
     m["timeZone"] = ui["timeZone"].toString();
     m["timeZoneName"] = QString::fromUtf8(m_zone.id());
     return m;
 }
 
 void AppController::setPref(const QString &name, const QVariant &value) {
-    if (name == "typingMode" || name == "drawingMode" || name == "scrollMode" || name == "timeZone") {
+    if (name == "fullRefresh") {
+        QJsonObject ui = m_store.readJson("ui.json");
+        ui[name] = value.toBool();
+        m_store.writeJson("ui.json", ui);
+    } else if (name == "typingMode" || name == "drawingMode" || name == "scrollMode" || name == "timeZone") {
         QJsonObject ui = m_store.readJson("ui.json");
         ui[name] = value.toString();
         m_store.writeJson("ui.json", ui);

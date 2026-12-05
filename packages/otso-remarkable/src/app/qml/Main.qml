@@ -25,6 +25,11 @@ Window {
         }
         function home() { stack = ["Home"]; args = [null]; load() }
         function load() {
+            // With full refresh on, the black frame is drawn first and the screen loads just after.
+            if (App.prefs.fullRefresh !== false && App.onTablet) clearFlash.start()
+            else loadNow()
+        }
+        function loadNow() {
             const started = Date.now()
             loader.setSource(Qt.resolvedUrl(current + "Page.qml"), { nav: nav, arg: args[args.length - 1] })
             App.log("screen " + current + " in " + (Date.now() - started) + " ms")
@@ -124,6 +129,19 @@ Window {
                 font.family: Theme.sans; font.pixelSize: Theme.small; font.bold: App.pendingCount > 0
             }
             MouseArea { anchors.fill: parent; onClicked: if (App.pendingCount > 0) nav.show("Outbox") }
+        }
+
+        // A full refresh when the screen changes: one black frame, then the new screen, which
+        // clears ghosting the way the reMarkable interface does. Settings > Screen turns it off.
+        Rectangle {
+            id: clearFlash
+            anchors.fill: parent
+            z: 99
+            color: Theme.ink
+            visible: false
+            function start() { visible = true; drawn.restart() }
+            Timer { id: drawn; interval: 120; onTriggered: { nav.loadNow(); flashTimer.restart() } }
+            Timer { id: flashTimer; interval: 60; onTriggered: clearFlash.visible = false }
         }
 
         // Sleep and power off. The reMarkable interface is stopped while Otso is open, so Otso
