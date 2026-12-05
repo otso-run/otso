@@ -27,14 +27,20 @@ set_source_files_properties(src/app/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TY
 qt_add_qml_module(otso URI Otso VERSION 1.0
   SOURCES
     src/app/appcontroller.h src/app/appcontroller.cpp src/app/pencanvas.h src/app/pencanvas.cpp
-    src/app/fastmode.h src/app/fastmode.cpp src/app/markdown.h src/app/markdown.cpp
+    src/app/fastmode.h src/app/fastmode.cpp src/app/markdown.h src/app/markdown.cpp src/app/powerkey.h src/app/powerkey.cpp
   QML_FILES
     src/app/qml/Main.qml src/app/qml/Theme.qml src/app/qml/Btn.qml src/app/qml/Field.qml src/app/qml/Area.qml
     src/app/qml/HomePage.qml src/app/qml/ComposerPage.qml src/app/qml/DetailsPage.qml src/app/qml/DrawingPage.qml
     src/app/qml/SettingsPage.qml src/app/qml/SignInPage.qml src/app/qml/OutboxPage.qml src/app/qml/SocialPage.qml
     src/app/qml/PostPage.qml src/app/qml/Choice.qml src/app/qml/Cursor.qml src/app/qml/Toggle.qml src/app/qml/Page.qml src/app/qml/FormatBar.qml)
 target_include_directories(otso PRIVATE src/app)
-target_compile_definitions(otso PRIVATE OTSO_VERSION="${PROJECT_VERSION}")
+# The commit it was built from, shown in Settings, so it's easy to tell which build is on the tablet.
+execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                OUTPUT_VARIABLE OTSO_BUILD OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT OTSO_BUILD)
+  set(OTSO_BUILD "local")
+endif()
+target_compile_definitions(otso PRIVATE OTSO_VERSION="${PROJECT_VERSION}" OTSO_BUILD="${OTSO_BUILD}")
 target_link_libraries(otso PRIVATE otso_core Qt6::Quick)
 # The power-button launcher: plain C++, no Qt, runs as a small service on the tablet.
 add_executable(otso-tripletap src/launcher/tripletap.cpp)

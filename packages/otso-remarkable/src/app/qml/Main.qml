@@ -125,6 +125,46 @@ Window {
             }
             MouseArea { anchors.fill: parent; onClicked: if (App.pendingCount > 0) nav.show("Outbox") }
         }
+
+        // Sleep and power off. The reMarkable interface is stopped while Otso is open, so Otso
+        // answers the power button: one press sleeps, holding it for two seconds turns the tablet off.
+        Rectangle {
+            id: sleepScreen
+            property string state_: ""     // "", "sleeping" or "off"
+            anchors.fill: parent
+            visible: state_ !== ""
+            color: Theme.paper
+            z: 100
+            Column {
+                anchors.centerIn: parent
+                spacing: 24
+                Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Otso"; font.family: Theme.sans; font.pixelSize: 72; font.bold: true }
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: sleepScreen.state_ === "off" ? "Turned off. Hold the power button to start the tablet." : "Sleeping. Press the power button to wake."
+                    font.family: Theme.sans; font.pixelSize: Theme.body; color: Theme.faint
+                }
+            }
+            MouseArea { anchors.fill: parent; enabled: sleepScreen.state_ === "sleeping"; onClicked: sleepScreen.state_ = "" }
+        }
+        // The sleep screen needs a moment to reach the e-ink before the tablet sleeps.
+        Timer { id: sleepDelay; interval: 900; onTriggered: power.suspend() }
+        Timer { id: offDelay; interval: 900; onTriggered: { App.flush(); power.powerOff() } }
+        PowerKey {
+            id: power
+            property double wokeAt: 0
+            onSleepRequested: {
+                // The press that wakes the tablet arrives as a press too: don't sleep again on it.
+                if (sleepScreen.state_ !== "" || Date.now() - wokeAt < 2500) return
+                App.log("power: sleep")
+                App.flush()
+                sleepScreen.state_ = "sleeping"
+                sleepDelay.restart()
+            }
+            onPressed: if (sleepScreen.state_ === "sleeping" && !sleepDelay.running) { wokeAt = Date.now(); sleepScreen.state_ = "" }
+            onResumed: { App.log("power: woke"); wokeAt = Date.now(); sleepScreen.state_ = "" }
+            onPowerOffRequested: { App.log("power: off"); sleepDelay.stop(); sleepScreen.state_ = "off"; offDelay.restart() }
+        }
     }
 
     // Keyboard shortcuts that work everywhere. Ctrl+Q quits (handled in C++ so it works inside text fields too).

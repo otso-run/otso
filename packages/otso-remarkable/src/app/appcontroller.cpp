@@ -92,7 +92,7 @@ int AppController::rotation() const {
     const int r = qEnvironmentVariableIntValue("OTSO_ROTATION", &ok);
     return ok ? r : (onTablet() ? 90 : 0);
 }
-QString AppController::version() const { return QStringLiteral(OTSO_VERSION); }
+QString AppController::version() const { return QStringLiteral(OTSO_VERSION " (" OTSO_BUILD ")"); }
 bool AppController::onTablet() const { return QFile::exists("/usr/bin/xochitl") || qEnvironmentVariableIsSet("OTSO_TABLET"); }
 
 void AppController::log(const QString &line) {
