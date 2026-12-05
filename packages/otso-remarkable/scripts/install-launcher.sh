@@ -19,5 +19,5 @@ HOST=${2:-root@10.11.99.1}
 ssh "$HOST" 'mkdir -p /home/root/otso'
 scp -O "$BIN" "$HOST:/home/root/otso/otso-tripletap.new"
 scp -O "$HERE/otso-tripletap.service" "$HOST:/etc/systemd/system/otso-tripletap.service"
-ssh "$HOST" 'cd /home/root/otso && chmod +x otso-tripletap.new && mv otso-tripletap.new otso-tripletap && systemctl daemon-reload && systemctl enable otso-tripletap && systemctl restart otso-tripletap && systemctl --no-pager status otso-tripletap | head -5'
+ssh "$HOST" 'cd /home/root/otso && chmod +x otso-tripletap.new && mv otso-tripletap.new otso-tripletap && systemctl daemon-reload && systemctl enable otso-tripletap && systemctl restart otso-tripletap && systemctl --no-pager status otso-tripletap | head -n 5'
 echo "Press the power button three times quickly to open Otso."

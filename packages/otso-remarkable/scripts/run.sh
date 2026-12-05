@@ -17,4 +17,8 @@ trap 'exit 1' HUP INT TERM
 export QT_QPA_EVDEV_TOUCHSCREEN_PARAMETERS=rotate=180:invertx
 export QT_QUICK_BACKEND=epaper
 export OTSO_TABLET=1
+# Started by the power-button launcher (a systemd service), HOME isn't set, and Otso would keep its
+# data in /.local on the system partition: a blank store that an OS update wipes. Always use /home/root.
+export HOME="${HOME:-/home/root}"
+cd "$HOME"
 "$DIR/otso" -platform epaper >>"$LOG" 2>&1
