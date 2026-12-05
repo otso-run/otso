@@ -1,0 +1,41 @@
+cmake_minimum_required(VERSION 3.16)
+project(otso_remarkable VERSION 0.1.0 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+option(OTSO_TESTS "Build the tests (on a computer, not the tablet)" OFF)
+option(OTSO_APP "Build the app" ON)
+
+find_package(Qt6 REQUIRED COMPONENTS Core Network Quick)
+qt_standard_project_setup(REQUIRES 6.5)
+
+# The Micropub, IndieAuth, storage and queue code, with no interface: tested on a computer.
+add_library(otso_core STATIC
+  src/core/model.cpp src/core/text.cpp src/core/social.cpp src/core/payload.cpp src/core/post.cpp
+  src/core/net.cpp src/core/store.cpp src/core/outbox.cpp src/core/setupserver.cpp)
+target_include_directories(otso_core PUBLIC src/core)
+target_link_libraries(otso_core PUBLIC Qt6::Core Qt6::Network)
+
+if(OTSO_APP)
+qt_add_executable(otso src/app/main.cpp src/app/appcontroller.cpp src/app/pencanvas.cpp src/app/fastmode.cpp)
+qt_add_qml_module(otso URI Otso VERSION 1.0
+  QML_FILES
+    src/app/qml/Main.qml src/app/qml/Theme.qml src/app/qml/Btn.qml src/app/qml/Field.qml src/app/qml/Area.qml
+    src/app/qml/HomePage.qml src/app/qml/ComposerPage.qml src/app/qml/DetailsPage.qml src/app/qml/DrawingPage.qml
+    src/app/qml/SettingsPage.qml src/app/qml/SignInPage.qml src/app/qml/OutboxPage.qml src/app/qml/SocialPage.qml
+    src/app/qml/PostPage.qml src/app/qml/Choice.qml)
+set_source_files_properties(src/app/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+target_include_directories(otso PRIVATE src/app)
+target_compile_definitions(otso PRIVATE OTSO_VERSION="${PROJECT_VERSION}")
+target_link_libraries(otso PRIVATE otso_core Qt6::Quick)
+endif()
+
+if(OTSO_TESTS)
+  find_package(Qt6 REQUIRED COMPONENTS Test)
+  enable_testing()
+  foreach(t payload_test post_test net_test outbox_test setup_test)
+    add_executable(${t} tests/${t}.cpp tests/fakesite.cpp)
+    target_include_directories(${t} PRIVATE tests)
+    target_link_libraries(${t} PRIVATE otso_core Qt6::Test)
+    add_test(NAME ${t} COMMAND ${t})
+  endforeach()
+endif()
