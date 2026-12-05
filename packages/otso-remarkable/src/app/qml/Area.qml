@@ -95,6 +95,37 @@ Column {
                 }
                 Shortcut { sequences: ["Ctrl+Z", "Alt+Z"]; enabled: edit.activeFocus; onActivated: edit.undo() }
                 Shortcut { sequences: ["Ctrl+Shift+Z", "Alt+Shift+Z", "Ctrl+Y", "Alt+Y"]; enabled: edit.activeFocus; onActivated: edit.redo() }
+                // Alt+Backspace (the Folio's Alt reaches Qt as Control) deletes one word back, and Alt+Delete one
+                // word ahead: spaces next to the cursor, then a run of letters (or of punctuation). Qt's own
+                // binding for it is Undo, which takes back a whole burst of typing.
+                function wordBack(p) {
+                    const t = text
+                    let i = p
+                    while (i > 0 && /\s/.test(t[i - 1]) && t[i - 1] !== "\n") i--
+                    if (i === p && i > 0 && t[i - 1] === "\n") return i - 1
+                    // As on a Mac: punctuation next to the word goes with it ("stop." in one go).
+                    while (i > 0 && !/\s/.test(t[i - 1]) && !/[\p{L}\p{N}_']/u.test(t[i - 1])) i--
+                    while (i > 0 && /[\p{L}\p{N}_']/u.test(t[i - 1])) i--
+                    return i
+                }
+                function wordAhead(p) {
+                    const t = text
+                    let i = p
+                    while (i < t.length && /\s/.test(t[i]) && t[i] !== "\n") i++
+                    if (i === p && i < t.length && t[i] === "\n") return i + 1
+                    while (i < t.length && !/\s/.test(t[i]) && !/[\p{L}\p{N}_']/u.test(t[i])) i++
+                    while (i < t.length && /[\p{L}\p{N}_']/u.test(t[i])) i++
+                    return i
+                }
+                Keys.onPressed: (e) => {
+                    const word = e.modifiers & (Qt.ControlModifier | Qt.AltModifier)
+                    if (!word || (e.key !== Qt.Key_Backspace && e.key !== Qt.Key_Delete)) return
+                    e.accepted = true
+                    if (selectionStart !== selectionEnd) { remove(selectionStart, selectionEnd); return }
+                    const p = cursorPosition
+                    if (e.key === Qt.Key_Backspace) { const s = wordBack(p); if (s < p) remove(s, p) }
+                    else { const end = wordAhead(p); if (end > p) remove(p, end) }
+                }
                 Keys.onDownPressed: (e) => {
                     if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) { root.moveLines("down"); return }
                     if (positionToRectangle(cursorPosition).y >= positionToRectangle(length).y) jump(length, e)
