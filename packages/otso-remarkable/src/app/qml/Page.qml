@@ -10,6 +10,7 @@ Item {
     default property alias content: body.data
     property alias flick: flick
     property int bodySpacing: Theme.gap
+    property Component footer: null     // a bar fixed along the bottom, such as the formatting bar
     signal backTapped()
 
     Rectangle {
@@ -42,7 +43,7 @@ Item {
 
     Flickable {
         id: flick
-        anchors { top: bar.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+        anchors { top: bar.bottom; left: parent.left; right: parent.right; bottom: footerLoader.top }
         anchors.leftMargin: Theme.pad; anchors.rightMargin: Theme.pad + (pager.visible ? pager.width + 12 : 0)
         contentWidth: width
         contentHeight: body.implicitHeight + 2 * Theme.pad
@@ -71,6 +72,13 @@ Item {
     }
     Timer { id: settle; interval: 400 }
     Connections { target: flick; function onMovementEnded() { settle.restart() } }
+
+    Loader {
+        id: footerLoader
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        height: item && item.visible ? item.implicitHeight : 0
+        sourceComponent: root.footer
+    }
 
     Column {
         id: pager

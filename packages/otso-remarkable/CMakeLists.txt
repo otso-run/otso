@@ -47,6 +47,9 @@ if(NOT OTSO_BUILD)
 endif()
 target_compile_definitions(otso PRIVATE OTSO_VERSION="${PROJECT_VERSION}" OTSO_BUILD="${OTSO_BUILD}")
 target_link_libraries(otso PRIVATE otso_core Qt6::Quick)
+# iA Writer fonts (SIL Open Font License 1.1, see fonts/LICENSE.md), unmodified, built into the app.
+file(GLOB OTSO_FONTS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} fonts/*.ttf)
+qt_add_resources(otso otso_fonts PREFIX "/" FILES ${OTSO_FONTS})
 # The power-button launcher: plain C++, no Qt, runs as a small service on the tablet.
 add_executable(otso-tripletap src/launcher/tripletap.cpp)
 endif()

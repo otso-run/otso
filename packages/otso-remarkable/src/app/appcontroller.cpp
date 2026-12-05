@@ -300,6 +300,7 @@ QVariantMap AppController::format(const QString &op, const QString &text, int st
     if (op == "b") return MarkdownStyle::wrap(text, start, end, "**");
     if (op == "i") return MarkdownStyle::wrap(text, start, end, "*");
     if (op == "code") return MarkdownStyle::wrap(text, start, end, "`");
+    if (op == "s") return MarkdownStyle::wrap(text, start, end, "~~");
     if (op == "link") return MarkdownStyle::link(text, start, end);
     if (op == "quote") return MarkdownStyle::prefixLines(text, start, end, "> ");
     if (op == "list") return MarkdownStyle::prefixLines(text, start, end, "- ");

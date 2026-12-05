@@ -72,6 +72,8 @@ void MarkdownHighlighter::highlightBlock(const QString &text) {
     span(bold, [](QTextCharFormat &f) { f.setFontWeight(QFont::Bold); }, 2);
     span(italic, [](QTextCharFormat &f) { f.setFontItalic(true); }, 1);
     span(code, [this](QTextCharFormat &f) { f.setFontFamilies({m_mono}); }, 1);
+    static const QRegularExpression strike("~~(?=\\S)(.+?)(?<=\\S)~~");
+    span(strike, [](QTextCharFormat &f) { f.setFontStrikeOut(true); }, 2);
 
     // [text](url): the text underlined, the brackets and address grey.
     static const QRegularExpression linkRe("\\[([^\\]]+)\\]\\(([^)\\s]*)\\)");

@@ -46,7 +46,7 @@ Column {
                 id: edit
                 width: flick.width
                 wrapMode: TextEdit.Wrap
-                font.family: root.mono ? Theme.mono : Theme.sans
+                font.family: root.mono ? Theme.mono : root.frameless ? Theme.writing : Theme.sans
                 font.pixelSize: root.frameless ? Theme.editor : Theme.body
                 selectByMouse: true
                 activeFocusOnTab: true

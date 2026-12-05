@@ -30,6 +30,16 @@ Page {
     ]
 
     Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter", "Alt+Return", "Alt+Enter"]; onActivated: root.publish() }
+    // Formatting along the bottom, for posts whose text can be Markdown. Using it turns a plain-text post into Markdown.
+    footer: Component {
+        FormatBar {
+            visible: content.visible && d.format !== "html" && (d.formats || []).indexOf("markdown") >= 0
+            enabled: visible
+            area: content
+            onUsed: if (d.format === "plain") App.setField("format", "markdown")
+        }
+    }
+
     Shortcut { sequences: ["Ctrl+S", "Alt+S"]; onActivated: { App.saveDraft(); nav.back(); App.closeDraft() } }
     Shortcut { sequences: ["Ctrl+D", "Alt+D"]; onActivated: nav.show("Details") }
     Shortcut { sequences: ["Ctrl+P", "Alt+P"]; enabled: d.takesDrawings === true; onActivated: nav.show("Drawing") }
@@ -171,13 +181,6 @@ Page {
     }
     Btn { visible: k === "itinerary"; small: true; text: "Add a leg"; onClicked: App.addLeg() }
 
-    // Formatting, for posts whose text can be Markdown. Using it turns a plain-text post into Markdown.
-    FormatBar {
-        visible: content.visible && d.format !== "html" && (d.formats || []).indexOf("markdown") >= 0
-        enabled: visible
-        area: content
-        onUsed: if (d.format === "plain") App.setField("format", "markdown")
-    }
 
     Area {
         id: content

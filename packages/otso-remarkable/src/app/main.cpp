@@ -1,4 +1,6 @@
 #include "appcontroller.h"
+#include <QDir>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
@@ -9,6 +11,8 @@ int main(int argc, char *argv[]) {
     app.setApplicationName("otso-remarkable");
     // No blinking: a blinking cursor makes e-ink redraw and flash. The cursor is a steady line (see Theme).
     app.styleHints()->setCursorFlashTime(0);
+    // iA Writer Quattro for the interface, Duo for writing, Mono for code (built in; see fonts/LICENSE.md).
+    for (const QString &f : QDir(":/fonts").entryList({"*.ttf"})) QFontDatabase::addApplicationFont(":/fonts/" + f);
     AppController controller(nullptr);
     app.installEventFilter(&controller);
     AppController::s_instance = &controller;

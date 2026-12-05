@@ -16,3 +16,7 @@ The SwiftUI and Kotlin implementations are new. Micropub property conventions
 original project at commit 3cabff0c599439864fe82f6d923c11c7a69aa58b. No Quill
 source code, artwork or icon is included. The Apache License grants no rights to
 the Quill name.
+
+Otso for reMarkable (packages/otso-remarkable) includes the iA Writer Quattro, Duo and Mono
+fonts by Information Architects Inc., based on IBM Plex, unmodified, under the SIL Open Font
+License 1.1 (packages/otso-remarkable/fonts/LICENSE.md).
