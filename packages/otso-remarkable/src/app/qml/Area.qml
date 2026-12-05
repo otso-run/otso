@@ -10,6 +10,15 @@ Column {
     property bool mono: false
     property int boxHeight: 400
     property bool frameless: false   // just text on the page, for the main writing area
+    property bool markdown: false    // style Markdown as you type
+
+    // Replaces the text with a formatting result ({text, start, end}) and keeps the cursor or selection.
+    function apply(r) {
+        edit.forceActiveFocus()
+        edit.text = r.text
+        if (r.start === r.end) edit.cursorPosition = r.start
+        else edit.select(r.start, r.end)
+    }
     property alias edit: edit
     signal edited(string text)
     spacing: 6
@@ -38,13 +47,14 @@ Column {
                 width: flick.width
                 wrapMode: TextEdit.Wrap
                 font.family: root.mono ? Theme.mono : Theme.sans
-                font.pixelSize: Theme.body
+                font.pixelSize: root.frameless ? Theme.editor : Theme.body
                 selectByMouse: true
                 activeFocusOnTab: true
                 cursorDelegate: Cursor {}
                 onCursorRectangleChanged: flick.ensureVisible(cursorRectangle)
                 onTextChanged: if (activeFocus) { if (root.path) App.setField(root.path, text); root.edited(text) }
             }
+            Markdown { document: edit.textDocument; enabled: root.markdown; baseSize: Theme.editor; mono: Theme.mono }
         }
         Text {
             x: root.frameless ? 0 : 16; y: x; width: parent.width - 2 * x
@@ -52,7 +62,7 @@ Column {
             text: root.placeholder
             wrapMode: Text.Wrap
             font: edit.font
-            color: Theme.rule
+            color: Theme.faint
         }
         MouseArea { anchors.fill: parent; enabled: !edit.activeFocus; onClicked: { edit.forceActiveFocus(); edit.cursorPosition = edit.length } }
     }

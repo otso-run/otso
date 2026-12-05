@@ -1,4 +1,5 @@
 #include "appcontroller.h"
+#include "markdown.h"
 #include "payload.h"
 #include "text.h"
 #include <QCoreApplication>
@@ -293,6 +294,19 @@ QString AppController::formatTime(const QDateTime &t, bool year) const {
     return QLocale().toString(local, year ? "d MMM yyyy, h:mm ap" : "d MMM, h:mm ap");
 }
 
+QVariantMap AppController::format(const QString &op, const QString &text, int start, int end) const {
+    if (op == "h") return MarkdownStyle::heading(text, start, end, -1);
+    if (op.size() == 2 && op[0] == 'h') return MarkdownStyle::heading(text, start, end, op.mid(1).toInt());
+    if (op == "b") return MarkdownStyle::wrap(text, start, end, "**");
+    if (op == "i") return MarkdownStyle::wrap(text, start, end, "*");
+    if (op == "code") return MarkdownStyle::wrap(text, start, end, "`");
+    if (op == "link") return MarkdownStyle::link(text, start, end);
+    if (op == "quote") return MarkdownStyle::prefixLines(text, start, end, "> ");
+    if (op == "list") return MarkdownStyle::prefixLines(text, start, end, "- ");
+    if (op == "num") return MarkdownStyle::prefixLines(text, start, end, "1. ");
+    return {};
+}
+
 QVariantList AppController::timeZones() const {
     QVariantList out{QVariantMap{{"key", ""}, {"title", "Automatic"}}};
     for (const char *z : {"America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Anchorage",
@@ -399,6 +413,9 @@ QVariantMap AppController::draft() const {
     QVariantMap m = mapOf(m_current->toJson());
     m["kindTitle"] = Kind::title(m_current->kind);
     m["format"] = Format::key(m_current->format());
+    QStringList formats;
+    for (ContentFormat f : Format::supported(m_current->kind)) formats << Format::key(f);
+    m["formats"] = formats;
     m["takesDrawings"] = Kind::hasPhotoProperty(m_current->kind) || m_current->kind == PostKind::Article;
     m["targetProperty"] = Kind::targetProperty(m_current->kind);
     m["displayTitle"] = m_current->displayTitle();

@@ -5,14 +5,13 @@ Page {
     id: root
     property var nav
     property var arg
-    title: "Otso"
+    title: ""
     back: false
     onBackTapped: {}
     property bool choosing: false
 
     actions: [
-        Btn { text: "Settings"; small: true; onClicked: root.nav.show("Settings") },
-        Btn { text: "Quit"; small: true; onClicked: App.quit() }
+        Btn { text: "Settings"; small: true; onClicked: root.nav.show("Settings") }
     ]
 
     Shortcut { sequences: ["Ctrl+F", "Alt+F"]; onActivated: { root.nav.homeView = "posts"; search.input.forceActiveFocus() } }
@@ -33,7 +32,7 @@ Page {
         spacing: 14
         visible: App.signedIn
         Btn { text: "New note"; primary: true; key: "Ctrl+N"; onClicked: { App.newDraft("note"); root.nav.show("Composer") } }
-        Btn { text: "New drawing"; onClicked: { App.newDraft("photo"); root.nav.show("Composer"); root.nav.show("Drawing") } }
+        Btn { text: "New drawing"; outlined: true; onClicked: { App.newDraft("photo"); root.nav.show("Composer"); root.nav.show("Drawing") } }
         Repeater {
             model: root.choosing ? App.kinds : []
             Btn {
@@ -75,7 +74,6 @@ Page {
         width: parent.width
         spacing: 10
         visible: App.signedIn && !root.showingPosts
-        Btn { visible: App.pendingCount > 0; small: true; text: App.pendingCount + " waiting to send"; onClicked: root.nav.show("Outbox") }
         Text {
             visible: App.drafts.length === 0
             text: "No drafts. Anything you start and don't publish waits here."
@@ -86,23 +84,35 @@ Page {
             Row {
                 width: parent.width
                 spacing: Theme.gap
-                Rectangle {
+                // Like a post row: the words, then a faint line with the type and time.
+                Item {
                     width: parent.width - del.width - Theme.gap
-                    height: Theme.tap
-                    border.width: Theme.border; radius: 8
-                    Text {
-                        x: 18; anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 36
-                        elide: Text.ElideRight
-                        text: (modelData.editing ? "Editing · " : modelData.kindTitle + " · ") + modelData.title + "   " + modelData.date
-                        font.family: Theme.sans; font.pixelSize: Theme.body
+                    height: dcol.implicitHeight + 28
+                    Column {
+                        id: dcol
+                        y: 14
+                        width: parent.width
+                        spacing: 4
+                        Text {
+                            width: parent.width
+                            elide: Text.ElideRight
+                            text: modelData.title
+                            font.family: Theme.sans; font.pixelSize: Theme.body
+                        }
+                        Text {
+                            width: parent.width
+                            elide: Text.ElideRight
+                            text: (modelData.editing ? "Editing a post" : modelData.kindTitle) + " · " + modelData.date
+                            font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
+                        }
                     }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width + del.width + Theme.gap; height: 1; color: Theme.rule }
                     MouseArea { anchors.fill: parent; onClicked: { App.openDraft(modelData.id); root.nav.show("Composer") } }
                 }
                 Btn {
                     id: del
                     property bool sure: false
-                    text: sure ? "Delete?" : "Delete"; small: true; primary: sure
+                    text: sure ? "Delete? Tap again" : "Delete"; small: true; primary: sure
                     anchors.verticalCenter: parent.verticalCenter
                     onClicked: { if (sure) App.deleteDraft(modelData.id); else sure = true }
                 }

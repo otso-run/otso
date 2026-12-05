@@ -103,7 +103,7 @@ struct Preferences {
     QString syndicationField = "mp-syndicate-to";
     bool htmlContent = true;
     QString weightUnit = "lb";
-    ContentFormat format = ContentFormat::Plain;
+    ContentFormat format = ContentFormat::Markdown;
     QMap<PostKind, ContentFormat> formatOverrides;
     QList<PostKind> hiddenKinds;
     QList<PostKind> visibleKinds() const;

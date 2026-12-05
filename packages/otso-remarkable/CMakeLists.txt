@@ -27,12 +27,12 @@ set_source_files_properties(src/app/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TY
 qt_add_qml_module(otso URI Otso VERSION 1.0
   SOURCES
     src/app/appcontroller.h src/app/appcontroller.cpp src/app/pencanvas.h src/app/pencanvas.cpp
-    src/app/fastmode.h src/app/fastmode.cpp
+    src/app/fastmode.h src/app/fastmode.cpp src/app/markdown.h src/app/markdown.cpp
   QML_FILES
     src/app/qml/Main.qml src/app/qml/Theme.qml src/app/qml/Btn.qml src/app/qml/Field.qml src/app/qml/Area.qml
     src/app/qml/HomePage.qml src/app/qml/ComposerPage.qml src/app/qml/DetailsPage.qml src/app/qml/DrawingPage.qml
     src/app/qml/SettingsPage.qml src/app/qml/SignInPage.qml src/app/qml/OutboxPage.qml src/app/qml/SocialPage.qml
-    src/app/qml/PostPage.qml src/app/qml/Choice.qml src/app/qml/Cursor.qml src/app/qml/Toggle.qml src/app/qml/Page.qml)
+    src/app/qml/PostPage.qml src/app/qml/Choice.qml src/app/qml/Cursor.qml src/app/qml/Toggle.qml src/app/qml/Page.qml src/app/qml/FormatBar.qml)
 target_include_directories(otso PRIVATE src/app)
 target_compile_definitions(otso PRIVATE OTSO_VERSION="${PROJECT_VERSION}")
 target_link_libraries(otso PRIVATE otso_core Qt6::Quick)

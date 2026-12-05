@@ -98,4 +98,7 @@ Page {
         font.family: Theme.sans; font.pixelSize: Theme.small
     }
     Text { text: "Otso for reMarkable " + App.version; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
+
+    Rectangle { width: parent.width; height: 1; color: Theme.rule }
+    Btn { text: "Quit Otso and return to reMarkable"; outlined: true; onClicked: App.quit() }
 }

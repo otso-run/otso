@@ -50,7 +50,7 @@ Window {
         shots = [
             ["home", function () { nav.home() }],
             ["home-posts", function () { nav.homeView = "posts"; nav.home() }],
-            ["composer-note", function () { nav.homeView = "drafts"; App.newDraft("note"); nav.show("Composer") }],
+            ["composer-note", function () { nav.homeView = "drafts"; App.newDraft("note"); App.setField("content", "# A heading\n\nSome **bold** words, some *italic* ones, a [link](https://example.com) and `code`.\n\n> A quote\n\n- one\n- two"); nav.show("Composer") }],
             ["details", function () { App.toggleTarget("https://bsky.app/profile/example.com"); nav.show("Details") }],
             ["social", function () { nav.show("Social") }],
             ["composer-event", function () { nav.home(); App.newDraft("event"); nav.show("Composer") }],
@@ -104,16 +104,17 @@ Window {
             id: status
             anchors.bottom: parent.bottom
             width: parent.width
-            height: 64
+            // Quiet: no rule, and no space taken when there's nothing to say.
+            height: App.notice !== "" || queueText.text !== "" ? 56 : 0
+            visible: height > 0
             color: Theme.paper
-            Rectangle { width: parent.width; height: Theme.border; color: Theme.ink }
             Text {
                 x: Theme.pad
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - queueText.width - 3 * Theme.pad
                 text: App.notice
                 elide: Text.ElideRight
-                font.family: Theme.sans; font.pixelSize: Theme.small
+                font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
             }
             Text {
                 id: queueText

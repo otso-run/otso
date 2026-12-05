@@ -142,6 +142,8 @@ public:
     Q_INVOKABLE QString now() const { return Dates::nowIso(QDateTime::currentDateTime(m_zone)); }
     // Time zones offered in Settings; the tablet's own clock is UTC, so the app keeps its own.
     Q_INVOKABLE QVariantList timeZones() const;
+    // Markdown formatting for the editor: returns {text, start, end}, or an empty map for an unknown op.
+    Q_INVOKABLE QVariantMap format(const QString &op, const QString &text, int start, int end) const;
     Q_INVOKABLE bool validDate(const QString &v) const { return v.trimmed().isEmpty() || Dates::isZoned(v.trimmed()); }
     Q_INVOKABLE void addDrawing(const QString &path, const QString &alt);
     Q_INVOKABLE void removeAttachment(const QString &id);

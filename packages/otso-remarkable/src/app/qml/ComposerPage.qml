@@ -11,7 +11,8 @@ Page {
     readonly property bool editing: App.editing
     property bool choosingKind: false
     property string error: ""
-    title: (editing ? "Edit " : "New ") + (d.kindTitle || "post").toLowerCase()
+    title: editing ? "Editing" : ""
+    // Back keeps what you wrote: the draft is saved (and left out if nothing changed).
     onBackTapped: { App.closeDraft(); nav.back() }
 
     function publish() {
@@ -29,7 +30,7 @@ Page {
     ]
 
     Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter", "Alt+Return", "Alt+Enter"]; onActivated: root.publish() }
-    Shortcut { sequences: ["Ctrl+S", "Alt+S"]; onActivated: App.saveDraft() }
+    Shortcut { sequences: ["Ctrl+S", "Alt+S"]; onActivated: { App.saveDraft(); nav.back(); App.closeDraft() } }
     Shortcut { sequences: ["Ctrl+D", "Alt+D"]; onActivated: nav.show("Details") }
     Shortcut { sequences: ["Ctrl+P", "Alt+P"]; enabled: d.takesDrawings === true; onActivated: nav.show("Drawing") }
 
@@ -52,12 +53,14 @@ Page {
         font.family: Theme.sans; font.pixelSize: Theme.body
     }
 
-    // Post type: tap to change while the post is new.
-    Row {
-        spacing: Theme.gap
-        visible: !root.editing && !App.loadingPost
-        Text { anchors.verticalCenter: parent.verticalCenter; text: "Type: " + (d.kindTitle || ""); font.family: Theme.sans; font.pixelSize: Theme.body }
-        Btn { small: true; text: root.choosingKind ? "Keep" : "Change"; onClicked: root.choosingKind = !root.choosingKind }
+    // Post type, quietly at the top: tap to change while the post is new.
+    Text {
+        visible: !App.loadingPost
+        height: Theme.tap - 24
+        verticalAlignment: Text.AlignVCenter
+        text: (d.kindTitle || "") + (root.editing ? "" : root.choosingKind ? "  ▴" : "  ▾")
+        font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
+        MouseArea { anchors.fill: parent; anchors.margins: -16; enabled: !root.editing; onClicked: root.choosingKind = !root.choosingKind }
     }
     Choice {
         width: parent.width
@@ -168,10 +171,19 @@ Page {
     }
     Btn { visible: k === "itinerary"; small: true; text: "Add a leg"; onClicked: App.addLeg() }
 
+    // Formatting, for posts whose text can be Markdown. Using it turns a plain-text post into Markdown.
+    FormatBar {
+        visible: content.visible && d.format !== "html" && (d.formats || []).indexOf("markdown") >= 0
+        enabled: visible
+        area: content
+        onUsed: if (d.format === "plain") App.setField("format", "markdown")
+    }
+
     Area {
         id: content
         width: parent.width
         frameless: true
+        markdown: d.format === "markdown"
         visible: root.hasContent && !App.loadingPost
         label: ({ photo: "Caption", event: "Description (optional)", review: "Review (optional)", code: "Code", bookmark: "Your note (optional)" })[k] || ""
         placeholder: k === "note" ? "What's on your mind?" : k === "reply" ? "Your reply" : ""
@@ -207,11 +219,5 @@ Page {
         wrapMode: Text.Wrap
         font.family: Theme.sans; font.pixelSize: Theme.body; font.bold: true
     }
-    Row {
-        spacing: Theme.gap
-        visible: !App.loadingPost
-        Btn { text: "Save draft"; key: "Ctrl+S"; onClicked: { App.saveDraft(); root.nav.back(); App.closeDraft() } }
-        Btn { property bool sure: false; text: sure ? "Discard? Tap again" : (root.editing ? "Discard changes" : "Discard"); primary: sure
-              onClicked: { if (sure) { App.discardDraft(); root.nav.back() } else sure = true } }
-    }
+
 }

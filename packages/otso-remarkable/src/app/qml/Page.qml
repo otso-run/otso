@@ -22,11 +22,11 @@ Item {
             x: Theme.pad
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.gap
-            Btn { visible: root.back; text: "‹ Back"; onClicked: root.backTapped() }
+            Btn { visible: root.back; text: "‹  Back"; onClicked: root.backTapped() }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.title
-                font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true
+                font.family: Theme.sans; font.pixelSize: Theme.body; font.bold: true
                 elide: Text.ElideRight
                 width: Math.min(implicitWidth, root.width - actionRow.width - 3 * Theme.pad - (root.back ? 200 : 0))
             }
@@ -37,7 +37,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 14
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Theme.border; color: Theme.ink }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.ink }
     }
 
     Flickable {
@@ -55,7 +55,9 @@ Item {
         Column {
             id: body
             y: Theme.pad
-            width: flick.width
+            // One reading column in the middle of the page, not text running edge to edge.
+            width: Math.min(flick.width, Theme.column)
+            x: (flick.width - width) / 2
             spacing: root.bodySpacing
         }
     }
@@ -76,13 +78,13 @@ Item {
         anchors.right: parent.right; anchors.rightMargin: 12
         anchors.top: flick.top; anchors.topMargin: Theme.pad
         spacing: 12
-        Btn { text: "▲"; small: true; enabled: flick.contentY > 0; onClicked: flick.page(-1) }
+        Btn { text: "▲"; enabled: flick.contentY > 0; onClicked: flick.page(-1) }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: Math.floor(flick.contentY / Math.max(1, flick.height - 120)) + 1 + "/" + Math.ceil((flick.contentHeight - 120) / Math.max(1, flick.height - 120))
             font.family: Theme.sans; font.pixelSize: Theme.small
         }
-        Btn { text: "▼"; small: true; enabled: flick.contentY < flick.contentHeight - flick.height - 1; onClicked: flick.page(1) }
+        Btn { text: "▼"; enabled: flick.contentY < flick.contentHeight - flick.height - 1; onClicked: flick.page(1) }
     }
 
     Keys.onPressed: (event) => {
