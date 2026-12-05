@@ -1,0 +1,13 @@
+[Unit]
+Description=Start Otso with three quick presses of the power button
+After=xochitl.service
+
+[Service]
+ExecStart=/home/root/otso/otso-tripletap /home/root/otso/run.sh
+Restart=always
+RestartSec=5
+# Otso keeps running if this service restarts.
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target

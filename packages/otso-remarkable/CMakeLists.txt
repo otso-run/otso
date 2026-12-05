@@ -36,6 +36,8 @@ qt_add_qml_module(otso URI Otso VERSION 1.0
 target_include_directories(otso PRIVATE src/app)
 target_compile_definitions(otso PRIVATE OTSO_VERSION="${PROJECT_VERSION}")
 target_link_libraries(otso PRIVATE otso_core Qt6::Quick)
+# The power-button launcher: plain C++, no Qt, runs as a small service on the tablet.
+add_executable(otso-tripletap src/launcher/tripletap.cpp)
 endif()
 
 if(OTSO_TESTS)
