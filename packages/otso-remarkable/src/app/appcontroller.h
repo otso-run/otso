@@ -191,6 +191,9 @@ public:
     static constexpr int kReloadCode = 75;
     // For screenshots on a computer: OTSO_SHOTS names a folder, and the interface walks through its screens.
     Q_INVOKABLE QString shotsDir() const { return qEnvironmentVariable("OTSO_SHOTS"); }
+    // A typing benchmark on a computer (OTSO_TYPEBENCH=1): the composer opens with a long note and
+    // main.cpp types into it, logging the same timings as on the tablet.
+    Q_INVOKABLE bool typeBench() const { return qEnvironmentVariableIsSet("OTSO_TYPEBENCH"); }
     Q_INVOKABLE bool grab(QObject *window, const QString &path) const;
 
     bool eventFilter(QObject *o, QEvent *e) override;

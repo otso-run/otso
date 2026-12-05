@@ -5,6 +5,9 @@
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QStyleHints>
+#include <QKeyEvent>
+#include <QTimer>
+#include <memory>
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
@@ -25,5 +28,22 @@ int main(int argc, char *argv[]) {
             QObject::connect(w, &QQuickWindow::afterRendering, &controller, &AppController::frameRendered, Qt::DirectConnection);
             QObject::connect(w, &QQuickWindow::frameSwapped, &controller, &AppController::frameShown);
         }
+    if (controller.typeBench()) {
+        // Types 80 letters at the end of the note, one every 150 ms, then quits.
+        auto *timer = new QTimer(&app);
+        auto n = std::make_shared<int>(0);
+        QObject::connect(timer, &QTimer::timeout, &app, [&engine, n, timer] {
+            auto *w = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+            if (!w) return;
+            if (*n == 0) {   // the editor: put the cursor at the end of the text
+                QCoreApplication::postEvent(w, new QKeyEvent(QEvent::KeyPress, Qt::Key_End, Qt::ControlModifier));
+            }
+            if (++*n > 81) { timer->stop(); QCoreApplication::quit(); return; }
+            const QChar c = QChar('a' + (*n % 26));
+            QCoreApplication::postEvent(w, new QKeyEvent(QEvent::KeyPress, Qt::Key_A + (*n % 26), Qt::NoModifier, QString(c)));
+            QCoreApplication::postEvent(w, new QKeyEvent(QEvent::KeyRelease, Qt::Key_A + (*n % 26), Qt::NoModifier, QString(c)));
+        });
+        QTimer::singleShot(3000, timer, [timer] { timer->start(150); });
+    }
     return app.exec();
 }

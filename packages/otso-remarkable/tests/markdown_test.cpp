@@ -19,6 +19,16 @@ private slots:
         auto [t2, p2] = at("- eggs|");
         QCOMPARE(show(MarkdownStyle::task(t2, p2, p2)), QString("- [ ] eggs|"));
     }
+    void orderedChecklist() {
+        auto [t, p] = at("milk|\neggs");
+        const auto r = MarkdownStyle::task(t, 0, int(t.size()), true);
+        QCOMPARE(r["text"].toString(), QString("1. [ ] milk\n2. [ ] eggs"));
+        auto [t2, p2] = at("1. [x] milk|");
+        QCOMPARE(show(MarkdownStyle::newline(t2, p2)), QString("1. [x] milk\n2. [ ] |"));
+        QCOMPARE(MarkdownStyle::toggleTask("1. [ ] milk", 4)["text"].toString(), QString("1. [x] milk"));
+        // switching a plain checklist to an ordered one
+        QCOMPARE(MarkdownStyle::task("- [ ] a", 0, 0, true)["text"].toString(), QString("1. [ ] a"));
+    }
     void returnContinuesLists() {
         auto [t, p] = at("- [x] milk|");
         QCOMPARE(show(MarkdownStyle::newline(t, p)), QString("- [x] milk\n- [ ] |"));

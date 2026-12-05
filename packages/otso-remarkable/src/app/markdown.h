@@ -41,7 +41,7 @@ public:
     static QVariantMap heading(const QString &text, int start, int end, int level);
     static QVariantMap link(const QString &text, int start, int end);
     // Checklist items ("- [ ] "): turns the touched lines into items, or back into plain lines.
-    static QVariantMap task(const QString &text, int start, int end);
+    static QVariantMap task(const QString &text, int start, int end, bool ordered = false);
     // Return at `pos` in a list, checklist, numbered list or quote: the next line starts the same way,
     // and Return on an empty item ends the list. Empty when the line is none of these.
     static QVariantMap newline(const QString &text, int pos);

@@ -14,6 +14,7 @@ Item {
     property bool chrome: true          // false hides the bar and the page buttons (the editor's focus mode)
     property alias scrubFinger: pager.fingerY   // screenshots only: where a finger rests on the scrubber
     property var marks: []              // [{ y, label }] in content coordinates: the scrubber's months
+    readonly property alias footerItem: footerLoader.item
     property Component footer: null     // a bar fixed along the bottom, such as the formatting bar
     signal backTapped()
     // Opens the shortcuts cheatsheet in Main (pages are loaded inside it, so its `shortcuts` is in scope).

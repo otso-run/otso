@@ -359,6 +359,7 @@ QVariantMap AppController::format(const QString &op, const QString &text, int st
         return {{"text", t}, {"start", s}, {"end", e}};
     }
     if (op == "task") return MarkdownStyle::task(text, start, end);
+    if (op == "otask") return MarkdownStyle::task(text, start, end, true);
     if (op == "indent") return MarkdownStyle::indent(text, start, end, 1);
     if (op == "outdent") return MarkdownStyle::indent(text, start, end, -1);
     if (op == "newline") return MarkdownStyle::newline(text, start);

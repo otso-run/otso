@@ -184,16 +184,21 @@ QVariantMap MarkdownStyle::link(const QString &text, int start, int end) {
 }
 
 static const QRegularExpression &taskRe() {
-    static const QRegularExpression re("^(\\s*)[-*+] \\[([ xX])\\] ?");
+    static const QRegularExpression re("^(\\s*)(?:[-*+]|\\d+[.)]) \\[([ xX])\\] ?");
     return re;
 }
 
-QVariantMap MarkdownStyle::task(const QString &text, int start, int end) {
+QVariantMap MarkdownStyle::task(const QString &text, int start, int end, bool ordered) {
     const auto [a, b] = lineSpan(text, start, end);
     QStringList lines = text.mid(a, b - a).split('\n');
     static const QRegularExpression marker("^(\\s*)([-*+]|\\d+[.)]) ");
+    static const QRegularExpression numbered("^\\s*\\d+[.)] ");
     bool all = true;
-    for (const QString &l : lines) if (!taskRe().match(l).hasMatch()) all = false;
+    for (const QString &l : lines) {
+        const auto t = taskRe().match(l);
+        if (!t.hasMatch() || numbered.match(l).hasMatch() != ordered) all = false;
+    }
+    const QString box = ordered ? "1. [ ] " : "- [ ] ";
     int cursorShift = 0;
     for (int i = 0; i < lines.size(); i++) {
         QString &l = lines[i];
@@ -202,24 +207,24 @@ QVariantMap MarkdownStyle::task(const QString &text, int start, int end) {
             const auto m = taskRe().match(l);
             l = m.captured(1) + l.mid(m.capturedLength());
         } else if (const auto t = taskRe().match(l); t.hasMatch()) {
-            // already an item: leave it
+            l = t.captured(1) + box + l.mid(t.capturedLength());   // an item of the other kind: switch it
         } else if (const auto m = marker.match(l); m.hasMatch()) {
-            l = m.captured(1) + "- [ ] " + l.mid(m.capturedLength());
+            l = m.captured(1) + box + l.mid(m.capturedLength());
         } else {
-            l = "- [ ] " + l;
+            l = box + l;
         }
         if (i == 0) cursorShift = int(l.size()) - before;
     }
     const QString block = lines.join('\n');
-    const QString out = text.left(a) + block + text.mid(b);
-    if (start == end) { const int c = std::max(a, start + cursorShift); return result(out, c, c); }
-    return result(out, a, a + block.size());
+    int s = start == end ? std::max(a, start + cursorShift) : a, e = start == end ? s : a + int(block.size());
+    const QString out = renumber(text.left(a) + block + text.mid(b), &s, &e);
+    return result(out, s, e);
 }
 
 QVariantMap MarkdownStyle::newline(const QString &text, int pos) {
     const int a = pos > 0 ? int(text.lastIndexOf('\n', pos - 1)) + 1 : 0;
     const QString line = text.mid(a, pos - a);    // the part of the line before the cursor
-    static const QRegularExpression item("^(\\s*)(?:([-*+]) \\[[ xX]\\] |([-*+]) |(\\d+)([.)]) |(>) ?)");
+    static const QRegularExpression item("^(\\s*)(?:([-*+]|\\d+[.)]) \\[[ xX]\\] |([-*+]) |(\\d+)([.)]) |(>) ?)");
     const auto m = item.match(line);
     if (!m.hasMatch()) return {};
     int b = text.indexOf('\n', pos);
@@ -232,7 +237,10 @@ QVariantMap MarkdownStyle::newline(const QString &text, int pos) {
         return result(out, c, c);
     }
     QString next = m.captured(1);
-    if (!m.captured(2).isEmpty()) next += m.captured(2) + " [ ] ";
+    if (!m.captured(2).isEmpty()) {
+        const QString mk = m.captured(2);
+        next += (mk[0].isDigit() ? QString::number(mk.chopped(1).toInt() + 1) + mk.right(1) : mk) + " [ ] ";
+    }
     else if (!m.captured(3).isEmpty()) next += m.captured(3) + " ";
     else if (!m.captured(4).isEmpty()) next += QString::number(m.captured(4).toInt() + 1) + m.captured(5) + " ";
     else next += "> ";

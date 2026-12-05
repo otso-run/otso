@@ -60,6 +60,7 @@ Window {
             ["social", function () { nav.show("Social") }],
             ["composer-kinds", function () { nav.home(); App.newDraft("note"); App.setField("content", "Groceries\n\n- [ ] milk\n- [x] eggs\n- [ ] bread\n\n1. first\n    1. nested\n2. second"); nav.show("Composer"); Qt.callLater(function () { loader.item.choosingKind = true }) }],
             ["composer-checklist", function () { loader.item.choosingKind = false }],
+            ["composer-listmenu", function () { const bar = loader.item.footerItem; if (bar) bar.openMenu = "list" }],
             ["composer-event", function () { nav.home(); App.newDraft("event"); nav.show("Composer") }],
             ["composer-itinerary", function () { nav.home(); App.newDraft("itinerary"); nav.show("Composer") }],
             ["drawing", function () { nav.home(); App.newDraft("photo"); nav.show("Composer"); nav.show("Drawing") }],
@@ -80,6 +81,11 @@ Window {
 
     Component.onCompleted: {
         if (App.shotsDir() !== "") Qt.callLater(startShots)
+        if (App.typeBench()) Qt.callLater(function () {
+            let t = "# A long note\n\n"
+            for (let i = 0; i < 12; i++) t += "Paragraph " + i + " with **some bold** words and a [link](https://example.com), long enough to wrap onto a second line of the page.\n\n"
+            App.newDraft("note"); App.setField("content", t); nav.show("Composer")
+        })
         App.log("window " + width + "x" + height + " rotation " + rot)
         if (!App.signedIn) { nav.stack = ["Home", "SignIn"]; nav.args = [null, null] }
         nav.load()
@@ -171,7 +177,7 @@ Window {
                 { title: "Format", keys: [
                     ["Bold", "Ctrl+B"], ["Italic", "Ctrl+I"], ["Strikethrough", "Ctrl+U"], ["Code", "Ctrl+E"],
                     ["Link", "Ctrl+K"], ["Heading 1, 2, 3", "Ctrl+1 · 2 · 3"], ["Body text", "Ctrl+0"],
-                    ["List", "Ctrl+L"], ["Numbered list", "Ctrl+O"], ["Checklist", "Ctrl+T"], ["Blockquote", "Ctrl+'"],
+                    ["List", "Ctrl+L"], ["Numbered list", "Ctrl+O"], ["Checklist", "Ctrl+T"], ["Ordered checklist", "Ctrl+Shift+T"], ["Blockquote", "Ctrl+'"],
                     ["Indent · Outdent a list item", "Tab · Shift+Tab"] ] },
                 { title: "Navigate", keys: [
                     ["Back", "Esc"], ["Home", "Ctrl+H"], ["Drafts · All posts", "Ctrl+1 · 2"], ["Search", "Ctrl+F"],
