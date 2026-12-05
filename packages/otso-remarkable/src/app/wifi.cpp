@@ -7,9 +7,17 @@
 #include <QDBusReply>
 #include <algorithm>
 
-static const char *kService = "fi.w1.wpa_supplicant1";
-static const char *kRoot = "/fi/w1/wpa_supplicant1";
-static const char *kIface = "fi.w1.wpa_supplicant1.Interface";
+// NetworkManager's connection settings: a{sa{sv}}.
+using NMSettings = QMap<QString, QVariantMap>;
+Q_DECLARE_METATYPE(NMSettings)
+
+static const char *kService = "org.freedesktop.NetworkManager";
+static const char *kRoot = "/org/freedesktop/NetworkManager";
+static const char *kDevice = "org.freedesktop.NetworkManager.Device";
+static const char *kWireless = "org.freedesktop.NetworkManager.Device.Wireless";
+static const char *kAp = "org.freedesktop.NetworkManager.AccessPoint";
+static const char *kSettings = "/org/freedesktop/NetworkManager/Settings";
+static const char *kConn = "org.freedesktop.NetworkManager.Settings.Connection";
 
 static QDBusConnection bus() { return QDBusConnection::systemBus(); }
 
@@ -24,36 +32,40 @@ static QList<QDBusObjectPath> paths(const QVariant &v) {
     return v.value<QList<QDBusObjectPath>>();
 }
 
-static QVariantMap dict(const QVariant &v) {
-    if (v.canConvert<QDBusArgument>()) return qdbus_cast<QVariantMap>(v.value<QDBusArgument>());
-    return v.toMap();
-}
-
-// dBm to 0-4 bars, as phones count them.
-static int barsFor(int dbm) {
-    if (dbm >= -55) return 4;
-    if (dbm >= -66) return 3;
-    if (dbm >= -77) return 2;
-    if (dbm >= -88) return 1;
+// Strength (0 to 100) to 0-4 bars.
+static int barsFor(int strength) {
+    if (strength >= 75) return 4;
+    if (strength >= 55) return 3;
+    if (strength >= 35) return 2;
+    if (strength >= 15) return 1;
     return 0;
 }
 
-static QString stateName(const QString &s) {
-    if (s == "completed") return "connected";
-    if (s == "scanning") return "scanning";
-    if (s == "authenticating" || s == "associating" || s == "associated" || s == "4way_handshake" || s == "group_handshake")
-        return "connecting";
-    if (s == "interface_disabled" || s == "inactive") return "off";
-    return "disconnected";
+// The SSID of each saved Wi-Fi connection, by path.
+static QMap<QString, QString> savedConnections() {
+    QMap<QString, QString> out;
+    QDBusInterface s(kService, kSettings, "org.freedesktop.NetworkManager.Settings", bus());
+    QDBusReply<QList<QDBusObjectPath>> r = s.call("ListConnections");
+    if (!r.isValid()) return out;
+    for (const QDBusObjectPath &c : r.value()) {
+        QDBusInterface conn(kService, c.path(), kConn, bus());
+        QDBusReply<NMSettings> st = conn.call("GetSettings");
+        if (!st.isValid()) continue;
+        const NMSettings v = st.value();
+        if (v.value("connection").value("type").toString() != "802-11-wireless") continue;
+        out.insert(c.path(), QString::fromUtf8(v.value("802-11-wireless").value("ssid").toByteArray()));
+    }
+    return out;
 }
 
 Wifi::Wifi(QObject *parent) : QObject(parent) {
     qDBusRegisterMetaType<QList<QDBusObjectPath>>();
+    qDBusRegisterMetaType<NMSettings>();
     m_demo = qEnvironmentVariableIsSet("OTSO_WIFI_DEMO");
-    m_poll.setInterval(15000);   // the signal bars drift; a slow poll keeps them honest without redraws
+    m_poll.setInterval(15000);   // the signal bars drift; a slow poll keeps them honest without many redraws
     connect(&m_poll, &QTimer::timeout, this, &Wifi::refresh);
     refresh();
-    if (m_available) m_poll.start();
+    if (m_available && !m_demo) m_poll.start();
 }
 
 void Wifi::refresh() {
@@ -67,41 +79,43 @@ void Wifi::refresh() {
         emit changed();
         return;
     }
-    if (m_iface.isEmpty()) {
-        QDBusInterface root(kService, kRoot, kService, bus());
-        QDBusReply<QDBusObjectPath> r = root.call("GetInterface", "wlan0");
+    if (m_device.isEmpty()) {
+        QDBusInterface nm(kService, kRoot, kService, bus());
+        QDBusReply<QDBusObjectPath> r = nm.call("GetDeviceByIpIface", "wlan0");
         if (!r.isValid()) { m_available = false; emit changed(); return; }
-        m_iface = r.value().path();
+        m_device = r.value().path();
         m_available = true;
-        bus().connect(kService, m_iface, kIface, "PropertiesChanged", this, SLOT(propertiesChanged(QVariantMap)));
-        bus().connect(kService, m_iface, kIface, "ScanDone", this, SLOT(scanDone(bool)));
+        bus().connect(kService, m_device, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                      this, SLOT(propertiesChanged(QString,QVariantMap,QStringList)));
     }
-    const QVariantMap p = getAll(m_iface, kIface);
-    m_state = stateName(p.value("State").toString());
-    m_scanning = p.value("Scanning").toBool();
+    const QVariantMap nm = getAll(kRoot, kService);
+    const QVariantMap dev = getAll(m_device, kDevice);
+    const QVariantMap wl = getAll(m_device, kWireless);
+    const uint st = dev.value("State").toUInt();
+    if (!nm.value("WirelessEnabled", true).toBool() || st <= 20) m_state = "off";
+    else if (st == 100) m_state = "connected";
+    else if (st >= 40 && st < 100) m_state = "connecting";
+    else m_state = "disconnected";
 
-    // Saved networks, by SSID (wpa_supplicant keeps the SSID in quotes).
     QSet<QString> saved;
-    for (const QDBusObjectPath &n : paths(p.value("Networks"))) {
-        const QVariantMap np = dict(getAll(n.path(), "fi.w1.wpa_supplicant1.Network").value("Properties"));
-        QString s = np.value("ssid").toString();
-        if (s.startsWith('"') && s.endsWith('"')) s = s.mid(1, s.size() - 2);
-        saved << s;
-    }
-    const QString current = p.value("CurrentBSS").value<QDBusObjectPath>().path();
+    for (const QString &s : savedConnections()) saved << s;
+    const QString active = wl.value("ActiveAccessPoint").value<QDBusObjectPath>().path();
     QMap<QString, QVariantMap> best;   // strongest access point per SSID
+    m_apPaths.clear();
     m_ssid.clear(); m_bars = 0;
-    for (const QDBusObjectPath &b : paths(p.value("BSSs"))) {
-        const QVariantMap bp = getAll(b.path(), "fi.w1.wpa_supplicant1.BSS");
-        const QString s = QString::fromUtf8(bp.value("SSID").toByteArray());
+    for (const QDBusObjectPath &a : paths(wl.value("AccessPoints"))) {
+        const QVariantMap ap = getAll(a.path(), kAp);
+        const QString s = QString::fromUtf8(ap.value("Ssid").toByteArray());
         if (s.isEmpty()) continue;   // hidden networks
-        const int bars = barsFor(bp.value("Signal").toInt());
-        const bool secure = bp.value("Privacy").toBool() || !dict(bp.value("RSN")).value("KeyMgmt").toStringList().isEmpty();
-        const bool isCurrent = b.path() == current;
+        const int bars = barsFor(ap.value("Strength").toInt());
+        const bool secure = (ap.value("Flags").toUInt() & 0x1) || ap.value("WpaFlags").toUInt() || ap.value("RsnFlags").toUInt();
+        const bool isCurrent = a.path() == active;
         if (isCurrent) { m_ssid = s; m_bars = bars; }
+        const bool wasCurrent = best.contains(s) && best[s].value("current").toBool();
         if (best.contains(s) && best[s].value("bars").toInt() >= bars && !isCurrent) continue;
         best[s] = QVariantMap{{"ssid", s}, {"bars", bars}, {"secure", secure}, {"saved", saved.contains(s)},
-                              {"current", isCurrent || (best.contains(s) && best[s].value("current").toBool())}};
+                              {"current", isCurrent || wasCurrent}};
+        m_apPaths[s] = a.path();
     }
     QList<QVariantMap> list = best.values();
     std::sort(list.begin(), list.end(), [](const QVariantMap &a, const QVariantMap &b) {
@@ -111,60 +125,61 @@ void Wifi::refresh() {
     });
     m_networks.clear();
     for (const QVariantMap &m : list) m_networks << m;
+    if (m_state == "connected") m_message.clear();
+    if (m_scanning && wl.value("LastScan").toLongLong() != m_lastScan) m_scanning = false;
     emit changed();
 }
 
-void Wifi::propertiesChanged(const QVariantMap &props) {
-    if (props.contains("State") || props.contains("CurrentBSS") || props.contains("BSSs")) refresh();
-    if (props.value("State").toString() == "completed") setMessage({});
+void Wifi::propertiesChanged(const QString &, const QVariantMap &props, const QStringList &) {
+    if (props.contains("State") || props.contains("ActiveAccessPoint") || props.contains("AccessPoints")
+        || props.contains("LastScan") || props.contains("ActiveConnection"))
+        refresh();
 }
-
-void Wifi::scanDone(bool) { m_scanning = false; refresh(); }
 
 void Wifi::scan() {
     if (m_demo || !m_available) return;
-    QDBusInterface i(kService, m_iface, kIface, bus());
-    i.call("Scan", QVariantMap{{"Type", "active"}});
+    m_lastScan = getAll(m_device, kWireless).value("LastScan").toLongLong();
+    QDBusInterface w(kService, m_device, kWireless, bus());
+    w.call("RequestScan", QVariantMap());
     m_scanning = true;
+    QTimer::singleShot(12000, this, [this] { if (m_scanning) { m_scanning = false; refresh(); } });
     emit changed();
 }
 
-QString Wifi::netPathFor(const QString &ssid) const {
-    const QVariantMap p = getAll(m_iface, kIface);
-    for (const QDBusObjectPath &n : paths(p.value("Networks"))) {
-        const QVariantMap np = dict(getAll(n.path(), "fi.w1.wpa_supplicant1.Network").value("Properties"));
-        if (np.value("ssid").toString() == '"' + ssid + '"') return n.path();
-    }
-    return {};
+QStringList Wifi::savedPathsFor(const QString &ssid) const {
+    QStringList out;
+    const auto all = savedConnections();
+    for (auto it = all.cbegin(); it != all.cend(); ++it) if (it.value() == ssid) out << it.key();
+    return out;
 }
 
 void Wifi::join(const QString &ssid, const QString &password) {
     if (m_demo) { m_ssid = ssid; emit changed(); return; }
     if (!m_available) return;
-    QDBusInterface i(kService, m_iface, kIface, bus());
-    QString path = netPathFor(ssid);
-    if (path.isEmpty() || !password.isEmpty()) {
-        if (!path.isEmpty()) i.call("RemoveNetwork", QVariant::fromValue(QDBusObjectPath(path)));
-        QVariantMap args{{"ssid", ssid}};
-        if (password.isEmpty()) args["key_mgmt"] = "NONE";
-        else args["psk"] = password;
-        QDBusReply<QDBusObjectPath> r = i.call("AddNetwork", args);
-        if (!r.isValid()) { setMessage("Couldn't add " + ssid + ": " + r.error().message()); return; }
-        path = r.value().path();
+    QDBusInterface nm(kService, kRoot, kService, bus());
+    const QStringList saved = savedPathsFor(ssid);
+    const QDBusObjectPath device(m_device);
+    const QDBusObjectPath ap(m_apPaths.value(ssid, "/"));
+    if (!saved.isEmpty() && password.isEmpty()) {
+        QDBusReply<QDBusObjectPath> r = nm.call("ActivateConnection", QVariant::fromValue(QDBusObjectPath(saved.first())),
+                                               QVariant::fromValue(device), QVariant::fromValue(ap));
+        if (!r.isValid()) { setMessage("Couldn't join " + ssid + ": " + r.error().message()); return; }
+    } else {
+        // A new network, or a new password for a saved one: NetworkManager saves it as a keyfile.
+        for (const QString &p : saved) QDBusInterface(kService, p, kConn, bus()).call("Delete");
+        NMSettings s;
+        s["connection"] = QVariantMap{{"id", ssid}, {"type", "802-11-wireless"}};
+        s["802-11-wireless"] = QVariantMap{{"ssid", ssid.toUtf8()}, {"mode", "infrastructure"}};
+        if (!password.isEmpty()) s["802-11-wireless-security"] = QVariantMap{{"key-mgmt", "wpa-psk"}, {"psk", password}};
+        const QDBusMessage r = nm.call("AddAndActivateConnection", QVariant::fromValue(s), QVariant::fromValue(device), QVariant::fromValue(ap));
+        if (r.type() == QDBusMessage::ErrorMessage) { setMessage("Couldn't join " + ssid + ": " + r.errorMessage()); return; }
     }
-    QDBusReply<void> s = i.call("SelectNetwork", QVariant::fromValue(QDBusObjectPath(path)));
-    if (!s.isValid()) { setMessage("Couldn't join " + ssid + ": " + s.error().message()); return; }
-    i.call("SaveConfig");   // keeps it after a restart, where wpa_supplicant allows saving
     setMessage("Joining " + ssid + "…");
     refresh();
 }
 
 void Wifi::forget(const QString &ssid) {
     if (m_demo || !m_available) return;
-    const QString path = netPathFor(ssid);
-    if (path.isEmpty()) return;
-    QDBusInterface i(kService, m_iface, kIface, bus());
-    i.call("RemoveNetwork", QVariant::fromValue(QDBusObjectPath(path)));
-    i.call("SaveConfig");
+    for (const QString &p : savedPathsFor(ssid)) QDBusInterface(kService, p, kConn, bus()).call("Delete");
     refresh();
 }

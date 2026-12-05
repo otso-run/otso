@@ -4,9 +4,11 @@
 #include <QTimer>
 #include <QVariantList>
 
-// Wi-Fi status and networks, through wpa_supplicant's D-Bus API (the service the reMarkable's own
-// interface uses). Scans, lists networks with their signal, and joins one, with a password when it
-// needs one. On a computer without wpa_supplicant it says Wi-Fi isn't available.
+// Wi-Fi status and networks, through NetworkManager's D-Bus API: the reMarkable (OS 3.30) runs
+// NetworkManager, which owns wlan0, gets the address and keeps saved networks as keyfiles in
+// /home/root/.config/NetworkManager/system-connections, the same list the reMarkable interface uses.
+// Scans, lists networks with their signal, joins one (with a password when it needs one) and forgets
+// a saved one. On a computer without NetworkManager it says Wi-Fi isn't available.
 // OTSO_WIFI_DEMO=1 shows made-up networks, for screenshots.
 class Wifi : public QObject {
     Q_OBJECT
@@ -36,17 +38,18 @@ public:
 signals:
     void changed();
 private slots:
-    void propertiesChanged(const QVariantMap &props);
-    void scanDone(bool ok);
+    void propertiesChanged(const QString &iface, const QVariantMap &props, const QStringList &invalidated);
 private:
-    QString netPathFor(const QString &ssid) const;
+    QStringList savedPathsFor(const QString &ssid) const;
     void setMessage(const QString &m) { m_message = m; emit changed(); }
     bool m_demo = false;
     bool m_available = false;
-    QString m_iface;            // the interface's object path
+    QString m_device;           // wlan0's object path
+    QMap<QString, QString> m_apPaths;   // ssid -> strongest access point, for joining
     QString m_state = "off", m_ssid, m_message;
     int m_bars = 0;
     bool m_scanning = false;
     QVariantList m_networks;
     QTimer m_poll;
+    qint64 m_lastScan = 0;
 };
