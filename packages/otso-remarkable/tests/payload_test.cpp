@@ -85,6 +85,43 @@ private slots:
         const QString text = props(d)["content"].toArray()[0].toString();
         QVERIFY(text.contains("![A sketch](data:image/png;base64,AQ==)"));
     }
+    void picturesPlacedInTheTextStayWhereTheyAre() {
+        Draft d(PostKind::Article); d.title = "Story"; d.setFormat(ContentFormat::Markdown);
+        Attachment a = Attachment::make("/tmp/none.png", "image/png"); a.remoteUrl = QUrl("https://example.com/a.png");
+        Attachment b = Attachment::make("/tmp/none2.png", "image/png"); b.remoteUrl = QUrl("https://example.com/b.png");
+        d.attachments << a << b;
+        d.fields["inline"] = Payload::keyOf(a) + " " + Payload::keyOf(b);   // b was placed and then deleted from the text
+        d.content = "Before\n\n![A cart](" + Payload::AttachmentRef + Payload::keyOf(a) + ")\n\nAfter";
+        const QJsonObject p = props(d);
+        QCOMPARE(p["content"].toArray()[0].toString(), QString("Before\n\n![A cart](https://example.com/a.png)\n\nAfter"));
+        QVERIFY(!p.contains("photo"));
+        QVERIFY(!p.contains("featured"));
+    }
+    void mainAndSocialPicturesAreMetadata() {
+        Draft d(PostKind::Article); d.title = "Story"; d.setFormat(ContentFormat::Markdown);
+        Attachment a = Attachment::make("/tmp/none.png", "image/png"); a.remoteUrl = QUrl("https://example.com/a.png");
+        d.attachments << a;
+        d.fields["inline"] = a.id;
+        d.content = "![A cart](" + Payload::AttachmentRef + Payload::keyOf(a) + ")\n\n![](https://example.com/old.jpg)";
+        d.fields["featured"] = Payload::keyOf(a);
+        d.fields["social-photos"] = "https://example.com/old.jpg\n" + Payload::keyOf(a);
+        const QJsonObject p = props(d);
+        QCOMPARE(p["featured"].toArray(), QJsonArray{"https://example.com/a.png"});
+        const QJsonArray photos = p["photo"].toArray();
+        QCOMPARE(photos.size(), 2);
+        QCOMPARE(photos[0].toString(), QString("https://example.com/old.jpg"));
+        QCOMPARE(photos[1].toObject()["alt"].toString(), QString("A cart"));
+    }
+    void mainPhotoComesFirst() {
+        Draft d(PostKind::Photo);
+        Attachment a = Attachment::make("/tmp/a.png", "image/png"); a.remoteUrl = QUrl("https://example.com/a.png");
+        Attachment b = Attachment::make("/tmp/b.png", "image/png"); b.remoteUrl = QUrl("https://example.com/b.png");
+        d.attachments << a << b;
+        d.fields["featured"] = b.id;
+        const QJsonArray photos = props(d)["photo"].toArray();
+        QCOMPARE(photos[0].toString(), QString("https://example.com/b.png"));
+        QCOMPARE(photos.size(), 2);
+    }
     void updateSendsOnlyChanges() {
         Draft d(PostKind::Note);
         d.editUrl = QUrl("https://example.com/posts/1");

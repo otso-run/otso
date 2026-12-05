@@ -162,7 +162,15 @@ public:
     // Markdown formatting for the editor: returns {text, start, end}, or an empty map for an unknown op.
     Q_INVOKABLE QVariantMap format(const QString &op, const QString &text, int start, int end) const;
     Q_INVOKABLE bool validDate(const QString &v) const { return v.trimmed().isEmpty() || Dates::isZoned(v.trimmed()); }
-    Q_INVOKABLE void addDrawing(const QString &path, const QString &alt);
+    // Adds a drawing. In an article it goes in the text at `at` (a character position; -1 is the end),
+    // as Markdown pointing at the file until it is uploaded; takeCursor() then gives the position after it.
+    Q_INVOKABLE void addDrawing(const QString &path, const QString &alt, int at = -1);
+    Q_INVOKABLE int takeCursor() { const int c = m_cursorHint; m_cursorHint = -1; return c; }
+    // A picture of the draft (attachment id, otso-attachment: reference or URL) as something Image can show.
+    Q_INVOKABLE QString imageSource(const QString &key);
+    // The main picture (metadata), and the pictures sent with an article's social copies.
+    Q_INVOKABLE void setMainImage(const QString &key);
+    Q_INVOKABLE void toggleSocialImage(const QString &key);
     Q_INVOKABLE void removeAttachment(const QString &id);
     Q_INVOKABLE QVariantList formats() const;
     Q_INVOKABLE QString problem() const;
@@ -247,6 +255,7 @@ private:
 
     Store m_store;
     int m_imagesRevision = 0;
+    int m_cursorHint = -1;
     QSet<QString> m_fetchingImages;
     QString imageCachePath(const QString &url) const;
     void pruneImageCache();

@@ -16,6 +16,9 @@ Column {
     property bool frameless: false   // just text on the page, for the main writing area
     property bool markdown: false    // style Markdown as you type
     property bool lists: false       // Return, Tab and taps on [ ] work Markdown lists (signals formatted())
+    // Pictures in the text ([{key, alt}]): each gets a small preview in a margin beside its line.
+    property var images: []
+    readonly property int gutter: images.length > 0 ? 176 : 0
     signal formatted()
 
     // A list edit from App.format: applied when it applies, else false so the key does its usual thing.
@@ -76,6 +79,7 @@ Column {
                 width: flick.width
                 height: Math.max(contentHeight, flick.height)   // the whole box takes taps, even when empty
                 wrapMode: TextEdit.Wrap
+                rightPadding: root.gutter
                 textFormat: TextEdit.PlainText   // never scanned for rich text, so each key costs less
                 font.family: root.mono ? Theme.mono : root.frameless ? Theme.writing : Theme.sans
                 font.pixelSize: root.frameless ? Theme.editor : Theme.body
@@ -122,6 +126,27 @@ Column {
                 onTextChanged: if (activeFocus) { if (root.path) App.setField(root.path, text); root.edited(text) }
             }
             Markdown { document: edit.textDocument; enabled: root.markdown; baseSize: Theme.editor; mono: Theme.mono }
+            // A preview beside each picture's Markdown line; it moves with the line (Alt+Up/Down, cut and paste).
+            Repeater {
+                model: root.images.length
+                Rectangle {
+                    readonly property var img: root.images[index] || ({})
+                    readonly property string target: (img.key || "").indexOf("http") === 0 ? img.key : "otso-attachment:" + img.key
+                    readonly property int at: { edit.text; return edit.text.indexOf("](" + target + ")") }
+                    visible: at >= 0
+                    width: root.gutter - 16; height: 120
+                    x: edit.width - width
+                    y: { edit.contentHeight; edit.width; return at >= 0 ? edit.positionToRectangle(at).y : 0 }
+                    border.width: Theme.border; border.color: Theme.rule
+                    Image {
+                        anchors.fill: parent; anchors.margins: 4
+                        source: { App.imagesRevision; return App.imageSource(parent.img.key || "") }
+                        fillMode: Image.PreserveAspectFit
+                        asynchronous: true
+                        sourceSize.width: 2 * width
+                    }
+                }
+            }
         }
         Text {
             x: root.frameless ? 0 : 16; y: x; width: parent.width - 2 * x

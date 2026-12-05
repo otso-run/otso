@@ -123,7 +123,7 @@ Page {
 
     actions: [
         Btn { visible: App.socialTargets().length > 0 || (d.syndication || []).length > 0; icon: "social"; name: "Social text"; onClicked: nav.show("Social") },
-        Btn { visible: d.takesDrawings === true; icon: "draw"; name: "Draw"; onClicked: nav.show("Drawing") },
+        Btn { visible: d.takesDrawings === true; icon: "draw"; name: "Draw"; onClicked: root.draw() },
         Btn { icon: "details"; name: "Details"; onClicked: nav.show("Details") },
         Btn {
             id: sendBtn
@@ -161,13 +161,17 @@ Page {
     }
     Shortcut { sequences: ["Ctrl+S", "Alt+S"]; onActivated: { App.saveDraft(); nav.back(); App.closeDraft() } }
     Shortcut { sequences: ["Ctrl+D", "Alt+D"]; onActivated: nav.show("Details") }
-    Shortcut { sequences: ["Ctrl+P", "Alt+P"]; enabled: d.takesDrawings === true; onActivated: nav.show("Drawing") }
+    Shortcut { sequences: ["Ctrl+P", "Alt+P"]; enabled: d.takesDrawings === true; onActivated: root.draw() }
+    // In an article the drawing goes where the cursor is.
+    function draw() { nav.show("Drawing", { at: content.edit.activeFocus || content.edit.cursorPosition > 0 ? content.edit.cursorPosition : -1 }) }
 
     // Puts the cursor where writing starts, once the screen is laid out.
     Timer {
         interval: 50; running: true
         onTriggered: {
         if (App.loadingPost) return
+        const back = App.takeCursor()   // back from adding a drawing: the cursor goes just after it
+        if (back >= 0) { content.edit.forceActiveFocus(); content.edit.cursorPosition = Math.min(back, content.edit.length); return }
         if (root.hasContent && !root.has(["article", "event", "bookmark", "reply"])) content.edit.forceActiveFocus()
         else if (root.has(["reply", "bookmark", "like", "repost"])) target.input.forceActiveFocus()
         else if (root.has(["article", "event"])) titleField.input.forceActiveFocus()
@@ -298,6 +302,7 @@ Page {
         lists: d.format !== "html" && (d.formats || []).indexOf("markdown") >= 0
         onFormatted: if (d.format === "plain") App.setField("format", "markdown")
         visible: root.hasContent && !App.loadingPost
+        images: k === "article" ? (d.images || []).filter(function (i) { return i.inText }) : []
         label: ({ photo: "Caption", event: "Description (optional)", review: "Review (optional)", code: "Code", bookmark: "Your note (optional)" })[k] || ""
         placeholder: k === "note" ? "What's on your mind?" : k === "reply" ? "Your reply" : ""
         mono: k === "code"
@@ -315,21 +320,44 @@ Page {
         width: parent.width
         spacing: Theme.gap
         visible: !root.focusMode
-        // Drawings attached to the post
+        // The post's pictures: drawings and pictures in the text. One can be the main picture, which goes
+        // in the post's metadata (`featured`, and first for a photo post).
+        Text {
+            visible: (d.images || []).length > 0
+            text: "Pictures"
+            font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true
+        }
         Repeater {
-            model: d.attachments || []
+            model: d.images || []
             Row {
                 width: parent.width
                 spacing: Theme.gap
+                readonly property bool main: d.mainImage === modelData.key
                 Rectangle {
-                    width: 260; height: 200; border.width: Theme.border
-                    Image { anchors.fill: parent; anchors.margins: 4; source: modelData.path ? "file://" + modelData.path : ""; fillMode: Image.PreserveAspectFit; asynchronous: false }
+                    width: 260; height: 200; border.width: parent.main ? 4 : Theme.border
+                    Image {
+                        anchors.fill: parent; anchors.margins: 6
+                        source: { App.imagesRevision; return App.imageSource(modelData.key) }
+                        fillMode: Image.PreserveAspectFit; asynchronous: true; sourceSize.width: 520
+                    }
                 }
                 Column {
                     width: parent.width - 260 - Theme.gap
                     spacing: 10
-                    Field { width: parent.width; label: "Describe the drawing (alt text)"; text: modelData.alt || ""; path: "alt." + modelData.id }
-                    Btn { small: true; text: "Remove drawing"; onClicked: App.removeAttachment(modelData.id) }
+                    Text {
+                        width: parent.width; wrapMode: Text.Wrap
+                        text: modelData.inText ? (modelData.alt ? "In the text: " + modelData.alt : "In the text (no description)")
+                            : modelData.removed ? "Deleted from the text, so it won't be posted." : ""
+                        visible: text !== ""
+                        font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
+                    }
+                    Field { visible: !modelData.inText && !modelData.removed; width: parent.width; label: "Describe the picture (alt text)"; text: modelData.alt || ""; path: "alt." + modelData.key }
+                    Row {
+                        spacing: Theme.gap
+                        Btn { small: true; text: parent.parent.parent.main ? "Main picture ✓" : "Make main picture"; primary: parent.parent.parent.main
+                              visible: (d.images || []).length > 1 || k === "article"; onClicked: App.setMainImage(modelData.key) }
+                        Btn { small: true; visible: modelData.key.indexOf("http") !== 0; text: "Remove"; onClicked: App.removeAttachment(modelData.key) }
+                    }
                 }
             }
         }

@@ -30,7 +30,7 @@ Item {
             onClicked: {
                 const path = App.drawingPath()
                 if (!pen.savePng(path, App.prefs.drawingStyle)) { root.error = "Couldn't save the drawing."; return }
-                App.addDrawing(path, alt.text)
+                App.addDrawing(path, alt.text, root.arg && root.arg.at !== undefined ? root.arg.at : -1)
                 root.nav.back()
             }
         }

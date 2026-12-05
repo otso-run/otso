@@ -66,17 +66,72 @@ QString validate(const Draft &d) {
     return {};
 }
 
-QJsonArray photoProperty(const Draft &d) {
-    QJsonArray out;
+static QString dataUri(const Attachment &a);
+
+QStringList inlineIds(const QString &text) {
+    static const QRegularExpression re(QRegularExpression::escape(AttachmentRef) + "([A-Za-z0-9-]+)");
+    QStringList out;
+    for (auto it = re.globalMatch(text); it.hasNext();) { const QString id = it.next().captured(1); if (!out.contains(id)) out << id; }
+    return out;
+}
+
+QString resolveRefs(const QString &text, const Draft &d) {
+    if (!text.contains(AttachmentRef)) return text;
+    QString out = text;
     for (const Attachment &a : d.attachments) {
-        if (a.isAudio() || a.remoteUrl.isEmpty()) continue;
-        if (a.alt.isEmpty()) out.append(a.remoteUrl.toString());
-        else out.append(QJsonObject{{"value", a.remoteUrl.toString()}, {"alt", a.alt}});
+        if (!out.contains(AttachmentRef + keyOf(a))) continue;
+        const QString url = a.remoteUrl.isEmpty() ? dataUri(a) : a.remoteUrl.toString();
+        out.replace(AttachmentRef + a.id, url);
+        out.replace(AttachmentRef + keyOf(a), url);
     }
     return out;
 }
 
+QString urlFor(const Draft &d, const QString &key) {
+    if (key.startsWith("http://") || key.startsWith("https://")) return key;
+    for (const Attachment &a : d.attachments) if (names(key, a)) return a.remoteUrl.toString();
+    return {};
+}
+
+static QString altFor(const Draft &d, const QString &key) {
+    for (const Attachment &a : d.attachments) if (names(key, a) && !a.alt.isEmpty()) return a.alt;
+    // A picture in the text: the alt text written there.
+    const QString target = key.startsWith("http") ? key : AttachmentRef + key;
+    const QRegularExpression re("!\\[([^\\]]*)\\]\\(" + QRegularExpression::escape(target) + "\\)");
+    const auto m = re.match(d.content);
+    return m.hasMatch() ? m.captured(1) : QString();
+}
+
+static QJsonValue photoValue(const QString &url, const QString &alt) {
+    if (alt.isEmpty()) return url;
+    return QJsonObject{{"value", url}, {"alt", alt}};
+}
+
+QJsonArray photoProperty(const Draft &d) {
+    QJsonArray out;
+    if (d.kind == PostKind::Article) {
+        // An article's pictures are in its text; the ones chosen for the social copies go in `photo`.
+        for (const QString &key : d.fields.value("social-photos").split('\n', Qt::SkipEmptyParts)) {
+            const QString url = urlFor(d, key.trimmed());
+            if (!url.isEmpty()) out.append(photoValue(url, altFor(d, key.trimmed())));
+        }
+        return out;
+    }
+    const QStringList inlined = inlineIds(d.content);
+    const QString featured = d.fields.value("featured");
+    QList<const Attachment *> order;
+    for (const Attachment &a : d.attachments) {
+        if (a.isAudio() || a.remoteUrl.isEmpty()) continue;
+        const bool main = names(featured, a);
+        if (namesAny(inlined, a) && !main) continue;   // already shown in the text
+        if (main) order.prepend(&a); else order.append(&a);
+    }
+    for (const Attachment *a : order) out.append(photoValue(a->remoteUrl.toString(), a->alt));
+    return out;
+}
+
 static QString dataUri(const Attachment &a) {
+    if (a.path.isEmpty()) return {};
     QFile f(a.path);
     if (!f.open(QIODevice::ReadOnly)) return {};
     return "data:" + a.mimeType + ";base64," + QString::fromLatin1(f.readAll().toBase64());
@@ -84,9 +139,11 @@ static QString dataUri(const Attachment &a) {
 
 QString articleMarkdown(const Draft &d) {
     auto esc = [](QString v) { return v.replace("]", "\\]").replace("\n", " "); };
-    QStringList parts{d.content.trimmed()};
+    QStringList parts{resolveRefs(d.content, d).trimmed()};
+    const QStringList inlined = inlineIds(d.content), placed = d.fields.value("inline").split(' ', Qt::SkipEmptyParts);
     for (const Attachment &a : d.attachments) {
-        if (a.isAudio()) continue;
+        // Pictures put in the text are there already; one put in the text and then deleted from it is left out.
+        if (a.isAudio() || namesAny(inlined, a) || namesAny(placed, a)) continue;
         parts << "![" + esc(a.alt) + "](" + (a.remoteUrl.isEmpty() ? dataUri(a) : a.remoteUrl.toString()) + ")";
     }
     if (WebURL::parse(d.fields.value("photo-url"))) parts << "![](" + d.fields.value("photo-url") + ")";
@@ -98,8 +155,9 @@ QString articleHTML(const Draft &d) {
     QString html = d.content;
     html.remove(QRegularExpression("<img\\b[^>]*otso-attachment:[^>]*>", QRegularExpression::CaseInsensitiveOption));
     QString images;
+    const QStringList placed = d.fields.value("inline").split(' ', Qt::SkipEmptyParts);
     for (const Attachment &a : d.attachments) {
-        if (a.isAudio()) continue;
+        if (a.isAudio() || namesAny(placed, a)) continue;
         const QString src = a.remoteUrl.isEmpty() ? dataUri(a) : a.remoteUrl.toString();
         images += "<figure><img src=\"" + HTML::escape(src) + "\" alt=\"" + HTML::escape(a.alt) + "\"></figure>";
     }
@@ -115,7 +173,7 @@ QJsonObject create(const Draft &d, const Preferences &prefs, const std::optional
     auto put = [&](const QString &key, const QString &value) { if (!value.isEmpty()) p[key] = J::one(value); };
     put("name", d.title);
     const bool markdown = !d.isHTML && d.fields.value("p3k-content-type") == "text/markdown" && Kind::isMarkdownKind(d.kind);
-    const QString content = d.kind == PostKind::Article ? (markdown ? articleMarkdown(d) : articleHTML(d)) : d.content;
+    const QString content = d.kind == PostKind::Article ? (markdown ? articleMarkdown(d) : articleHTML(d)) : resolveRefs(d.content, d);
     if (!content.isEmpty()) {
         if (d.isHTML && prefs.htmlContent) p["content"] = QJsonArray{QJsonObject{{"html", content}}};
         else p["content"] = J::one(content);
@@ -187,12 +245,14 @@ QJsonObject create(const Draft &d, const Preferences &prefs, const std::optional
     for (const Attachment &a : d.attachments) if (a.isAudio() && !a.remoteUrl.isEmpty()) audio << a.remoteUrl.toString();
     if (!audio.isEmpty()) p["audio"] = J::strings(audio);
     QJsonArray photos = photoProperty(d);
-    if (!f("photo-url").isEmpty()) {
+    if (!f("photo-url").isEmpty() && d.kind != PostKind::Article) {
         QString err;
         if (!WebURL::parse(f("photo-url"), &err)) { if (error) *error = err; return {}; }
         photos.append(f("photo-url"));
     }
-    if (!photos.isEmpty() && d.kind != PostKind::Article) p["photo"] = photos;
+    if (!photos.isEmpty()) p["photo"] = photos;
+    // The main picture, as metadata: `featured` (and first in `photo` for photo posts).
+    if (const QString main = urlFor(d, f("featured")); !main.isEmpty()) put("featured", main);
     const QString type = d.kind == PostKind::Review ? "h-review" : d.kind == PostKind::Event ? "h-event" : "h-entry";
     return J::nested(type, p);
 }
@@ -200,7 +260,7 @@ QJsonObject create(const Draft &d, const Preferences &prefs, const std::optional
 QMap<QString, QString> editableValues(const Draft &d) {
     QMap<QString, QString> values{{"name", d.title}, {"category", d.tags}};
     const QString key = Kind::targetProperty(d.kind);
-    if (key.isEmpty() || Kind::hasEditableText(d.kind)) values["content"] = d.content;
+    if (key.isEmpty() || Kind::hasEditableText(d.kind)) values["content"] = resolveRefs(d.content, d);
     if (!key.isEmpty()) values[key] = d.target;
     if (Kind::hasPhotoProperty(d.kind)) {
         QStringList photos;

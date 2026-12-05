@@ -526,6 +526,28 @@ QVariantMap AppController::draft() const {
     m["takesDrawings"] = Kind::hasPhotoProperty(m_current->kind) || m_current->kind == PostKind::Article;
     m["targetProperty"] = Kind::targetProperty(m_current->kind);
     m["displayTitle"] = m_current->displayTitle();
+    // The draft's pictures, in order: those in the text (attached files and links), then attached ones not in it.
+    QVariantList images;
+    QStringList seen;
+    const QStringList placed = m_current->fields.value("inline").split(' ', Qt::SkipEmptyParts);
+    static const QRegularExpression md(R"re(!\[([^\]]*)\]\(([^)\s]+)\))re");
+    for (auto it = md.globalMatch(m_current->content); it.hasNext();) {
+        const auto x = it.next();
+        QString key = x.captured(2);
+        const bool ref = key.startsWith(Payload::AttachmentRef);
+        if (ref) key = key.mid(Payload::AttachmentRef.size());
+        else if (!key.startsWith("https://") && !key.startsWith("http://")) continue;
+        if (seen.contains(key)) continue;
+        seen << key;
+        images << QVariantMap{{"key", key}, {"alt", x.captured(1)}, {"inText", true}};
+    }
+    for (const Attachment &a : m_current->attachments) {
+        if (a.isAudio() || Payload::namesAny(seen, a)) continue;
+        images << QVariantMap{{"key", Payload::keyOf(a)}, {"alt", a.alt}, {"inText", false}, {"removed", Payload::namesAny(placed, a)}};
+    }
+    m["images"] = images;
+    m["mainImage"] = m_current->fields.value("featured");
+    m["socialImages"] = m_current->fields.value("social-photos").split('\n', Qt::SkipEmptyParts);
     return m;
 }
 
@@ -591,7 +613,7 @@ void AppController::setField(const QString &path, const QVariant &value) {
         else if (f == "origin") l.origin = s; else if (f == "destination") l.destination = s;
         else if (f == "departure") l.departure = s; else if (f == "arrival") l.arrival = s;
     } else if (parts[0] == "alt" && parts.size() == 2) {
-        for (Attachment &a : d.attachments) if (a.id == parts[1]) a.alt = s;
+        for (Attachment &a : d.attachments) if (a.id == parts[1] || Payload::names(parts[1], a)) a.alt = s;
     } else if (path == "title") d.title = s;
     else if (path == "content") d.content = s;
     else if (path == "target") d.target = s;
@@ -636,25 +658,80 @@ QString AppController::drawingPath() const {
     return m_store.mediaDir() + "/drawing-" + QString::number(QDateTime::currentMSecsSinceEpoch()) + ".png";
 }
 
-void AppController::addDrawing(const QString &path, const QString &alt) {
+void AppController::addDrawing(const QString &path, const QString &alt, int at) {
     if (!m_current || !QFile::exists(path)) return;
     // A note with a drawing becomes a photo post, as on iOS.
     if (m_current->kind == PostKind::Note && m_current->editUrl.isEmpty()) prepareDraft(*m_current, PostKind::Photo, m_prefs);
-    m_current->attachments << Attachment::make(path, "image/png", alt);
+    const Attachment a = Attachment::make(path, "image/png", alt);
+    m_current->attachments << a;
+    if (m_current->kind == PostKind::Article) {
+        // In an article the drawing goes in the text where the cursor was, on a line of its own.
+        QString &t = m_current->content;
+        const int p = at < 0 || at > t.size() ? int(t.size()) : at;
+        QString alt1 = alt; alt1.replace("]", "\\]").replace("\n", " ");
+        const QString image = "![" + alt1 + "](" + Payload::AttachmentRef + Payload::keyOf(a) + ")";
+        QString before = t.left(p), after = t.mid(p);
+        QString lead = before.isEmpty() || before.endsWith("\n\n") ? QString() : before.endsWith('\n') ? "\n" : "\n\n";
+        QString tail = after.isEmpty() || after.startsWith("\n\n") ? QString() : after.startsWith('\n') ? "\n" : "\n\n";
+        t = before + lead + image + tail + after;
+        m_cursorHint = int(before.size() + lead.size() + image.size());
+        QStringList placed = m_current->fields.value("inline").split(' ', Qt::SkipEmptyParts);
+        placed << Payload::keyOf(a);
+        m_current->fields["inline"] = placed.join(' ');
+    }
     m_store.saveDraft(*m_current);
     emit draftChanged();
     emit draftsChanged();
 }
 
-void AppController::removeAttachment(const QString &id) {
+void AppController::removeAttachment(const QString &key) {
     if (!m_current) return;
+    QString id = key;
     for (int i = 0; i < m_current->attachments.size(); ++i) {
-        if (m_current->attachments[i].id != id) continue;
+        if (m_current->attachments[i].id != key && !Payload::names(key, m_current->attachments[i])) continue;
+        id = Payload::keyOf(m_current->attachments[i]);
         const QString path = m_current->attachments[i].path;
         if (path.startsWith(m_store.mediaDir())) QFile::remove(path);
         m_current->attachments.removeAt(i);
         break;
     }
+    // Its place in the text goes too.
+    QString &t = m_current->content;
+    t.remove(QRegularExpression("\\n{0,2}!\\[[^\\]]*\\]\\(" + QRegularExpression::escape(Payload::AttachmentRef + id) + "\\)"));
+    if (m_current->fields.value("featured") == id) m_current->fields.remove("featured");
+    QStringList social = m_current->fields.value("social-photos").split('\n', Qt::SkipEmptyParts);
+    social.removeAll(id);
+    m_current->fields["social-photos"] = social.join('\n');
+    m_store.saveDraft(*m_current);
+    emit draftChanged();
+}
+
+QString AppController::imageSource(const QString &key) {
+    if (!m_current) return {};
+    QString k = key;
+    if (k.startsWith(Payload::AttachmentRef)) k = k.mid(Payload::AttachmentRef.size());
+    for (const Attachment &a : m_current->attachments) {
+        if (a.id != k && !Payload::names(k, a)) continue;
+        if (!a.path.isEmpty() && QFile::exists(a.path)) return QUrl::fromLocalFile(a.path).toString();
+        return cachedImage(a.remoteUrl.toString());
+    }
+    return cachedImage(k);
+}
+
+void AppController::setMainImage(const QString &key) {
+    if (!m_current) return;
+    if (m_current->fields.value("featured") == key) m_current->fields.remove("featured");
+    else m_current->fields["featured"] = key;
+    m_store.saveDraft(*m_current);
+    emit draftChanged();
+}
+
+void AppController::toggleSocialImage(const QString &key) {
+    if (!m_current) return;
+    QStringList social = m_current->fields.value("social-photos").split('\n', Qt::SkipEmptyParts);
+    if (social.contains(key)) social.removeAll(key);
+    else if (social.size() < 4) social << key;   // Bluesky and Mastodon take four pictures
+    m_current->fields["social-photos"] = social.join('\n');
     m_store.saveDraft(*m_current);
     emit draftChanged();
 }
