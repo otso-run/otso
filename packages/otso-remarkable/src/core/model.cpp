@@ -120,10 +120,10 @@ void SocialCopy::set(const QStringList &p, const QString &uid) {
     if (separate && !uid.isEmpty()) targets[uid] = p; else shared = p;
 }
 std::optional<QStringList> SocialCopy::written(const QStringList &posts) {
+    // Empty posts are left out: a thread item added and left blank (or emptied) isn't sent.
     QStringList t;
-    bool any = false;
-    for (const QString &p : posts) { t << p.trimmed(); any = any || !t.last().isEmpty(); }
-    if (!any) return std::nullopt;
+    for (const QString &p : posts) if (!p.trimmed().isEmpty()) t << p.trimmed();
+    if (t.isEmpty()) return std::nullopt;
     return t;
 }
 bool SocialCopy::isEmpty() const {

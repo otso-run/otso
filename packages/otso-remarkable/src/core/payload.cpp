@@ -267,8 +267,8 @@ QJsonObject syndicateThread(const QUrl &url, const QStringList &targets, const Q
     auto fail = [&](const QString &m) { if (error) *error = m; return QJsonObject(); };
     if (targets.isEmpty()) return fail("Choose where to syndicate.");
     QStringList posts;
-    for (const QString &p : thread) posts << p.trimmed();
-    if (posts.size() < 2 || posts.contains(QString())) return fail("Every post of the thread needs text.");
+    for (const QString &p : thread) if (!p.trimmed().isEmpty()) posts << p.trimmed();   // blank posts are left out
+    if (posts.isEmpty()) return fail("The thread needs some text.");
     if (posts.size() > support.maxPosts) return fail(QString("A thread can have at most %1 posts.").arg(support.maxPosts));
     return {{"action", "update"}, {"url", url.toString()}, {prefs.syndicationField, J::strings(targets)},
             {"replace", QJsonObject{{support.property, J::strings(posts)}}}};

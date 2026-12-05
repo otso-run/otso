@@ -161,7 +161,6 @@ QString problem(const SocialCopy &copy, const QStringList &uids, const ThreadSup
     for (const QString &uid : check) {
         const auto posts = SocialCopy::written(copy.posts(uid));
         if (!posts) continue;
-        if (posts->contains(QString())) return "Every post of the thread needs text, or remove the empty one.";
         if (posts->size() > support.maxPosts) return QString("A thread can have at most %1 posts.").arg(support.maxPosts);
     }
     return {};

@@ -108,8 +108,11 @@ private slots:
         QString err;
         const QJsonObject p = Payload::create(d, {}, t, &err)["properties"].toObject();
         QCOMPARE(p["syndication-thread"].toArray(), (QJsonArray{"One", "Two\n\n{link}"}));
-        c.shared = {"One", "", "Three"}; d.socialCopy = c;
-        QVERIFY(Payload::create(d, {}, t, &err).isEmpty());
+        // A blank post (added, then left empty) is left out instead of blocking the send.
+        c.shared = {"One", "", "Three", " "}; d.socialCopy = c;
+        const QJsonObject q = Payload::create(d, {}, t, &err)["properties"].toObject();
+        QCOMPARE(q["syndication-thread"].toArray(), (QJsonArray{"One", "Three\n\n{link}"}));
+        QVERIFY(Social::problem(c, {"https://bsky.app/profile/example.com"}, t).isEmpty());
     }
     void socialCounting() {
         QCOMPARE(Social::count("Hi https://example.com/a/very/long/path/indeed/yes", SocialService::Mastodon), 3 + 23);
