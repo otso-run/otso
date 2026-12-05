@@ -25,7 +25,7 @@ QJsonObject syndicateThread(const QUrl &url, const QStringList &targets, const Q
 inline const QString AttachmentRef = QStringLiteral("otso-attachment:");
 // The short key that stands for an attachment in the text (the start of its id), and whether a key
 // (or a list of them) names it. Full ids work too.
-inline QString keyOf(const Attachment &a) { return a.id.left(8); }
+inline QString keyOf(const Attachment &a) { return a.id.startsWith("http") ? a.id : a.id.left(8); }   // a fetched photo's id is its URL
 inline bool names(const QString &key, const Attachment &a) { return key.size() >= 8 && a.id.startsWith(key); }
 inline bool namesAny(const QStringList &keys, const Attachment &a) { for (const QString &k : keys) if (names(k, a)) return true; return false; }
 // Keys of the attachments the text refers to.

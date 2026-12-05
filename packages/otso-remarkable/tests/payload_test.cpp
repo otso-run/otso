@@ -138,6 +138,19 @@ private slots:
         QVERIFY(Payload::update(d, {}, &err).isEmpty());
         QCOMPARE(err, QString("Nothing has changed."));
     }
+    void choosingTheMainPictureOfAPublishedArticleUpdatesIt() {
+        Draft d(PostKind::Article);
+        d.editUrl = QUrl("https://example.com/posts/2");
+        d.title = "Cart"; d.content = "Text\n\n![A cart](https://example.com/cart.png)";
+        d.original = Payload::editableValues(d);
+        d.fields["featured"] = "https://example.com/cart.png";
+        d.fields["social-photos"] = "https://example.com/cart.png";
+        QString err;
+        const QJsonObject r = Payload::update(d, {}, &err)["replace"].toObject();
+        QCOMPARE(r["featured"].toArray(), QJsonArray{"https://example.com/cart.png"});
+        QCOMPARE(r["photo"].toArray()[0].toObject()["alt"].toString(), QString("A cart"));
+        QVERIFY(!r.contains("content"));
+    }
     void socialCopyBecomesThreadProperty() {
         ThreadSupport t; t.linkPlaceholder = "{link}";
         Draft d(PostKind::Note); d.content = "Hello"; d.syndication = {"https://bsky.app/profile/example.com"};

@@ -9,7 +9,6 @@ Page {
     readonly property var d: App.draft
     property bool showRequest: false
     readonly property string postUrl: App.editing ? (d.editURL || "") : ""
-    property var chosen: []
     title: "Details"
     onBackTapped: nav.back()
 
@@ -116,21 +115,31 @@ Page {
         Btn { visible: App.socialTargets().length > 0; small: true; text: "Write the text for these posts"; onClicked: nav.show("Social") }
     }
 
-    // A published post: send copies to places it hasn't gone yet (no View page any more).
+    // A published post: where it has gone (ticked, done) and where else it can go. Ticked ones are sent
+    // with the update.
     Column {
         width: parent.width
         spacing: 10
-        visible: root.postUrl !== "" && App.unsyndicated(root.postUrl).length > 0
-        Text { text: "Send a copy to"; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
-        Flow {
-            width: parent.width; spacing: 12
-            Repeater {
-                model: root.postUrl !== "" ? App.unsyndicated(root.postUrl) : []
-                Btn { small: true; text: modelData.name; checked: root.chosen.indexOf(modelData.uid) >= 0
-                      onClicked: root.chosen = checked ? root.chosen.filter(function (u) { return u !== modelData.uid }) : root.chosen.concat([modelData.uid]) }
+        visible: root.postUrl !== "" && App.targets.length > 0
+        readonly property var notYet: root.postUrl !== "" ? App.unsyndicated(root.postUrl).map(function (t) { return t.uid }) : []
+        Text { text: "Also post to"; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
+        Repeater {
+            model: App.targets
+            Toggle {
+                readonly property bool sent: parent.notYet.indexOf(modelData.uid) < 0
+                enabled: !sent
+                opacity: sent ? 0.6 : 1
+                text: modelData.name + (sent ? " (already posted)" : "")
+                checked: sent || (d.syndication || []).indexOf(modelData.uid) >= 0
+                onToggled: App.toggleTarget(modelData.uid)
             }
         }
-        Btn { small: true; text: "Send"; enabled: root.chosen.length > 0 && App.online; onClicked: { App.syndicatePost(root.postUrl, root.chosen); root.chosen = [] } }
+        Text {
+            visible: (d.syndication || []).length > 0
+            width: parent.width; wrapMode: Text.Wrap
+            text: "Sent when you tap Update."
+            font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
+        }
     }
 
     Row {

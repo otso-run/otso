@@ -267,12 +267,17 @@ QMap<QString, QString> editableValues(const Draft &d) {
         for (const Attachment &a : d.attachments)
             if (!a.isAudio()) photos << (a.remoteUrl.isEmpty() ? a.id : a.remoteUrl.toString()) + QChar(0x1F) + a.alt;
         values["photo"] = photos.join("\n");
+    } else if (d.kind == PostKind::Article) {
+        QStringList photos;
+        for (const QJsonValue &v : photoProperty(d)) photos << (v.isString() ? v.toString() : v.toObject()["value"].toString());
+        values["photo"] = photos.join("\n");
     }
+    // The main picture (metadata); compared like the rest, so choosing one on a published post updates it.
+    values["featured"] = urlFor(d, d.fields.value("featured"));
     return values;
 }
 
 QJsonObject update(const Draft &d, const Preferences &prefs, QString *error) {
-    Q_UNUSED(prefs);
     auto fail = [&](const QString &m) { if (error) *error = m; return QJsonObject(); };
     if (d.editUrl.isEmpty()) return fail("No post URL to update.");
     if (!Kind::isEditable(d.kind)) return fail("This post type does not support updating.");
@@ -303,10 +308,13 @@ QJsonObject update(const Draft &d, const Preferences &prefs, QString *error) {
             }
         } else replace[k] = J::one(value);
     }
-    if (replace.isEmpty() && removed.isEmpty()) return fail("Nothing has changed.");
+    // Places ticked under "Also post to" that the post hasn't gone to yet: syndicated with the update.
+    const bool sendCopies = !d.syndication.isEmpty() && (d.visibility.isEmpty() || d.visibility == "public");
+    if (replace.isEmpty() && removed.isEmpty() && !sendCopies) return fail("Nothing has changed.");
     QJsonObject body{{"action", "update"}, {"url", d.editUrl.toString()}};
     if (!replace.isEmpty()) body["replace"] = replace;
     if (!removed.isEmpty()) body["delete"] = J::strings(removed);
+    if (sendCopies) body[prefs.syndicationField] = J::strings(d.syndication);
     return body;
 }
 

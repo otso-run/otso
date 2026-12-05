@@ -101,6 +101,16 @@ std::optional<Draft> draftFromSource(const QJsonObject &value, const QUrl &url, 
             d.attachments << a;
         }
     }
+    if (const QString main = MF2::url(p["featured"]); !main.isEmpty()) d.fields["featured"] = main;
+    if (kind == PostKind::Article) {
+        // An article's `photo` values are the pictures sent with its social copies.
+        QStringList social;
+        for (const QJsonValue &v : p["photo"].toArray()) {
+            const QString link = v.isString() ? v.toString() : v.toObject()["value"].toString();
+            if (!link.isEmpty()) social << link;
+        }
+        if (!social.isEmpty()) d.fields["social-photos"] = social.join('\n');
+    }
     d.original = editableValuesFor(d);
     return d;
 }
