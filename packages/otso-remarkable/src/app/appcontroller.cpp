@@ -20,7 +20,7 @@
 static QVariantMap mapOf(const QJsonObject &o) { return o.toVariantMap(); }
 
 AppController::AppController(QObject *parent)
-    : QObject(parent), m_store(qEnvironmentVariable("OTSO_DATA_DIR")), m_outbox(&m_store, &m_http), m_setup(&m_http) {
+    : QObject(parent), m_store(qEnvironmentVariable("OTSO_DATA_DIR")), m_outbox(&m_store, &m_http), m_github(&m_store, &m_http), m_setup(&m_http) {
     m_log.setFileName(m_store.root() + "/otso.log");
     if (m_log.open(QIODevice::Append | QIODevice::Text) && m_log.size() > 2 * 1024 * 1024) m_log.resize(0);
     loadZone();
@@ -71,7 +71,15 @@ AppController::AppController(QObject *parent)
     connect(&m_autosave, &QTimer::timeout, this, [this] { autosave(); });
     // Retries the queue and checks for a connection now and then; the outbox also schedules its own retries.
     m_tick.setInterval(60 * 1000);
-    connect(&m_tick, &QTimer::timeout, this, [this] { if (m_account) m_outbox.process(); });
+    connect(&m_tick, &QTimer::timeout, this, [this] {
+        if (m_account) m_outbox.process();
+        if (++m_ticks % 5 == 0) m_github.syncNow();   // drafts on GitHub: every five minutes, and after each save
+    });
+    m_github.openDraft = [this] { return m_current ? m_current->id : QString(); };
+    m_github.draftsChanged = [this] { emit draftsChanged(); };
+    m_github.log = [this](const QString &l) { log(l); };
+    connect(this, &AppController::draftsChanged, &m_github, &GitHubSync::soon);
+    QTimer::singleShot(4000, &m_github, &GitHubSync::syncNow);
     m_tick.start();
 
     if (m_account) {

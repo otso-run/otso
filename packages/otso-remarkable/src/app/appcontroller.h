@@ -1,6 +1,7 @@
 #pragma once
 #include "net.h"
 #include "outbox.h"
+#include "githubsync.h"
 #include "setupserver.h"
 #include "store.h"
 #include <QElapsedTimer>
@@ -18,6 +19,7 @@ class AppController : public QObject {
     QML_NAMED_ELEMENT(App)
     QML_SINGLETON
 
+    Q_PROPERTY(GitHubSync *github READ github CONSTANT)
     Q_PROPERTY(bool signedIn READ signedIn NOTIFY accountChanged)
     Q_PROPERTY(QString site READ site NOTIFY accountChanged)
     Q_PROPERTY(bool canDelete READ canDelete NOTIFY accountChanged)
@@ -98,6 +100,7 @@ public:
     bool online() const { return m_online; }
 
     QVariantMap draft() const;
+    GitHubSync *github() { return &m_github; }
     bool editing() const { return m_current && !m_current->editUrl.isEmpty(); }
     bool loadingPost() const { return m_loadingPost; }
 
@@ -223,6 +226,8 @@ private:
     Store m_store;
     Http m_http;
     Outbox m_outbox;
+    GitHubSync m_github;
+    int m_ticks = 0;
     SetupServer m_setup;
     std::optional<Account> m_account;
     QString m_token;

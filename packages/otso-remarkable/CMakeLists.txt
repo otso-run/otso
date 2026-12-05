@@ -11,7 +11,7 @@ qt_standard_project_setup(REQUIRES 6.5)
 # The Micropub, IndieAuth, storage and queue code, with no interface: tested on a computer.
 add_library(otso_core STATIC
   src/core/model.cpp src/core/text.cpp src/core/social.cpp src/core/payload.cpp src/core/post.cpp
-  src/core/net.cpp src/core/store.cpp src/core/outbox.cpp src/core/setupserver.cpp)
+  src/core/net.cpp src/core/store.cpp src/core/draftsync.cpp src/core/outbox.cpp src/core/setupserver.cpp)
 target_include_directories(otso_core PUBLIC src/core)
 target_link_libraries(otso_core PUBLIC Qt6::Core Qt6::Network)
 
@@ -27,7 +27,7 @@ set_source_files_properties(src/app/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TY
 qt_add_qml_module(otso URI Otso VERSION 1.0
   SOURCES
     src/app/appcontroller.h src/app/appcontroller.cpp src/app/pencanvas.h src/app/pencanvas.cpp
-    src/app/fastmode.h src/app/fastmode.cpp src/app/markdown.h src/app/markdown.cpp src/app/powerkey.h src/app/powerkey.cpp
+    src/app/fastmode.h src/app/fastmode.cpp src/app/markdown.h src/app/markdown.cpp src/app/powerkey.h src/app/powerkey.cpp src/app/githubsync.h src/app/githubsync.cpp
   QML_FILES
     src/app/qml/Main.qml src/app/qml/Theme.qml src/app/qml/Btn.qml src/app/qml/Field.qml src/app/qml/Area.qml
     src/app/qml/HomePage.qml src/app/qml/ComposerPage.qml src/app/qml/DetailsPage.qml src/app/qml/DrawingPage.qml
@@ -45,7 +45,9 @@ endif()
 if(NOT OTSO_BUILD)
   set(OTSO_BUILD "local")
 endif()
-target_compile_definitions(otso PRIVATE OTSO_VERSION="${PROJECT_VERSION}" OTSO_BUILD="${OTSO_BUILD}")
+# The public client ID of Otso's GitHub OAuth app, for drafts on GitHub (the same app as the iPhone's).
+set(OTSO_GITHUB_CLIENT_ID "Ov23liFMoaYNJoaP3dUF" CACHE STRING "GitHub OAuth app client ID (public)")
+target_compile_definitions(otso PRIVATE OTSO_VERSION="${PROJECT_VERSION}" OTSO_BUILD="${OTSO_BUILD}" OTSO_GITHUB_CLIENT_ID="${OTSO_GITHUB_CLIENT_ID}")
 target_link_libraries(otso PRIVATE otso_core Qt6::Quick)
 # iA Writer fonts (SIL Open Font License 1.1, see fonts/LICENSE.md), unmodified, built into the app.
 file(GLOB OTSO_FONTS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} fonts/*.ttf)
@@ -60,7 +62,7 @@ endif()
 if(OTSO_TESTS)
   find_package(Qt6 REQUIRED COMPONENTS Test)
   enable_testing()
-  foreach(t payload_test post_test net_test outbox_test setup_test)
+  foreach(t payload_test post_test net_test outbox_test setup_test draftsync_test)
     add_executable(${t} tests/${t}.cpp tests/fakesite.cpp)
     target_include_directories(${t} PRIVATE tests)
     target_link_libraries(${t} PRIVATE otso_core Qt6::Test)
