@@ -59,7 +59,13 @@ Page {
         spacing: Theme.gap
         visible: root.typing
         Field { id: siteField; width: parent.width; label: "Your website"; placeholder: "example.com" }
-        Field { id: tokenField; width: parent.width; label: "Access token"; secret: true; mono: true; onAccepted: go.clicked() }
+        Row {
+            width: parent.width
+            spacing: Theme.gap
+            property bool shown: false
+            Field { id: tokenField; width: parent.width - showBtn.width - Theme.gap; label: "Access token"; secret: !parent.shown; mono: true; onAccepted: go.clicked() }
+            Btn { id: showBtn; anchors.bottom: parent.bottom; anchors.bottomMargin: 4; small: true; text: parent.shown ? "Hide" : "Show"; onClicked: parent.shown = !parent.shown }
+        }
         Btn { id: go; text: "Sign in"; primary: true; onClicked: App.signInWithToken(siteField.text, tokenField.text) }
     }
 }
