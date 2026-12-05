@@ -1,7 +1,7 @@
 import QtQuick
 
-// Everything about a post besides its text: tags, address, date, who sees it, where copies go,
-// and the exact request the site will receive.
+    // Everything about a post besides its text: tags, address, date, who sees it, where copies go,
+    // and the exact request the site will receive.
 Page {
     id: root
     property var nav
@@ -20,9 +20,11 @@ Page {
         Field { id: published; width: (parent.width - Theme.gap) / 2; label: "Date"; placeholder: "now"; text: d.published || ""; path: "published"
                 hint: App.validDate(text) ? "Leave empty for now. A later date schedules the post if your site supports it." : "Use a date, time and time zone offset, such as " + App.now() }
     }
-// The post's pictures: drawings and pictures in the text. One can be the main picture, which goes
-// in the post's metadata (`featured`, and first for a photo post). An article's pictures can go
-// with its Bluesky and Mastodon copies (up to four).
+    Field { width: parent.width; label: "Location (optional)"; placeholder: "geo:40.7,-74.0 or a place name"; text: d.location || ""; path: "location" }
+
+    // The post's pictures: drawings and pictures in the text. One can be the main picture, which goes
+    // in the post's metadata (`featured`, and first for a photo post). An article's pictures can go
+    // with its Bluesky and Mastodon copies (up to four).
     Text {
         visible: (root.d.images || []).length > 0
         text: "Pictures"
@@ -67,7 +69,6 @@ Page {
         }
     }
 
-    Field { width: parent.width; label: "Location (optional)"; placeholder: "geo:40.7,-74.0 or a place name"; text: d.location || ""; path: "location" }
 
     Choice {
         width: parent.width
