@@ -175,7 +175,7 @@ Window {
                     ["Indent · Outdent a list item", "Tab · Shift+Tab"] ] },
                 { title: "Navigate", keys: [
                     ["Back", "Esc"], ["Home", "Ctrl+H"], ["Drafts · All posts", "Ctrl+1 · 2"], ["Search", "Ctrl+F"],
-                    ["Refresh posts", "Ctrl+R"], ["Page down · up", "PgDn · PgUp"], ["Settings", "Ctrl+,"], ["Quit", "Ctrl+Q"] ] },
+                    ["Refresh posts", "Ctrl+R"], ["Page down · up", "PgDn · PgUp"], ["Settings", "Ctrl+,"], ["Reload Otso", "Ctrl+Q"], ["Back to reMarkable", "Ctrl+Shift+Q"] ] },
                 { title: "Screen", keys: [
                     ["Refresh the screen", "Ctrl+Shift+R"], ["These shortcuts", "Ctrl+/"] ] }
             ]
@@ -255,7 +255,7 @@ Window {
         }
     }
 
-    // Keyboard shortcuts that work everywhere. Ctrl+Q quits (handled in C++ so it works inside text fields too).
+    // Keyboard shortcuts that work everywhere. Ctrl+Q reloads and Ctrl+Shift+Q quits (handled in C++ so it works inside text fields too).
     Shortcut { sequences: ["Escape", "Ctrl+W", "Alt+W", "Ctrl+["]; onActivated: {
             if (shortcuts.visible) shortcuts.toggle()
             else if (loader.item && loader.item.focusMode === true) loader.item.toggleFocus()   // Esc leaves focus mode first

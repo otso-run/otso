@@ -6,7 +6,7 @@
 DIR=$(cd "$(dirname "$0")" && pwd)
 if [ "$1" != "--attached" ]; then
     setsid "$0" --attached </dev/null >/dev/null 2>&1 &
-    echo "Otso is starting on the tablet. Quit it with the Quit button or Ctrl+Q."
+    echo "Otso is starting on the tablet. Alt+Q reloads it; Alt+Shift+Q returns to reMarkable."
     exit 0
 fi
 LOG="$DIR/stdout.log"
@@ -21,4 +21,8 @@ export OTSO_TABLET=1
 # data in /.local on the system partition: a blank store that an OS update wipes. Always use /home/root.
 export HOME="${HOME:-/home/root}"
 cd "$HOME"
-"$DIR/otso" -platform epaper >>"$LOG" 2>&1
+# Alt+Q exits with 75: start Otso again (a new build, if one was installed). Alt+Shift+Q exits with 0.
+while :; do
+    "$DIR/otso" -platform epaper >>"$LOG" 2>&1
+    [ $? -eq 75 ] || break
+done

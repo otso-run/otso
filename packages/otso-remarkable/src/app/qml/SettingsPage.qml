@@ -145,7 +145,7 @@ Page {
     Text { text: "Keyboard"; font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true }
     Text {
         width: parent.width; wrapMode: Text.Wrap
-        text: Theme.keys("Ctrl+N new note · Ctrl+Enter publish · Ctrl+S save draft · Ctrl+D details · Ctrl+P draw · Ctrl+F search · Ctrl+R refresh · Esc or Ctrl+W back · Ctrl+H home · Page Up/Down · Ctrl+Q quit")
+        text: Theme.keys("Ctrl+N new note · Ctrl+Enter publish · Ctrl+S save draft · Ctrl+D details · Ctrl+P draw · Ctrl+F search · Ctrl+R refresh · Esc or Ctrl+W back · Ctrl+H home · Page Up/Down · Ctrl+Q reload · Ctrl+Shift+Q back to reMarkable")
         font.family: Theme.sans; font.pixelSize: Theme.small
     }
     Text { text: "Otso for reMarkable " + App.version; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }

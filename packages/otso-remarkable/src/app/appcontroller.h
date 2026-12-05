@@ -187,6 +187,8 @@ public:
     Q_INVOKABLE void say(const QString &message);
     Q_INVOKABLE void log(const QString &line);
     Q_INVOKABLE void quit();
+    Q_INVOKABLE void reload();
+    static constexpr int kReloadCode = 75;
     // For screenshots on a computer: OTSO_SHOTS names a folder, and the interface walks through its screens.
     Q_INVOKABLE QString shotsDir() const { return qEnvironmentVariable("OTSO_SHOTS"); }
     Q_INVOKABLE bool grab(QObject *window, const QString &path) const;

@@ -129,6 +129,12 @@ void AppController::quit() {
     QCoreApplication::quit();
 }
 
+void AppController::reload() {
+    autosave();
+    log("reload");
+    QCoreApplication::exit(kReloadCode);   // run.sh starts Otso again on this code
+}
+
 bool AppController::grab(QObject *window, const QString &path) const {
     auto *w = qobject_cast<QQuickWindow *>(window);
     return w && w->grabWindow().save(path);
@@ -140,7 +146,11 @@ bool AppController::eventFilter(QObject *o, QEvent *e) {
     if (!qobject_cast<QWindow *>(o)) return QObject::eventFilter(o, e);
     if (e->type() == QEvent::KeyPress) {
         auto *k = static_cast<QKeyEvent *>(e);
-        if ((k->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) && k->key() == Qt::Key_Q) { quit(); return true; }
+        // Alt+Q reloads Otso (a newly installed build starts); Alt+Shift+Q goes back to reMarkable.
+        if ((k->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) && k->key() == Qt::Key_Q) {
+            if (k->modifiers() & Qt::ShiftModifier) quit(); else reload();
+            return true;
+        }
         // Only plain typing is timed; shortcuts change screens and would skew the average.
         if (!(k->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) && !m_keyClock.isValid()) { m_keyClock.start(); m_syncAt = m_renderAt = -1; }
         emit typed();
