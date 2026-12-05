@@ -66,6 +66,22 @@ private slots:
         const auto left = unsyndicated(p, {bsky, masto});
         QCOMPARE(left.size(), 1); QCOMPARE(left[0].name, QString("Mastodon"));
     }
+
+    void highlightMarksEveryMatchAndEscapes() {
+        QCOMPARE(Highlight::mark("Tea & tea <b>", {"tea"}), QString("<b><u>Tea</u></b> &amp; <b><u>tea</u></b> &lt;b&gt;"));
+        // Overlapping terms become one marked run.
+        QCOMPARE(Highlight::mark("bookshelf", {"book", "kshe"}), QString("<b><u>bookshe</u></b>lf"));
+        QCOMPARE(Highlight::mark("nothing here", {"zzz"}), QString("nothing here"));
+    }
+    void excerptStartsNearTheFirstMatch() {
+        const QString text = QString("word ").repeated(60) + "needle in the hay " + QString("more ").repeated(60);
+        const QString e = Highlight::excerpt(text, {"needle"}, 100);
+        QVERIFY(e.startsWith(QChar(0x2026)));
+        QVERIFY(e.endsWith(QChar(0x2026)));
+        QVERIFY(e.contains("needle"));
+        QVERIFY(Highlight::excerpt("short text", {"absent"}).isEmpty());
+        QCOMPARE(Highlight::excerpt("a needle\nhere", {"needle"}), QString("a needle here"));
+    }
 };
 QTEST_MAIN(PostTest)
 #include "post_test.moc"

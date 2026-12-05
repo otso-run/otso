@@ -71,6 +71,12 @@ Page {
         Btn { small: true; text: root.showRequest ? "Hide the request" : "Show the request"; onClicked: root.showRequest = !root.showRequest }
         Text { anchors.verticalCenter: parent.verticalCenter; text: App.problem(); font.family: Theme.sans; font.pixelSize: Theme.small; width: root.width - 500; wrapMode: Text.Wrap }
     }
+    Btn {
+        property bool sure: false
+        icon: "trash"; outlined: sure
+        text: sure ? "Delete this draft?" : (App.editing ? "Discard changes" : "Delete draft")
+        onClicked: { if (sure) { App.discardDraft(); root.nav.home() } else sure = true }
+    }
     Text {
         visible: root.showRequest
         width: parent.width

@@ -1,10 +1,13 @@
 #pragma once
 #include "net.h"
 #include "outbox.h"
+#include "githubsync.h"
 #include "setupserver.h"
 #include "store.h"
+#include <QElapsedTimer>
 #include <QFile>
 #include <QObject>
+#include <QTimeZone>
 #include <QTimer>
 #include <QVariant>
 #include <qqml.h>
@@ -16,6 +19,7 @@ class AppController : public QObject {
     QML_NAMED_ELEMENT(App)
     QML_SINGLETON
 
+    Q_PROPERTY(GitHubSync *github READ github CONSTANT)
     Q_PROPERTY(bool signedIn READ signedIn NOTIFY accountChanged)
     Q_PROPERTY(QString site READ site NOTIFY accountChanged)
     Q_PROPERTY(bool canDelete READ canDelete NOTIFY accountChanged)
@@ -26,12 +30,23 @@ class AppController : public QObject {
     Q_PROPERTY(QString setupStatus READ setupStatus NOTIFY setupChanged)
 
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY libraryChanged)
+    // The posts on Home: built once per change (not on every read), newest first, at most 200.
     Q_PROPERTY(QVariantList posts READ posts NOTIFY libraryChanged)
+    Q_PROPERTY(int matchCount READ matchCount NOTIFY libraryChanged)
+    // The list shows 200 posts from listStart; postMonths is where each month starts among all the
+    // matches ({label, index}), for the scrubber to reach the whole site.
+    Q_PROPERTY(int listStart READ listStart NOTIFY libraryChanged)
+    Q_PROPERTY(QVariantList postMonths READ postMonths NOTIFY libraryChanged)
     Q_PROPERTY(int postCount READ postCount NOTIFY libraryChanged)
     Q_PROPERTY(QString libraryNote READ libraryNote NOTIFY libraryChanged)
     Q_PROPERTY(bool syncing READ syncing NOTIFY libraryChanged)
+    // While posts load: how many have arrived, and the last sync's total as an estimate (0 if unknown).
+    Q_PROPERTY(int syncLoaded READ syncLoaded NOTIFY syncProgress)
+    Q_PROPERTY(int syncExpected READ syncExpected NOTIFY libraryChanged)
+    Q_PROPERTY(QString syncText READ syncText NOTIFY syncProgress)
 
     Q_PROPERTY(QVariantList drafts READ drafts NOTIFY draftsChanged)
+    Q_PROPERTY(QString draftQuery READ draftQuery WRITE setDraftQuery NOTIFY draftsChanged)
     Q_PROPERTY(QVariantList receipts READ receipts NOTIFY draftsChanged)
     Q_PROPERTY(QVariantList outbox READ outbox NOTIFY outboxChanged)
     Q_PROPERTY(int pendingCount READ pendingCount NOTIFY outboxChanged)
@@ -73,11 +88,21 @@ public:
     QString setupStatus() const { return m_setupStatus; }
 
     QString query() const { return m_query; }
+    QString draftQuery() const { return m_draftQuery; }
+    void setDraftQuery(const QString &q);
+    QString monthOf(const QDateTime &t) const;
     void setQuery(const QString &q);
-    QVariantList posts() const;
+    QVariantList posts() const { return m_shown; }
+    int matchCount() const { return m_matchCount; }
+    int listStart() const { return m_listStart; }
+    QVariantList postMonths() const { return m_postMonths; }
+    Q_INVOKABLE void showFrom(int index);
     int postCount() const { return m_library.posts.size(); }
     QString libraryNote() const;
     bool syncing() const { return m_syncing; }
+    int syncLoaded() const { return m_syncLoaded; }
+    int syncExpected() const { return m_syncExpected; }
+    QString syncText() const;
 
     QVariantList drafts() const;
     QVariantList receipts() const;
@@ -86,6 +111,7 @@ public:
     bool online() const { return m_online; }
 
     QVariantMap draft() const;
+    GitHubSync *github() { return &m_github; }
     bool editing() const { return m_current && !m_current->editUrl.isEmpty(); }
     bool loadingPost() const { return m_loadingPost; }
 
@@ -127,7 +153,13 @@ public:
     Q_INVOKABLE void addLeg();
     Q_INVOKABLE void removeLeg(int index);
     Q_INVOKABLE QString drawingPath() const;
-    Q_INVOKABLE QString now() const { return Dates::nowIso(); }
+    Q_INVOKABLE QString now() const { return Dates::nowIso(QDateTime::currentDateTime(m_zone)); }
+    // Time zones offered in Settings; the tablet's own clock is UTC, so the app keeps its own.
+    Q_INVOKABLE QVariantList timeZones() const;
+    // Writes the open draft now if it has changed (before sleep or power off).
+    Q_INVOKABLE void flush() { autosave(); }
+    // Markdown formatting for the editor: returns {text, start, end}, or an empty map for an unknown op.
+    Q_INVOKABLE QVariantMap format(const QString &op, const QString &text, int start, int end) const;
     Q_INVOKABLE bool validDate(const QString &v) const { return v.trimmed().isEmpty() || Dates::isZoned(v.trimmed()); }
     Q_INVOKABLE void addDrawing(const QString &path, const QString &alt);
     Q_INVOKABLE void removeAttachment(const QString &id);
@@ -138,6 +170,7 @@ public:
     Q_INVOKABLE void saveDraft();
     Q_INVOKABLE void discardDraft();
     Q_INVOKABLE void deleteDraft(const QString &id);
+    Q_INVOKABLE void duplicateDraft(const QString &id);
 
     // Social text for Bluesky and Mastodon
     Q_INVOKABLE QVariantList socialTargets() const;
@@ -162,13 +195,25 @@ public:
     Q_INVOKABLE void say(const QString &message);
     Q_INVOKABLE void log(const QString &line);
     Q_INVOKABLE void quit();
+    Q_INVOKABLE void reload();
+    static constexpr int kReloadCode = 75;
     // For screenshots on a computer: OTSO_SHOTS names a folder, and the interface walks through its screens.
     Q_INVOKABLE QString shotsDir() const { return qEnvironmentVariable("OTSO_SHOTS"); }
+    // A typing benchmark on a computer (OTSO_TYPEBENCH=1): the composer opens with a long note and
+    // main.cpp types into it, logging the same timings as on the tablet.
+    Q_INVOKABLE bool typeBench() const { return qEnvironmentVariableIsSet("OTSO_TYPEBENCH"); }
     Q_INVOKABLE bool grab(QObject *window, const QString &path) const;
 
     bool eventFilter(QObject *o, QEvent *e) override;
 
+    // Called when a frame reaches the screen: measures how long a key takes to show (logged as an average).
+    void frameShown();
+    // Typing timings split into stages, so the slow part can be found on the tablet: key -> scene
+    // synchronised (event handling, bindings, text layout), -> rendered, -> shown.
+    void frameSyncing();
+    void frameRendered();
 signals:
+    void typed();          // a key was pressed: the composer switches to the fast refresh
     void accountChanged();
     void setupChanged();
     void libraryChanged();
@@ -178,30 +223,50 @@ signals:
     void configChanged();
     void prefsChanged();
     void noticeChanged();
+    void syncProgress();
     // The post asked for with editPost is ready in the composer.
     void postOpened();
 
 private:
     void signedInWith(const Account &a, const QString &token);
     void refreshConfig();
-    void autosave();
+    void autosave(bool force = false);
+    void begin(const Draft &d);
+    QJsonObject snapshot() const;
     std::optional<SocialService> serviceFor(const QString &uid) const;
     QString likelyLink() const;
     QVariantMap postMap(const Post &p) const;
+    void rebuildList();
+    void loadZone();
+    QString formatTime(const QDateTime &t, bool year = false) const;
 
     Store m_store;
     Http m_http;
     Outbox m_outbox;
+    GitHubSync m_github;
+    int m_ticks = 0;
     SetupServer m_setup;
     std::optional<Account> m_account;
     QString m_token;
     ServerConfig m_config;
     Preferences m_prefs;
     Library m_library;
+    QTimeZone m_zone = QTimeZone::LocalTime;
+    QVariantList m_shown;
+    int m_matchCount = 0;
+    int m_listStart = 0;
+    QVariantList m_postMonths;
     QList<Receipt> m_receipts;
     std::optional<Draft> m_current;
+    // The draft as it was opened: nothing is written until it differs, so opening and backing out leaves no draft.
+    QJsonObject m_baseline;
     QTimer m_autosave, m_tick;
-    QString m_query, m_notice, m_setupStatus;
+    QElapsedTimer m_syncTimer, m_keyClock;
+    qint64 m_keyTotal = 0, m_syncTotal = 0, m_renderTotal = 0, m_syncAt = -1, m_renderAt = -1;
+    int m_keyCount = 0;
+    int m_syncLoaded = 0, m_syncExpected = 0;
+    QString m_query, m_draftQuery, m_notice, m_setupStatus;
+    bool m_listFresh = false;
     bool m_syncing = false, m_loadingPost = false, m_online = true;
     QFile m_log;
 };

@@ -15,16 +15,15 @@ Column {
     signal accepted()
     spacing: 6
     Text { visible: root.label !== ""; text: root.label; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
-    Rectangle {
+    // No box: text on a line. Focus thickens the line, so only that strip redraws.
+    Item {
         width: root.width
-        height: Theme.tap - 8
-        border.width: input.activeFocus ? 3 : Theme.border
-        border.color: Theme.ink
-        radius: 8
+        height: Theme.tap - 16
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: input.activeFocus ? 4 : 2; color: Theme.ink }
         TextInput {
             id: input
             anchors.fill: parent
-            anchors.leftMargin: 16; anchors.rightMargin: 16
+            anchors.bottomMargin: 6
             verticalAlignment: TextInput.AlignVCenter
             font.family: root.mono ? Theme.mono : Theme.sans
             font.pixelSize: Theme.body
@@ -35,6 +34,9 @@ Column {
             cursorDelegate: Cursor {}
             onTextEdited: { if (root.path) App.setField(root.path, text); root.edited(text) }
             onAccepted: root.accepted()
+            // One line: Up goes to the start and Down to the end, as on a Mac (with Shift, selecting).
+            Keys.onUpPressed: (e) => { if (e.modifiers & Qt.ShiftModifier) select(selectionEnd === cursorPosition ? selectionStart : selectionEnd, 0); else cursorPosition = 0 }
+            Keys.onDownPressed: (e) => { if (e.modifiers & Qt.ShiftModifier) select(selectionStart === cursorPosition ? selectionEnd : selectionStart, length); else cursorPosition = length }
         }
         Text {
             anchors.fill: input
@@ -42,7 +44,7 @@ Column {
             visible: input.text === ""
             text: root.placeholder
             font: input.font
-            color: Theme.rule
+            color: Theme.faint
             elide: Text.ElideRight
         }
         MouseArea { anchors.fill: parent; enabled: !input.activeFocus; onClicked: input.forceActiveFocus() }

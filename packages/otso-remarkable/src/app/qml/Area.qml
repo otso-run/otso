@@ -4,11 +4,50 @@ import QtQuick
 Column {
     id: root
     property string label
-    property alias text: edit.text
+    // The text from outside (the draft). It's copied in only when it differs from what's in the
+    // editor: a binding that set the editor's text on every key made it lay out and redraw the whole
+    // note each time.
+    property string text
+    onTextChanged: if (edit.text !== text) edit.text = text
     property string placeholder
     property string path
     property bool mono: false
     property int boxHeight: 400
+    property bool frameless: false   // just text on the page, for the main writing area
+    property bool markdown: false    // style Markdown as you type
+    property bool lists: false       // Return, Tab and taps on [ ] work Markdown lists (signals formatted())
+    signal formatted()
+
+    // A list edit from App.format: applied when it applies, else false so the key does its usual thing.
+    function listEdit(op, start, end) {
+        if (!root.lists) return false
+        const r = App.format(op, edit.text, start, end)
+        if (!r || r.text === undefined) return false
+        root.formatted()
+        root.apply(r)
+        return true
+    }
+
+    // Alt+Up/Down: the line (or a list item with its nested items) changes places with its neighbour.
+    function moveLines(dir) {
+        const r = App.format(dir, edit.text, edit.selectionStart, edit.selectionEnd)
+        if (r && r.text !== undefined) root.apply(r)
+    }
+
+    // Replaces the text with a formatting result ({text, start, end}) and keeps the cursor or selection.
+    // Only the changed part is replaced, so formatting can be undone (Alt+Z) like typing.
+    function apply(r) {
+        edit.forceActiveFocus()
+        const a = edit.text, b = r.text
+        let p = 0
+        while (p < a.length && p < b.length && a[p] === b[p]) p++
+        let s = 0
+        while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++
+        if (a.length - s > p) edit.remove(p, a.length - s)
+        if (b.length - s > p) edit.insert(p, b.substring(p, b.length - s))
+        if (r.start === r.end) edit.cursorPosition = r.start
+        else edit.select(r.start, r.end)
+    }
     property alias edit: edit
     signal edited(string text)
     spacing: 6
@@ -16,13 +55,13 @@ Column {
     Rectangle {
         width: root.width
         height: root.boxHeight
-        border.width: edit.activeFocus ? 3 : Theme.border
+        border.width: root.frameless ? 0 : edit.activeFocus ? 3 : Theme.border
         border.color: Theme.ink
         radius: 8
         Flickable {
             id: flick
             anchors.fill: parent
-            anchors.margins: 16
+            anchors.margins: root.frameless ? 0 : 16
             contentWidth: width
             contentHeight: edit.contentHeight
             clip: true
@@ -32,26 +71,65 @@ Column {
                 if (contentY >= r.y) contentY = r.y
                 else if (contentY + height <= r.y + r.height) contentY = r.y + r.height - height
             }
-            TextEdit {
+            FastTextEdit {
                 id: edit
                 width: flick.width
+                height: Math.max(contentHeight, flick.height)   // the whole box takes taps, even when empty
                 wrapMode: TextEdit.Wrap
-                font.family: root.mono ? Theme.mono : Theme.sans
-                font.pixelSize: Theme.body
+                textFormat: TextEdit.PlainText   // never scanned for rich text, so each key costs less
+                font.family: root.mono ? Theme.mono : root.frameless ? Theme.writing : Theme.sans
+                font.pixelSize: root.frameless ? Theme.editor : Theme.body
                 selectByMouse: true
                 activeFocusOnTab: true
                 cursorDelegate: Cursor {}
                 onCursorRectangleChanged: flick.ensureVisible(cursorRectangle)
+                // Down on the last line goes to the end, Up on the first line to the start, as on a Mac.
+                // Elsewhere the keys move by a line as usual. With Shift, the selection extends.
+                function jump(to, e) {
+                    const anchor = selectionStart === cursorPosition ? selectionEnd : selectionStart
+                    if (e.modifiers & Qt.ShiftModifier) select(anchor, to); else cursorPosition = to
+                }
+                Shortcut { sequences: ["Ctrl+Z", "Alt+Z"]; enabled: edit.activeFocus; onActivated: edit.undo() }
+                Shortcut { sequences: ["Ctrl+Shift+Z", "Alt+Shift+Z", "Ctrl+Y", "Alt+Y"]; enabled: edit.activeFocus; onActivated: edit.redo() }
+                Keys.onDownPressed: (e) => {
+                    if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) { root.moveLines("down"); return }
+                    if (positionToRectangle(cursorPosition).y >= positionToRectangle(length).y) jump(length, e)
+                    else e.accepted = false
+                }
+                Keys.onUpPressed: (e) => {
+                    if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) { root.moveLines("up"); return }
+                    if (positionToRectangle(cursorPosition).y <= positionToRectangle(0).y) jump(0, e)
+                    else e.accepted = false
+                }
+                Keys.onReturnPressed: (e) => {
+                    e.accepted = !(e.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier))
+                        && selectionStart === selectionEnd && root.listEdit("newline", cursorPosition, cursorPosition)
+                }
+                Keys.onEnterPressed: (e) => Keys.returnPressed(e)
+                Keys.onTabPressed: (e) => { e.accepted = root.listEdit("indent", selectionStart, selectionEnd) }
+                Keys.onBacktabPressed: (e) => { e.accepted = root.listEdit("outdent", selectionStart, selectionEnd) }
+                // A tap on a checklist item's "- [ ]" ticks or unticks it.
+                TapHandler {
+                    enabled: root.lists
+                    onTapped: (pt) => {
+                        const p = edit.positionAt(pt.position.x, pt.position.y)
+                        // positionAt snaps to the nearest character, so a tap past the end of a short
+                        // line lands on its last one. Only a tap right on the box counts.
+                        if (Math.abs(edit.positionToRectangle(p).x - pt.position.x) > edit.font.pixelSize) return
+                        Qt.callLater(function () { root.listEdit("toggle", p, p) })
+                    }
+                }
                 onTextChanged: if (activeFocus) { if (root.path) App.setField(root.path, text); root.edited(text) }
             }
+            Markdown { document: edit.textDocument; enabled: root.markdown; baseSize: Theme.editor; mono: Theme.mono }
         }
         Text {
-            x: 16; y: 16; width: parent.width - 32
+            x: root.frameless ? 0 : 16; y: x; width: parent.width - 2 * x
             visible: edit.text === ""
             text: root.placeholder
             wrapMode: Text.Wrap
             font: edit.font
-            color: Theme.rule
+            color: Theme.faint
         }
         MouseArea { anchors.fill: parent; enabled: !edit.activeFocus; onClicked: { edit.forceActiveFocus(); edit.cursorPosition = edit.length } }
     }

@@ -155,8 +155,12 @@ QString Draft::displayTitle() const {
     QString alt;
     for (const Attachment &a : attachments) if (!a.alt.isEmpty()) { alt = a.alt; break; }
     for (const QString &value : {title, body, alt, target}) {
-        const QString line = value.trimmed();
-        if (!line.isEmpty()) return line.left(80);
+        // The first line with words, without Markdown heading or quote markers.
+        for (QString line : value.split('\n')) {
+            line = line.trimmed();
+            while (line.startsWith('#') || line.startsWith('>')) line = line.mid(1).trimmed();
+            if (!line.isEmpty()) return line.left(80);
+        }
     }
     return "Untitled " + Kind::title(kind);
 }

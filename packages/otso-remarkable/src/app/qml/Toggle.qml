@@ -13,9 +13,9 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         spacing: 16
         Rectangle {
-            width: 52; height: 52
-            border.width: 3; border.color: Theme.ink; radius: 6
-            Text { anchors.centerIn: parent; text: root.checked ? "✓" : ""; font.pixelSize: 40; font.bold: true }
+            width: 40; height: 40
+            border.width: 2; border.color: Theme.ink; radius: 4
+            Text { anchors.centerIn: parent; text: root.checked ? "✓" : ""; font.pixelSize: 32 }
         }
         Text { anchors.verticalCenter: parent.verticalCenter; text: root.text; font.family: Theme.sans; font.pixelSize: Theme.body }
     }

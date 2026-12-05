@@ -27,6 +27,56 @@ Page {
     }
 
     Rectangle { width: parent.width; height: 1; color: Theme.rule }
+    Text { text: "Drafts on GitHub"; font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true }
+    readonly property var gh: App.github
+    property bool pickingRepo: false
+    Text {
+        width: parent.width; wrapMode: Text.Wrap
+        visible: root.gh.state === "off"
+        text: "Keep every draft in a GitHub repository, as Markdown files, and continue drafts started on your phone or computer. The same files as the iPhone app."
+        font.family: Theme.sans; font.pixelSize: Theme.small
+    }
+    Btn { visible: root.gh.state === "off"; icon: "git"; text: root.gh.busy ? "Asking GitHub…" : "Connect GitHub"; outlined: true; enabled: !root.gh.busy; onClicked: root.gh.startSignIn() }
+    Column {
+        visible: root.gh.state === "code"
+        width: parent.width; spacing: 10
+        Text { width: parent.width; wrapMode: Text.Wrap; text: "On your phone or computer, go to " + root.gh.verificationUrl.replace("https://", "") + " and enter this code:"; font.family: Theme.sans; font.pixelSize: Theme.body }
+        Text { text: root.gh.userCode; font.family: Theme.mono; font.pixelSize: 72; font.bold: true }
+        Text { text: "Waiting for GitHub…"; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
+        Btn { small: true; text: "Cancel"; onClicked: root.gh.cancelSignIn() }
+    }
+    Column {
+        visible: root.gh.state === "choosing" || (root.gh.state === "on" && root.pickingRepo)
+        width: parent.width; spacing: 10
+        Text { width: parent.width; wrapMode: Text.Wrap; text: "Signed in to GitHub as " + root.gh.login + ". Pick the repository for your drafts (use the same one as on your iPhone):"; font.family: Theme.sans; font.pixelSize: Theme.body }
+        Btn { small: true; outlined: true; text: "Create a private repository, otso-drafts"; enabled: !root.gh.busy; onClicked: { root.pickingRepo = false; root.gh.createRepository("otso-drafts") } }
+        Text { visible: root.gh.busy; text: "Loading…"; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
+        Flow {
+            width: parent.width; spacing: 12
+            Repeater {
+                model: root.gh.repositories
+                Btn { small: true; text: modelData.name + (modelData.private ? "" : " (public)"); checked: modelData.name === root.gh.repository
+                      onClicked: { root.pickingRepo = false; root.gh.chooseRepository(modelData.name) } }
+            }
+        }
+    }
+    Column {
+        visible: root.gh.state === "on" && !root.pickingRepo
+        width: parent.width; spacing: 10
+        Text { width: parent.width; wrapMode: Text.Wrap; text: "Drafts sync with " + root.gh.repository + (root.gh.folder ? ", in " + root.gh.folder + "/" : "") + " (signed in as " + root.gh.login + ")."; font.family: Theme.sans; font.pixelSize: Theme.body }
+        Text { visible: text !== ""; text: root.gh.status; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
+        Field { width: 500; label: "Folder"; text: root.gh.folder; onAccepted: root.gh.setFolder(input.text) }
+        Row {
+            spacing: Theme.gap
+            Btn { small: true; icon: "refresh"; text: root.gh.busy ? "Syncing…" : "Sync now"; enabled: !root.gh.busy; onClicked: root.gh.syncNow() }
+            Btn { small: true; text: "Change repository"; onClicked: { root.pickingRepo = true; root.gh.loadRepositories() } }
+            Btn { small: true; property bool sure: false; text: sure ? "Disconnect? Tap again" : "Disconnect"; outlined: sure
+                  onClicked: { if (sure) root.gh.disconnect(); else sure = true } }
+        }
+    }
+    Text { visible: root.gh.problem !== ""; width: parent.width; wrapMode: Text.Wrap; text: root.gh.problem; font.family: Theme.sans; font.pixelSize: Theme.small; font.bold: true }
+
+    Rectangle { width: parent.width; height: 1; color: Theme.rule }
     Text { text: "Post types"; font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true }
     Text { text: "Shown when you start a new post. The format is what each type starts in."; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
     Repeater {
@@ -57,6 +107,16 @@ Page {
     }
 
     Rectangle { width: parent.width; height: 1; color: Theme.rule }
+    Text { text: "Time zone"; font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true }
+    Choice {
+        width: parent.width
+        label: "Times are shown in " + root.pr.timeZoneName + ". The tablet's own clock is UTC, so Automatic uses the offset on your newest post."
+        options: App.timeZones()
+        current: root.pr.timeZone
+        onChosen: (key) => App.setPref("timeZone", key)
+    }
+
+    Rectangle { width: parent.width; height: 1; color: Theme.rule }
     Text { text: "Screen"; font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true }
     Choice {
         width: parent.width
@@ -65,10 +125,18 @@ Page {
         current: root.pr.drawingMode
         onChosen: (key) => App.setPref("drawingMode", key)
     }
+    Toggle { text: "Full refresh when changing screens (clears ghosting)"; checked: root.pr.fullRefresh; onToggled: (c) => App.setPref("fullRefresh", c) }
     Choice {
         width: parent.width
-        label: "Refresh while typing (try another if typing feels slow)"
-        options: ["default", "UI", "Mono", "Animation"]
+        label: "Refresh while scrolling (faster modes leave some ghosting until it stops)"
+        options: ["Animation", "Pen", "Mono", "UI", "default"]
+        current: root.pr.scrollMode
+        onChosen: (key) => App.setPref("scrollMode", key)
+    }
+    Choice {
+        width: parent.width
+        label: "Refresh while typing (fast while keys are coming, a clean redraw when you pause; \"default\" turns it off)"
+        options: ["Pen", "Mono", "Animation", "UI", "default"]
         current: root.pr.typingMode
         onChosen: (key) => App.setPref("typingMode", key)
     }
@@ -77,8 +145,11 @@ Page {
     Text { text: "Keyboard"; font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true }
     Text {
         width: parent.width; wrapMode: Text.Wrap
-        text: "Ctrl+N new note · Ctrl+Enter publish · Ctrl+S save draft · Ctrl+D details · Ctrl+P draw · Ctrl+F search · Ctrl+R refresh · Esc or Ctrl+W back · Ctrl+H home · Page Up/Down · Ctrl+Q quit"
+        text: Theme.keys("Ctrl+N new note · Ctrl+Enter publish · Ctrl+S save draft · Ctrl+D details · Ctrl+P draw · Ctrl+F search · Ctrl+R refresh · Esc or Ctrl+W back · Ctrl+H home · Page Up/Down · Ctrl+Q reload · Ctrl+Shift+Q back to reMarkable")
         font.family: Theme.sans; font.pixelSize: Theme.small
     }
     Text { text: "Otso for reMarkable " + App.version; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
+
+    Rectangle { width: parent.width; height: 1; color: Theme.rule }
+    Btn { text: "Quit Otso and return to reMarkable"; outlined: true; onClicked: App.quit() }
 }
