@@ -116,7 +116,12 @@ Item {
         readonly property real total: Math.max(1, flick.contentHeight)
         readonly property real viewTop: (root.scrubMarks.length > 0 ? root.scrubView[0] : flick.contentY / total) * height
         readonly property real viewBottom: (root.scrubMarks.length > 0 ? root.scrubView[1] : (flick.contentY + flick.height) / total) * height
+        // Built once the page is complete: while a page's items are being created its height grows
+        // with each one, and recounting the ticks every time made long pages (Settings) take seconds.
+        property bool ready: false
+        Component.onCompleted: Qt.callLater(function () { pager.ready = true })
         readonly property var ticks: {
+            if (!ready) return []
             if (root.scrubMarks.length > 0)   // the page's own scale: the whole list, not just what's loaded
                 return root.scrubMarks.map((m, i) => ({ y: m.f * height, label: m.label, at: -1,
                     year: i === 0 || m.label.slice(-4) !== root.scrubMarks[i - 1].label.slice(-4) }))
