@@ -58,6 +58,15 @@ Column {
     Rectangle {
         width: root.width
         height: root.boxHeight
+        // While the text is dragged, the fast black-and-white refresh, as lists use (Settings > Screen).
+        Loader {
+            anchors.fill: parent
+            z: 1
+            active: App.prefs.scrollMode !== "default" && (flick.moving || dragSettle.running)
+            sourceComponent: Component { FastMode { mode: App.prefs.scrollMode } }
+        }
+        Timer { id: dragSettle; interval: 400 }
+        Connections { target: flick; function onMovementEnded() { dragSettle.restart() } }
         border.width: root.frameless ? 0 : edit.activeFocus ? 3 : Theme.border
         border.color: Theme.ink
         radius: 8
@@ -70,9 +79,12 @@ Column {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             flickDeceleration: 100000   // stop where the finger stops: no momentum on e-ink
+            // When the cursor leaves the view, jump so it sits a third of the way in, instead of
+            // scrolling one line at a time: each scroll redraws the whole box, the slowest thing on e-ink.
             function ensureVisible(r) {
-                if (contentY >= r.y) contentY = r.y
-                else if (contentY + height <= r.y + r.height) contentY = r.y + r.height - height
+                const top = Math.max(0, contentHeight - height)
+                if (contentY > r.y) contentY = Math.max(0, r.y + r.height - height * 2 / 3)
+                else if (contentY + height < r.y + r.height) contentY = Math.min(top, r.y - height / 3)
             }
             FastTextEdit {
                 id: edit

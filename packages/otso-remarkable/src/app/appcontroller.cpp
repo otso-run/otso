@@ -197,6 +197,7 @@ bool AppController::eventFilter(QObject *o, QEvent *e) {
         if (k->isAutoRepeat() && !m_replaying && m_framePending.isValid() && m_framePending.elapsed() < 400) {
             if (m_heldCount && (m_held->key() != k->key() || m_held->modifiers() != k->modifiers())) replayHeld();
             if (!m_heldCount) { m_held.reset(static_cast<QKeyEvent *>(k->clone())); m_heldWindow = qobject_cast<QWindow *>(o); }
+            if (!m_heldSince.isValid()) m_heldSince.start();
             ++m_heldCount;
             if (!m_heldFlush) {
                 m_heldFlush = new QTimer(this);
@@ -206,6 +207,8 @@ bool AppController::eventFilter(QObject *o, QEvent *e) {
             if (!m_heldFlush->isActive()) m_heldFlush->start(400);   // in case no frame comes (nothing changed)
             return true;
         }
+        if (!k->isAutoRepeat()) m_heldSince.invalidate();   // a fresh press: a held key starts over
+        else if (!m_heldSince.isValid()) m_heldSince.start();
         m_framePending.start();
         // Only plain typing is timed; shortcuts change screens and would skew the average.
         if (!(k->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) && !m_keyClock.isValid()) { m_keyClock.start(); m_syncAt = m_renderAt = m_syncedAt = m_renderStartAt = -1; }
@@ -230,9 +233,21 @@ void AppController::replayHeld() {
     const int n = m_heldCount;
     m_heldCount = 0;
     if (!n || !m_heldWindow || !m_held) return;
+    // The longer an arrow is held, the further each step goes: after half a second Left and Right
+    // move by words and Up and Down by two lines, after a second and a half Up and Down by four.
+    const qint64 held = m_heldSince.isValid() ? m_heldSince.elapsed() : 0;
+    const int key = m_held->key();
+    const bool sideways = key == Qt::Key_Left || key == Qt::Key_Right;
+    const bool vertical = key == Qt::Key_Up || key == Qt::Key_Down;
+    const bool plain = !(m_held->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
+    int steps = n;
+    if (plain && vertical && held > 500) steps = n * (held > 1500 ? 4 : 2);
+    std::unique_ptr<QKeyEvent> step(static_cast<QKeyEvent *>(m_held->clone()));
+    if (plain && sideways && held > 500)   // Control+arrow is Qt's word step (the Folio's Alt key)
+        step.reset(new QKeyEvent(QEvent::KeyPress, key, m_held->modifiers() | Qt::ControlModifier, QString(), true));
     m_replaying = true;
-    for (int i = 0; i < n; ++i) {
-        std::unique_ptr<QKeyEvent> ev(static_cast<QKeyEvent *>(m_held->clone()));
+    for (int i = 0; i < steps; ++i) {
+        std::unique_ptr<QKeyEvent> ev(static_cast<QKeyEvent *>(step->clone()));
         QCoreApplication::sendEvent(m_heldWindow, ev.get());
     }
     m_replaying = false;

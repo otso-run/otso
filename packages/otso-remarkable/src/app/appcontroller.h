@@ -295,7 +295,7 @@ private:
     void watchInputs();
         // A held key: repeats that arrive while the last key's frame is still being drawn are held back
     // and applied together once it shows, so the screen catches up instead of lagging behind.
-    QElapsedTimer m_framePending;
+    QElapsedTimer m_framePending, m_heldSince;
     std::unique_ptr<QKeyEvent> m_held;
     QPointer<QWindow> m_heldWindow;
     int m_heldCount = 0;
