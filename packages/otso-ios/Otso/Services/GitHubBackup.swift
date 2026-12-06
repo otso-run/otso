@@ -143,8 +143,10 @@ final class GitHubBackup {
         }
         do {
             // Drafts from other devices first, so a draft changed there isn't overwritten by the copy here.
-            try await pull(client, into: &mirror)
-            let steps = mirror.plan(try SharedStorage.drafts.load())
+            var deferred: Set<UUID> = []
+            try await pull(client, into: &mirror, deferring: &deferred)
+            // A draft whose newer version waits until it's closed isn't written either, or it would replace that version.
+            let steps = mirror.plan(try SharedStorage.drafts.load().filter { !deferred.contains($0.id) })
             if !steps.isEmpty {
                 // A repository made public since it was chosen should say so in Settings.
                 let current = try await client.repository(repository.fullName)
@@ -179,14 +181,16 @@ final class GitHubBackup {
 
     /// Reads the folder and brings in what other devices changed: new drafts, edits to drafts unchanged here, and removals.
     /// A draft changed in both places keeps this device's copy, and the other one arrives as its own draft.
-    private func pull(_ client: GitHubClient, into mirror: inout DraftMirror) async throws {
+    private func pull(_ client: GitHubClient, into mirror: inout DraftMirror, deferring deferred: inout Set<UUID>) async throws {
         let prefix = mirror.folder.isEmpty ? "" : mirror.folder + "/"
         let repository = mirror.repository, folder = mirror.folder
-        let items = try await client.list(mirror.folder, in: repository)
+        // A missing folder is an empty one only if the repository is still there; otherwise every draft would look deleted.
+        var items: [GitHubClient.Item] = []
+        if let listed = try await client.list(mirror.folder, in: repository) { items = listed } else { _ = try await client.repository(repository) }
         let remote = Dictionary(items.filter { $0.isFile && $0.path.hasSuffix(".md") }.map { ($0.path, $0.sha) }, uniquingKeysWith: { a, _ in a })
         var media: [String: String] = [:]
         if items.contains(where: { !$0.isFile && $0.path == prefix + "media" }) {
-            for item in try await client.list(prefix + "media", in: repository) where item.isFile { media[item.path] = item.sha }
+            for item in try await client.list(prefix + "media", in: repository) ?? [] where item.isFile { media[item.path] = item.sha }
         }
         let pull = mirror.reconcile(remote, drafts: try SharedStorage.drafts.load())
         let open = openDraft()
@@ -235,13 +239,14 @@ final class GitHubBackup {
             copy.title = (draft.title.isEmpty ? String(draft.displayTitle.prefix(40)) : draft.title) + " (other device)"
             try SharedStorage.drafts.save(copy)
         }
-        for (id, path) in pull.updates.sorted(by: { $0.value < $1.value }) where id != open {
+        for (id, path) in pull.updates.sorted(by: { $0.value < $1.value }) {
             // The open draft is read on a later pass, once it's closed.
+            if id == open { deferred.insert(id); continue }
             try stillWriting(to: repository, folder: folder)
             guard let found = try await read(path, id: id) else { continue }
             try stillWriting(to: repository, folder: folder)
             if !stillUnchanged(id) {
-                if id == openDraft() { continue }
+                if id == openDraft() { deferred.insert(id); continue }
                 // Now a conflict: this copy is written over the file, knowing its current version.
                 try keepBeside(keepingLocal(found.draft, from: id)); count += 1
                 mirror.wrote(path, sha: remote[path] ?? "", for: id); store(mirror)
@@ -263,6 +268,7 @@ final class GitHubBackup {
         }
         for id in pull.deletions {
             try stillWriting(to: repository, folder: folder)
+            if id == openDraft() { deferred.insert(id); continue }
             guard stillUnchanged(id) else { continue }
             try SharedStorage.drafts.delete(id)
             mirror.drafts[id.uuidString] = nil; store(mirror)

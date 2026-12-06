@@ -155,14 +155,14 @@ public struct GitHubClient: Sendable {
         public var isFile: Bool
     }
 
-    /// A folder's files and folders, or nothing when the folder isn't there yet.
-    public func list(_ path: String, in repository: String) async throws -> [Item] {
+    /// A folder's files and folders, or nil when there is no such folder (or no such repository).
+    public func list(_ path: String, in repository: String) async throws -> [Item]? {
         do {
             return (try await call("GET", contents(path, repository)).array ?? []).compactMap { value in
                 guard let o = value.object, let itemPath = o["path"]?.string else { return nil }
                 return Item(path: itemPath, sha: o["sha"]?.string ?? "", isFile: o["type"]?.string == "file")
             }
-        } catch let error as OtsoError where error.status == 404 { return [] }
+        } catch let error as OtsoError where error.status == 404 { return nil }
     }
 
     /// A file's bytes, or nil when there is none.
