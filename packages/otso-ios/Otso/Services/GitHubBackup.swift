@@ -195,6 +195,8 @@ final class GitHubBackup {
         let pull = mirror.reconcile(remote, drafts: try SharedStorage.drafts.load())
         let open = openDraft()
         var count = 0
+        // Drafts already saved are shown even if a later file can't be read.
+        defer { if count > 0 { pulled() } }
 
         func read(_ path: String, id: UUID) async throws -> (draft: Draft, files: [String])? {
             guard let data = try await client.read(path, in: repository),
@@ -260,6 +262,7 @@ final class GitHubBackup {
         for path in pull.conflicts {
             try stillWriting(to: repository, folder: folder)
             guard let draft = try await read(path, id: UUID())?.draft else { continue }
+            try stillWriting(to: repository, folder: folder)
             // The other version is a new draft, written as a file of its own; this copy is written over the file.
             let owner = mirror.drafts.first(where: { $0.value.files[path] != nil }).flatMap { UUID(uuidString: $0.key) }
             try keepBeside(keepingLocal(draft, from: owner))
@@ -277,7 +280,6 @@ final class GitHubBackup {
         // A draft here whose file is already there, as after signing in again, takes the file over; this copy is written.
         for (id, path) in pull.matches { try stillWriting(to: repository, folder: folder); mirror.wrote(path, sha: remote[path] ?? "", for: id); store(mirror) }
         if !pull.forget.isEmpty { try stillWriting(to: repository, folder: folder); mirror.forget(pull.forget); store(mirror) }
-        if count > 0 { pulled() }
     }
 
     private func stillWriting(to repository: String, folder: String) throws {
