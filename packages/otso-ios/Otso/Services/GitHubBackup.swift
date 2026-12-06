@@ -2,9 +2,14 @@ import SwiftUI
 import Observation
 import OtsoKit
 
-/// Keeps a copy of every draft in a GitHub repository the person picks. Separate from posting to their site.
+/// Keeps drafts in a GitHub repository the person picks, both ways: drafts saved here are written there, and drafts written
+/// there by the reMarkable, an Android phone or another iPhone are read in. Separate from posting to their site.
 @MainActor @Observable
 final class GitHubBackup {
+    /// The draft open in the composer, which is never replaced under the cursor. Set by the app.
+    @ObservationIgnored var openDraft: () -> UUID? = { nil }
+    /// Called after drafts were added, changed or removed from the repository. Set by the app.
+    @ObservationIgnored var pulled: () -> Void = {}
     struct Connection: Codable, Equatable {
         var login: String
         var repository: GitHubRepository?
@@ -137,6 +142,8 @@ final class GitHubBackup {
             mirror = DraftMirror(repository: repository.fullName, folder: connection.folder)
         }
         do {
+            // Drafts from other devices first, so a draft changed there isn't overwritten by the copy here.
+            try await pull(client, into: &mirror)
             let steps = mirror.plan(try SharedStorage.drafts.load())
             if !steps.isEmpty {
                 // A repository made public since it was chosen should say so in Settings.
@@ -168,6 +175,76 @@ final class GitHubBackup {
         } catch {
             problem = error.localizedDescription
         }
+    }
+
+    /// Reads the folder and brings in what other devices changed: new drafts, edits to drafts unchanged here, and removals.
+    /// A draft changed in both places keeps this device's copy, and the other one arrives as its own draft.
+    private func pull(_ client: GitHubClient, into mirror: inout DraftMirror) async throws {
+        let prefix = mirror.folder.isEmpty ? "" : mirror.folder + "/"
+        let repository = mirror.repository
+        let items = try await client.list(mirror.folder, in: repository)
+        let remote = Dictionary(items.filter { $0.isFile && $0.path.hasSuffix(".md") }.map { ($0.path, $0.sha) }, uniquingKeysWith: { a, _ in a })
+        var media: [String: String] = [:]
+        if items.contains(where: { !$0.isFile && $0.path == prefix + "media" }) {
+            for item in try await client.list(prefix + "media", in: repository) where item.isFile { media[item.path] = item.sha }
+        }
+        let pull = mirror.reconcile(remote, drafts: try SharedStorage.drafts.load())
+        let open = openDraft()
+        var count = 0
+
+        func read(_ path: String, id: UUID) async throws -> (draft: Draft, files: [String])? {
+            guard let data = try await client.read(path, in: repository),
+                  let parsed = DraftExport.parse(String(decoding: data, as: UTF8.self), id: id) else { return nil }
+            var draft = parsed.draft
+            var attachments: [Attachment] = [], files: [String] = []
+            for (attachment, file) in zip(parsed.draft.attachments, parsed.files) {
+                try stillWriting(to: repository)
+                // A picture missing from the repository is left out rather than holding up the draft.
+                guard let data = try await client.read(prefix + file, in: repository) else { continue }
+                var attachment = attachment; attachment.data = data
+                attachments.append(attachment); files.append(file)
+            }
+            draft.attachments = attachments
+            return (draft, files)
+        }
+
+        for path in pull.imports {
+            try stillWriting(to: repository)
+            guard let found = try await read(path, id: UUID()) else { continue }
+            try stillWriting(to: repository)
+            try SharedStorage.drafts.save(found.draft)
+            mirror.read(found.draft, path: path, sha: remote[path] ?? "", files: found.files, media: media); store(mirror)
+            count += 1
+        }
+        for (id, path) in pull.updates.sorted(by: { $0.value < $1.value }) where id != open {
+            // The open draft is read on a later pass, once it's closed.
+            try stillWriting(to: repository)
+            guard let found = try await read(path, id: id) else { continue }
+            try stillWriting(to: repository)
+            try SharedStorage.drafts.save(found.draft)
+            mirror.read(found.draft, path: path, sha: remote[path] ?? "", files: found.files, media: media); store(mirror)
+            count += 1
+        }
+        for path in pull.conflicts {
+            try stillWriting(to: repository)
+            guard var draft = try await read(path, id: UUID())?.draft else { continue }
+            // Not recorded as read, so the next push writes it as a new file beside this device's copy.
+            draft.title = (draft.title.isEmpty ? String(draft.displayTitle.prefix(40)) : draft.title) + " (other device)"
+            try SharedStorage.drafts.save(draft)
+            count += 1
+        }
+        for id in pull.deletions where id != open {
+            try SharedStorage.drafts.delete(id)
+            mirror.drafts[id.uuidString] = nil; store(mirror)
+            count += 1
+        }
+        if !pull.forget.isEmpty { mirror.forget(pull.forget); store(mirror) }
+        if count > 0 { pulled() }
+    }
+
+    private func stillWriting(to repository: String) throws {
+        try Task.checkCancellation()
+        guard let connection, connection.repository?.fullName == repository else { throw CancellationError() }
     }
 
     /// Stops a pass when the person disconnects or picks another repository or folder while it runs.
