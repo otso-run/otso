@@ -181,7 +181,7 @@ final class GitHubBackup {
     /// A draft changed in both places keeps this device's copy, and the other one arrives as its own draft.
     private func pull(_ client: GitHubClient, into mirror: inout DraftMirror) async throws {
         let prefix = mirror.folder.isEmpty ? "" : mirror.folder + "/"
-        let repository = mirror.repository
+        let repository = mirror.repository, folder = mirror.folder
         let items = try await client.list(mirror.folder, in: repository)
         let remote = Dictionary(items.filter { $0.isFile && $0.path.hasSuffix(".md") }.map { ($0.path, $0.sha) }, uniquingKeysWith: { a, _ in a })
         var media: [String: String] = [:]
@@ -198,7 +198,7 @@ final class GitHubBackup {
             var draft = parsed.draft
             var attachments: [Attachment] = [], files: [String] = []
             for (attachment, file) in zip(parsed.draft.attachments, parsed.files) {
-                try stillWriting(to: repository)
+                try stillWriting(to: repository, folder: folder)
                 // A picture missing from the repository is left out rather than holding up the draft.
                 guard let data = try await client.read(prefix + file, in: repository) else { continue }
                 var attachment = attachment; attachment.data = data
@@ -209,9 +209,9 @@ final class GitHubBackup {
         }
 
         for path in pull.imports {
-            try stillWriting(to: repository)
+            try stillWriting(to: repository, folder: folder)
             guard let found = try await read(path, id: UUID()) else { continue }
-            try stillWriting(to: repository)
+            try stillWriting(to: repository, folder: folder)
             try SharedStorage.drafts.save(found.draft)
             mirror.read(found.draft, path: path, sha: remote[path] ?? "", files: found.files, media: media); store(mirror)
             count += 1
@@ -222,6 +222,13 @@ final class GitHubBackup {
             guard id != openDraft(), let current = try? SharedStorage.drafts.load().first(where: { $0.id == id }) else { return false }
             return mirror.unchanged(current)
         }
+        /// What only this device knows about a draft: how the post looked when it was opened for editing, and its social text.
+        func local(_ id: UUID?) -> Draft? { id.flatMap { id in try? SharedStorage.drafts.load().first(where: { $0.id == id }) } }
+        func keepingLocal(_ draft: Draft, from id: UUID?) -> Draft {
+            var draft = draft
+            if let local = local(id) { draft.original = local.original; draft.socialCopy = local.socialCopy }
+            return draft
+        }
         func keepBeside(_ draft: Draft) throws {
             var copy = draft
             copy.id = UUID()
@@ -230,44 +237,46 @@ final class GitHubBackup {
         }
         for (id, path) in pull.updates.sorted(by: { $0.value < $1.value }) where id != open {
             // The open draft is read on a later pass, once it's closed.
-            try stillWriting(to: repository)
+            try stillWriting(to: repository, folder: folder)
             guard let found = try await read(path, id: id) else { continue }
-            try stillWriting(to: repository)
+            try stillWriting(to: repository, folder: folder)
             if !stillUnchanged(id) {
                 if id == openDraft() { continue }
                 // Now a conflict: this copy is written over the file, knowing its current version.
-                try keepBeside(found.draft); count += 1
+                try keepBeside(keepingLocal(found.draft, from: id)); count += 1
                 mirror.wrote(path, sha: remote[path] ?? "", for: id); store(mirror)
                 continue
             }
-            try SharedStorage.drafts.save(found.draft)
-            mirror.read(found.draft, path: path, sha: remote[path] ?? "", files: found.files, media: media); store(mirror)
+            let kept = keepingLocal(found.draft, from: id)
+            try SharedStorage.drafts.save(kept)
+            mirror.read(kept, path: path, sha: remote[path] ?? "", files: found.files, media: media); store(mirror)
             count += 1
         }
         for path in pull.conflicts {
-            try stillWriting(to: repository)
+            try stillWriting(to: repository, folder: folder)
             guard let draft = try await read(path, id: UUID())?.draft else { continue }
             // The other version is a new draft, written as a file of its own; this copy is written over the file.
-            try keepBeside(draft)
-            if let owner = mirror.drafts.first(where: { $0.value.files[path] != nil })?.key, let id = UUID(uuidString: owner) {
-                mirror.wrote(path, sha: remote[path] ?? "", for: id); store(mirror)
-            }
+            let owner = mirror.drafts.first(where: { $0.value.files[path] != nil }).flatMap { UUID(uuidString: $0.key) }
+            try keepBeside(keepingLocal(draft, from: owner))
+            if let owner { mirror.wrote(path, sha: remote[path] ?? "", for: owner); store(mirror) }
             count += 1
         }
-        for id in pull.deletions where stillUnchanged(id) {
+        for id in pull.deletions {
+            try stillWriting(to: repository, folder: folder)
+            guard stillUnchanged(id) else { continue }
             try SharedStorage.drafts.delete(id)
             mirror.drafts[id.uuidString] = nil; store(mirror)
             count += 1
         }
         // A draft here whose file is already there, as after signing in again, takes the file over; this copy is written.
-        for (id, path) in pull.matches { mirror.wrote(path, sha: remote[path] ?? "", for: id); store(mirror) }
-        if !pull.forget.isEmpty { mirror.forget(pull.forget); store(mirror) }
+        for (id, path) in pull.matches { try stillWriting(to: repository, folder: folder); mirror.wrote(path, sha: remote[path] ?? "", for: id); store(mirror) }
+        if !pull.forget.isEmpty { try stillWriting(to: repository, folder: folder); mirror.forget(pull.forget); store(mirror) }
         if count > 0 { pulled() }
     }
 
-    private func stillWriting(to repository: String) throws {
+    private func stillWriting(to repository: String, folder: String) throws {
         try Task.checkCancellation()
-        guard let connection, connection.repository?.fullName == repository else { throw CancellationError() }
+        guard let connection, connection.repository?.fullName == repository, DraftMirror.normalize(connection.folder) == folder else { throw CancellationError() }
     }
 
     /// Stops a pass when the person disconnects or picks another repository or folder while it runs.
