@@ -176,4 +176,16 @@ final class DraftMirrorTests: XCTestCase {
         XCTAssertEqual(mirror.drafts["X"]?.files, ["a.md": "s"])
         XCTAssertNil(mirror.drafts["X"]?.markdown)
     }
+
+    func testDraftsAlreadyThereAfterSigningInAgainAreMatchedNotImported() {
+        let draft = note("Kept", title: "Kept")
+        let path = DraftExport.paths(draft, folder: "drafts").markdown
+        let pull = DraftMirror(repository: "me/drafts", folder: "drafts").reconcile([path: "sha", "drafts/other-11111111.md": "x"], drafts: [draft])
+        XCTAssertEqual(pull.matches, [draft.id: path])
+        XCTAssertEqual(pull.imports, ["drafts/other-11111111.md"])
+        var matched = DraftMirror(repository: "me/drafts", folder: "drafts")
+        matched.wrote(path, sha: "sha", for: draft.id)
+        XCTAssertEqual(matched.plan([draft]).first?.writes.map(\.path), [path])
+        XCTAssertTrue(matched.reconcile([path: "sha"], drafts: [draft]).matches.isEmpty)
+    }
 }

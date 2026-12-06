@@ -75,6 +75,9 @@ public struct DraftMirror: Codable, Equatable, Sendable {
         public var deletions: [UUID] = []
         /// Drafts whose file was removed elsewhere but which changed here, so they are written again.
         public var forget: [UUID] = []
+        /// Draft ID to file, for drafts here with no record that already have a file where they would be written, as after
+        /// signing out and in again. The draft takes the file over instead of arriving twice.
+        public var matches: [UUID: String] = [:]
     }
 
     private var prefix: String { folder.isEmpty ? "" : folder + "/" }
@@ -146,8 +149,13 @@ public struct DraftMirror: Codable, Equatable, Sendable {
             return DraftExport.digest(markdown(for: draft)) != self.drafts[id.uuidString]?.digest
         }
         var pull = Pull()
+        var unrecorded: [String: UUID] = [:]
+        for draft in drafts where (self.drafts[draft.id.uuidString]?.files ?? [:]).isEmpty { unrecorded[paths(for: draft).markdown] = draft.id }
         for (path, sha) in remote.sorted(by: { $0.key < $1.key }) {
-            guard let id = owner[path] else { pull.imports.append(path); continue }
+            guard let id = owner[path] else {
+                if let match = unrecorded[path] { pull.matches[match] = path } else { pull.imports.append(path) }
+                continue
+            }
             if self.drafts[id.uuidString]?.files[path] == sha { continue }
             if byID[id] == nil { continue } // Deleted here: the push removes the file.
             if changedHere(id) { pull.conflicts.append(path) } else { pull.updates[id] = path }
@@ -170,6 +178,11 @@ public struct DraftMirror: Codable, Equatable, Sendable {
         for file in attachments.values { if let blob = media[file] { known[file] = blob } }
         drafts[draft.id.uuidString] = Entry(files: known, markdown: path, attachments: attachments, synced: now)
         drafts[draft.id.uuidString]?.digest = DraftExport.digest(markdown(for: draft))
+    }
+
+    /// True when the draft's Markdown is what was last written or read, so a newer copy from elsewhere can replace it.
+    public func unchanged(_ draft: Draft) -> Bool {
+        DraftExport.digest(markdown(for: draft)) == drafts[draft.id.uuidString]?.digest
     }
 
     /// Forgets what was written for these drafts, so they are written again.

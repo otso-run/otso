@@ -216,28 +216,51 @@ final class GitHubBackup {
             mirror.read(found.draft, path: path, sha: remote[path] ?? "", files: found.files, media: media); store(mirror)
             count += 1
         }
+        // The person may have opened or edited a draft while files were being read, so each is checked again just before it
+        // is replaced or removed. One that changed meanwhile keeps its edits, and the other version arrives beside it.
+        func stillUnchanged(_ id: UUID) -> Bool {
+            guard id != openDraft(), let current = try? SharedStorage.drafts.load().first(where: { $0.id == id }) else { return false }
+            return mirror.unchanged(current)
+        }
+        func keepBeside(_ draft: Draft) throws {
+            var copy = draft
+            copy.id = UUID()
+            copy.title = (draft.title.isEmpty ? String(draft.displayTitle.prefix(40)) : draft.title) + " (other device)"
+            try SharedStorage.drafts.save(copy)
+        }
         for (id, path) in pull.updates.sorted(by: { $0.value < $1.value }) where id != open {
             // The open draft is read on a later pass, once it's closed.
             try stillWriting(to: repository)
             guard let found = try await read(path, id: id) else { continue }
             try stillWriting(to: repository)
+            if !stillUnchanged(id) {
+                if id == openDraft() { continue }
+                // Now a conflict: this copy is written over the file, knowing its current version.
+                try keepBeside(found.draft); count += 1
+                mirror.wrote(path, sha: remote[path] ?? "", for: id); store(mirror)
+                continue
+            }
             try SharedStorage.drafts.save(found.draft)
             mirror.read(found.draft, path: path, sha: remote[path] ?? "", files: found.files, media: media); store(mirror)
             count += 1
         }
         for path in pull.conflicts {
             try stillWriting(to: repository)
-            guard var draft = try await read(path, id: UUID())?.draft else { continue }
-            // Not recorded as read, so the next push writes it as a new file beside this device's copy.
-            draft.title = (draft.title.isEmpty ? String(draft.displayTitle.prefix(40)) : draft.title) + " (other device)"
-            try SharedStorage.drafts.save(draft)
+            guard let draft = try await read(path, id: UUID())?.draft else { continue }
+            // The other version is a new draft, written as a file of its own; this copy is written over the file.
+            try keepBeside(draft)
+            if let owner = mirror.drafts.first(where: { $0.value.files[path] != nil })?.key, let id = UUID(uuidString: owner) {
+                mirror.wrote(path, sha: remote[path] ?? "", for: id); store(mirror)
+            }
             count += 1
         }
-        for id in pull.deletions where id != open {
+        for id in pull.deletions where stillUnchanged(id) {
             try SharedStorage.drafts.delete(id)
             mirror.drafts[id.uuidString] = nil; store(mirror)
             count += 1
         }
+        // A draft here whose file is already there, as after signing in again, takes the file over; this copy is written.
+        for (id, path) in pull.matches { mirror.wrote(path, sha: remote[path] ?? "", for: id); store(mirror) }
         if !pull.forget.isEmpty { mirror.forget(pull.forget); store(mirror) }
         if count > 0 { pulled() }
     }
