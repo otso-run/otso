@@ -1087,7 +1087,9 @@ QVariantMap AppController::prefs() const {
     m["drawingMode"] = ui["drawingMode"].toString("Pen");
     m["drawingStyle"] = ui["drawingStyle"].toString("White on gray");
     m["scrollMode"] = ui["scrollMode"].toString("Animation");
-    m["fullRefresh"] = ui["fullRefresh"].toBool(true);
+    m["uiMode"] = ui["uiMode"].toString("default");
+    // Off by default: a black flash on every screen change costs two full-screen refreshes (Alt+Shift+R still clears ghosting).
+    m["fullRefresh"] = ui["fullRefresh"].toBool(false);
     m["timeZone"] = ui["timeZone"].toString();
     m["timeZoneName"] = QString::fromUtf8(m_zone.id());
     return m;
@@ -1098,7 +1100,7 @@ void AppController::setPref(const QString &name, const QVariant &value) {
         QJsonObject ui = m_store.readJson("ui.json");
         ui[name] = value.toBool();
         m_store.writeJson("ui.json", ui);
-    } else if (name == "typingMode" || name == "drawingMode" || name == "drawingStyle" || name == "scrollMode" || name == "timeZone") {
+    } else if (name == "typingMode" || name == "drawingMode" || name == "drawingStyle" || name == "scrollMode" || name == "uiMode" || name == "timeZone") {
         QJsonObject ui = m_store.readJson("ui.json");
         ui[name] = value.toString();
         m_store.writeJson("ui.json", ui);

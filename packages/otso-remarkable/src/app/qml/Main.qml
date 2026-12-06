@@ -126,6 +126,13 @@ Window {
             onLoaded: item.forceActiveFocus()
         }
 
+        // A refresh mode for everything else (Settings > Screen): "default" leaves reMarkable's own choice.
+        Loader {
+            anchors.fill: loader
+            active: App.onTablet && App.prefs.uiMode !== undefined && App.prefs.uiMode !== "default"
+            sourceComponent: Component { FastMode { mode: App.prefs.uiMode } }
+        }
+
         // A fast refresh while typing (Settings > Screen), as reMarkable's own type mode does: it turns on
         // with the first key and off a second after the last, which redraws the page cleanly.
         Loader {

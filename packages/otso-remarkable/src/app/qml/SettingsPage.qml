@@ -132,6 +132,13 @@ Page {
         current: root.pr.drawingStyle
         onChosen: (key) => App.setPref("drawingStyle", key)
     }
+    Choice {
+        width: parent.width
+        label: "Refresh everywhere else: menus, lists, moving between screens (faster modes may leave ghosting; Alt+Shift+R clears it)"
+        options: ["default", "UI", "Mono", "Animation", "Pen"]
+        current: root.pr.uiMode
+        onChosen: (key) => App.setPref("uiMode", key)
+    }
     Toggle { text: "Full refresh when changing screens (clears ghosting)"; checked: root.pr.fullRefresh; onToggled: (c) => App.setPref("fullRefresh", c) }
     Choice {
         width: parent.width
