@@ -146,7 +146,7 @@ final class GitHubBackup {
             var deferred: Set<UUID> = []
             try await pull(client, into: &mirror, deferring: &deferred)
             // A draft whose newer version waits until it's closed isn't written either, or it would replace that version.
-            let steps = mirror.plan(try SharedStorage.drafts.load().filter { !deferred.contains($0.id) })
+            let steps = mirror.plan(try SharedStorage.drafts.load()).filter { !deferred.contains($0.id) }
             if !steps.isEmpty {
                 // A repository made public since it was chosen should say so in Settings.
                 let current = try await client.repository(repository.fullName)
