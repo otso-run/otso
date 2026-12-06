@@ -155,4 +155,15 @@ class MirrorTest {
         assertTrue(String(step.writes[0].second).contains("file: \"media/12345678-abcdabcd.png\""))
         assertTrue(step.removals.isEmpty())
     }
+
+    @Test fun draftsAlreadyThereAfterSigningInAgainAreMatchedNotImported() {
+        val draft = note("Kept", "Kept")
+        val path = DraftExport.paths(draft, "drafts").markdown
+        val pull = DraftMirror.create("me/drafts", "drafts").reconcile(mapOf(path to "sha", "drafts/other-11111111.md" to "x"), listOf(draft))
+        assertEquals(mapOf(draft.id to path), pull.matches)
+        assertEquals(listOf("drafts/other-11111111.md"), pull.imports)
+        val matched = DraftMirror.create("me/drafts", "drafts").wrote(path, "sha", draft.id)
+        assertEquals(listOf(path), matched.plan(listOf(draft)).single().writes.map { it.first })
+        assertTrue(matched.reconcile(mapOf(path to "sha"), listOf(draft)).matches.isEmpty())
+    }
 }

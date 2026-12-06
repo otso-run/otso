@@ -240,6 +240,11 @@ data class DraftMirror(
         val deletions: List<String> = emptyList(),
         /** Drafts whose file was removed elsewhere but which changed here, so they are written again. */
         val forget: List<String> = emptyList(),
+        /**
+         * Draft ID to file, for drafts here with no record that already have a file where they would be written,
+         * as after signing out and in again. The draft takes the file over instead of arriving twice.
+         */
+        val matches: Map<String, String> = emptyMap(),
     )
 
     private val prefix: String get() = if (folder.isEmpty()) "" else "$folder/"
@@ -306,9 +311,15 @@ data class DraftMirror(
         val byId = drafts.associateBy { it.id }
         fun changedHere(id: String): Boolean = byId[id]?.let { DraftExport.digest(markdownFor(it)) != this.drafts[id]?.digest } ?: false
         val imports = mutableListOf<String>(); val updates = mutableMapOf<String, String>(); val conflicts = mutableListOf<String>()
+        val matches = mutableMapOf<String, String>()
+        val unrecorded = drafts.filter { this.drafts[it.id]?.files.isNullOrEmpty() }.associateBy { pathsFor(it).markdown }
         for ((path, sha) in remote.toSortedMap()) {
             val id = owner[path]
-            if (id == null) { imports += path; continue }
+            if (id == null) {
+                val match = unrecorded[path]
+                if (match != null) matches[match.id] = path else imports += path
+                continue
+            }
             if (this.drafts[id]?.files?.get(path) == sha) continue
             if (id !in byId) continue // Deleted here: the push removes the file.
             if (changedHere(id)) conflicts += path else updates[id] = path
@@ -321,7 +332,7 @@ data class DraftMirror(
             if (synced != null && now - synced < 180_000) continue
             if (changedHere(id)) forget += id else deletions += id
         }
-        return Pull(imports, updates, conflicts, deletions, forget)
+        return Pull(imports, updates, conflicts, deletions, forget, matches)
     }
 
     /**
@@ -335,6 +346,9 @@ data class DraftMirror(
         val next = copy(drafts = drafts + (draft.id to entry))
         return next.copy(drafts = next.drafts + (draft.id to entry.copy(digest = DraftExport.digest(next.markdownFor(draft)))))
     }
+
+    /** True when the draft's Markdown is what was last written or read, so a newer copy from elsewhere can replace it. */
+    fun unchanged(draft: Draft): Boolean = DraftExport.digest(markdownFor(draft)) == drafts[draft.id]?.digest
 
     /** Forgets what was written for these drafts, so they are written again. */
     fun forgetting(ids: Collection<String>): DraftMirror =
