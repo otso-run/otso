@@ -3,7 +3,9 @@ package run.otso.android
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import run.otso.core.Attachment
 import run.otso.core.Draft
+import run.otso.core.DraftExport
 import run.otso.core.DraftMirror
 import run.otso.core.GitHubClient
 import run.otso.core.GitHubDeviceCode
@@ -16,9 +18,20 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import java.util.UUID
 
-/** Keeps a copy of every draft in a GitHub repository the person picks. Separate from posting to their site. */
-class GitHubBackup(private val storage: Storage, private val scope: CoroutineScope, private val drafts: () -> List<Draft>) {
+/**
+ * Keeps drafts in a GitHub repository the person picks, both ways: drafts saved here are written there, and drafts
+ * written there by the iPhone, the reMarkable or another phone are read in. Separate from posting to their site.
+ */
+class GitHubBackup(
+    private val storage: Storage,
+    private val scope: CoroutineScope,
+    /** The draft open in the composer, which is never replaced under the cursor. */
+    private val openDraft: () -> String? = { null },
+    /** Called after drafts were added, changed or removed from the repository. */
+    private val pulled: () -> Unit = {},
+) {
     @Serializable
     data class Connection(val login: String, val repository: GitHubRepository? = null, val folder: String = "drafts")
 
@@ -27,6 +40,9 @@ class GitHubBackup(private val storage: Storage, private val scope: CoroutineSco
     var syncing by mutableStateOf(false)
         private set
     var synced by mutableStateOf(storage.long("githubSynced"))
+        private set
+    /** Drafts read from the repository in the last pass that read any. */
+    var received by mutableStateOf(0)
         private set
     /** The last failure, shown in Settings. Drafts stay on the device and are tried again on the next save. */
     var problem by mutableStateOf<String?>(null)
@@ -124,7 +140,9 @@ class GitHubBackup(private val storage: Storage, private val scope: CoroutineSco
             if (mirror.repository != repository.fullName || mirror.folder != DraftMirror.normalize(connection.folder)) {
                 mirror = DraftMirror.create(repository.fullName, connection.folder)
             }
-            val steps = mirror.plan(drafts())
+            // Drafts from other devices first, so a draft changed there isn't overwritten by the copy here.
+            mirror = pull(client, mirror)
+            val steps = mirror.plan(storage.drafts.load())
             if (steps.isNotEmpty()) {
                 // A repository made public since it was chosen should say so in Settings.
                 val current = client.repository(repository.fullName)
@@ -156,6 +174,72 @@ class GitHubBackup(private val storage: Storage, private val scope: CoroutineSco
             if (again) { again = false; schedule() }
         }
     }
+
+    /**
+     * Reads the folder and brings in what other devices changed: new drafts, edits to drafts unchanged here, and
+     * removals. A draft changed in both places keeps this device's copy, and the other one arrives as its own draft.
+     */
+    private suspend fun pull(client: GitHubClient, start: DraftMirror): DraftMirror {
+        var mirror = start
+        val prefix = if (mirror.folder.isEmpty()) "" else "${mirror.folder}/"
+        val items = client.list(mirror.folder, mirror.repository)
+        val remote = items.filter { it.isFile && it.path.endsWith(".md") }.associate { it.path to it.sha }
+        val media = if (items.any { !it.isFile && it.path == prefix + "media" }) {
+            client.list(prefix + "media", mirror.repository).filter { it.isFile }.associate { it.path to it.sha }
+        } else emptyMap()
+        val pull = mirror.reconcile(remote, storage.drafts.load())
+        val open = openDraft()
+        var count = 0
+
+        suspend fun read(path: String, id: String): Pair<Draft, List<String>>? {
+            val text = client.read(path, mirror.repository)?.toString(Charsets.UTF_8) ?: return null
+            val parsed = DraftExport.parse(text, id) ?: return null
+            val attachments = mutableListOf<Attachment>(); val files = mutableListOf<String>()
+            for ((attachment, file) in parsed.draft.attachments.zip(parsed.files)) {
+                stillWriting(mirror)
+                // A picture missing from the repository is left out rather than holding up the draft.
+                val data = client.read(prefix + file, mirror.repository) ?: continue
+                attachments += attachment.copy(data = data); files += file
+            }
+            return parsed.draft.copy(attachments = attachments) to files
+        }
+
+        for (path in pull.imports) {
+            stillWriting(mirror)
+            val (draft, files) = read(path, newId()) ?: continue
+            stillWriting(mirror)
+            storage.drafts.save(draft)
+            mirror = mirror.read(draft, path, remote.getValue(path), files, media); store(mirror)
+            count++
+        }
+        for ((id, path) in pull.updates) {
+            if (id == open) continue // Read on a later pass, once it's closed.
+            stillWriting(mirror)
+            val (draft, files) = read(path, id) ?: continue
+            stillWriting(mirror)
+            storage.drafts.save(draft)
+            mirror = mirror.read(draft, path, remote.getValue(path), files, media); store(mirror)
+            count++
+        }
+        for (path in pull.conflicts) {
+            stillWriting(mirror)
+            val (draft, _) = read(path, newId()) ?: continue
+            // Not recorded as read, so the next push writes it as a new file beside this device's copy.
+            storage.drafts.save(draft.copy(title = draft.title.ifEmpty { draft.displayTitle.take(40) } + " (other device)"))
+            count++
+        }
+        for (id in pull.deletions) {
+            if (id == open) continue
+            storage.drafts.delete(id)
+            mirror = mirror.copy(drafts = mirror.drafts - id); store(mirror)
+            count++
+        }
+        if (pull.forget.isNotEmpty()) { mirror = mirror.forgetting(pull.forget); store(mirror) }
+        if (count > 0) { received = count; pulled() }
+        return mirror
+    }
+
+    private fun newId() = UUID.randomUUID().toString().uppercase()
 
     /** Stops a pass when the person disconnects or picks another repository or folder while it runs. */
     private fun stillWriting(mirror: DraftMirror) {
