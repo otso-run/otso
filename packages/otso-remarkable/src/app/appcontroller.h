@@ -288,7 +288,12 @@ private:
     QTimer m_autosave, m_tick;
     QElapsedTimer m_syncTimer, m_keyClock;
     qint64 m_keyTotal = 0, m_syncTotal = 0, m_renderTotal = 0, m_syncAt = -1, m_renderAt = -1;
-    // A held key: repeats that arrive while the last key's frame is still being drawn are held back
+    // The tablet's input devices by name and inode. Qt here doesn't notice a keyboard that comes
+    // back as a new device (the Type Folio does after sleep), so a new or recreated one reloads Otso.
+    QHash<QString, quint64> m_inputs;
+    QHash<QString, quint64> inputDevices() const;
+    void watchInputs();
+        // A held key: repeats that arrive while the last key's frame is still being drawn are held back
     // and applied together once it shows, so the screen catches up instead of lagging behind.
     QElapsedTimer m_framePending;
     std::unique_ptr<QKeyEvent> m_held;

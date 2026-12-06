@@ -1,4 +1,6 @@
 #include "appcontroller.h"
+#include <sys/stat.h>
+#include <QFileSystemWatcher>
 #include "textboost.h"
 #include "epaperspy.h"
 #include <QTimer>
@@ -35,6 +37,7 @@ AppController::AppController(QObject *parent)
     if (m_log.open(QIODevice::Append | QIODevice::Text) && m_log.size() > 2 * 1024 * 1024) m_log.resize(0);
     loadZone();
     log(QString("start, version %1").arg(version()));
+    if (onTablet()) watchInputs();
 
     m_prefs = m_store.preferences();
     m_config = m_store.config();
@@ -137,6 +140,35 @@ void AppController::quit() {
     autosave();
     log("quit");
     QCoreApplication::quit();
+}
+
+QHash<QString, quint64> AppController::inputDevices() const {
+    QHash<QString, quint64> out;
+    for (const QString &f : QDir("/dev/input").entryList({"event*"}, QDir::System)) {
+        struct stat st;
+        if (::stat(QFile::encodeName("/dev/input/" + f).constData(), &st) == 0) out.insert(f, quint64(st.st_ino));
+    }
+    return out;
+}
+
+void AppController::watchInputs() {
+    m_inputs = inputDevices();
+    auto *watcher = new QFileSystemWatcher({"/dev/input"}, this);
+    auto *settle = new QTimer(this);
+    settle->setSingleShot(true);
+    settle->setInterval(1500);   // devices come and go in bursts around sleep
+    connect(watcher, &QFileSystemWatcher::directoryChanged, settle, qOverload<>(&QTimer::start));
+    connect(settle, &QTimer::timeout, this, [this] {
+        const auto now = inputDevices();
+        for (auto it = now.cbegin(); it != now.cend(); ++it) {
+            if (m_inputs.value(it.key()) != it.value()) {
+                log("input: " + it.key() + " is a new device (a keyboard back after sleep?); reloading so it's read");
+                reload();
+                return;
+            }
+        }
+        m_inputs = now;   // only removals: remember them, so the device coming back counts as new
+    });
 }
 
 void AppController::reload() {
