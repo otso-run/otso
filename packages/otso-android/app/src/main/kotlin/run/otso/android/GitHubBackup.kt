@@ -144,7 +144,7 @@ class GitHubBackup(
             val deferred = mutableSetOf<String>()
             mirror = pull(client, mirror, deferred)
             // A draft whose newer version waits until it's closed isn't written either, or it would replace that version.
-            val steps = mirror.plan(storage.drafts.load().filter { it.id !in deferred })
+            val steps = mirror.plan(storage.drafts.load()).filter { it.id !in deferred }
             if (steps.isNotEmpty()) {
                 // A repository made public since it was chosen should say so in Settings.
                 val current = client.repository(repository.fullName)
