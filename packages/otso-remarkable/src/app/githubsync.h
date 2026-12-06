@@ -70,6 +70,8 @@ private:
     // The steps of one sync, run one after another.
     void listFolder();
     void pullNext();
+    void readFolder(const QJsonDocument &doc);
+    QString localDigest(const QString &id) const;
     void readDraft(const QString &path, std::function<void(std::optional<Draft>, QStringList files)> done);
     void fetchMedia(Draft d, QStringList files, int i, std::function<void(Draft)> done);
     void pushNext();

@@ -223,11 +223,30 @@ void GitHubSync::syncNow() {
     listFolder();
 }
 
+// The Markdown digest of a draft as it is on the tablet now, or empty when it's gone.
+QString GitHubSync::localDigest(const QString &id) const {
+    for (const Draft &d : m_store->drafts())
+        if (d.id == id) return DraftExport::digest(m_mirror.markdownFor(d));
+    return QString();
+}
+
 void GitHubSync::listFolder() {
     m_remote.clear(); m_remoteMedia.clear();
+    api("GET", contents(m_mirror.folder), {}, [this](int status, const QJsonDocument &doc, const Response &r) {
+        if (status == 200) { readFolder(doc); return; }
+        if (status != 404) { fail(explain(status, doc, r)); return; }
+        // A missing folder means no drafts only if the repository itself is still there and readable:
+        // a deleted repository or a token that lost access must never read as "every draft was deleted".
+        api("GET", "/repos/" + m_mirror.repository, {}, [this](int s, const QJsonDocument &d, const Response &rr) {
+            if (s != 200) { fail(explain(s, d, rr)); return; }
+            readFolder(QJsonDocument(QJsonArray()));
+        });
+    });
+}
+
+void GitHubSync::readFolder(const QJsonDocument &doc) {
     const QString media = (m_mirror.folder.isEmpty() ? QString() : m_mirror.folder + "/") + "media";
-    api("GET", contents(m_mirror.folder), {}, [this, media](int status, const QJsonDocument &doc, const Response &r) {
-        if (status != 200 && status != 404) { fail(explain(status, doc, r)); return; }
+    {
         bool hasMedia = false;
         for (const QJsonValue &v : doc.array()) {
             const QJsonObject o = v.toObject();
@@ -262,10 +281,15 @@ void GitHubSync::listFolder() {
             }
             for (auto it = pull.updates.begin(); it != pull.updates.end(); ++it) {
                 if (it.key() == open) continue;   // never under the cursor; it's read on a later sync
-                const QString id = it.key(), path = it.value();
-                m_pull << [this, id, path](std::function<void()> next) {
-                    readDraft(path, [this, id, path, next](std::optional<Draft> d, QStringList files) {
+                const QString id = it.key(), path = it.value(), before = localDigest(id);
+                m_pull << [this, id, path, before](std::function<void()> next) {
+                    readDraft(path, [this, id, path, before, next](std::optional<Draft> d, QStringList files) {
                         if (!d) { next(); return; }
+                        // Opened or edited while it was being read: keep the edit; the next sync sorts it out.
+                        if ((openDraft && openDraft() == id) || localDigest(id) != before) {
+                            if (log) log("sync: kept local edit to " + id);
+                            next(); return;
+                        }
                         d->id = id;
                         DraftMirror::Entry &e = m_mirror.drafts[id];
                         e.markdownPath = path;
@@ -300,7 +324,7 @@ void GitHubSync::listFolder() {
                 };
             }
             for (const QString &id : pull.deletions) {
-                if (id == open) continue;
+                if (id == open || (openDraft && openDraft() == id)) continue;
                 m_store->deleteDraft(id);
                 m_mirror.drafts.remove(id);
                 ++m_pulled;
@@ -313,7 +337,7 @@ void GitHubSync::listFolder() {
             if (s == 200) for (const QJsonValue &v : d.array()) m_remoteMedia[v.toObject()["path"].toString()] = v.toObject()["sha"].toString();
             plan();
         });
-    });
+    }
 }
 
 void GitHubSync::pullNext() {
