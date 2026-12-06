@@ -123,7 +123,6 @@ Page {
 
     actions: [
         Btn { visible: App.socialTargets().length > 0 || (d.syndication || []).length > 0; icon: "social"; name: "Social text"; onClicked: nav.show("Social") },
-        Btn { visible: d.takesDrawings === true; icon: "draw"; name: "Draw"; onClicked: root.draw() },
         Btn { icon: "details"; name: "Details"; onClicked: nav.show("Details") },
         Btn {
             id: sendBtn

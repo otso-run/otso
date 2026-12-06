@@ -2,6 +2,7 @@
 #include <QQuickPaintedItem>
 #include <QImage>
 #include <QSocketNotifier>
+#include <QElapsedTimer>
 #include <qqml.h>
 
 // Reads the Wacom pen straight from evdev (epaper-qpa doesn't deliver pen events)
@@ -22,10 +23,18 @@ public:
     Q_INVOKABLE void drawLine(qreal x1, qreal y1, qreal x2, qreal y2);
 signals:
     void statusChanged();
+protected:
+    // A finger draws too (Qt delivers touch as mouse events), except while the Marker is near, so a
+    // resting palm doesn't draw.
+    void mousePressEvent(QMouseEvent *e) override;
+    void mouseMoveEvent(QMouseEvent *e) override;
+    void mouseReleaseEvent(QMouseEvent *e) override;
 private slots:
     void readEvents();
 private:
     void ensureImage();
+    void stroke(QPointF from, QPointF to, double width, bool erase);
+    bool penNear() const { return m_penSeen.isValid() && m_penSeen.elapsed() < 1500; }
     QPointF toItem(int ax, int ay) const;
     int m_fd = -1;
     QSocketNotifier *m_notifier = nullptr;
@@ -38,4 +47,7 @@ private:
     QString m_status;
     int m_strokes = 0;
     QRect m_dirty;
+    QElapsedTimer m_penSeen;
+    bool m_finger = false;
+    QPointF m_fingerLast;
 };

@@ -1,7 +1,7 @@
 import QtQuick
 import Otso
 
-// Draw with the Marker. The canvas uses the tablet's fast "Pen" refresh, so lines appear as you draw.
+// Draw with the Marker or a finger. The canvas uses the tablet's fast "Pen" refresh, so lines appear as you draw.
 // The eraser end of the Marker erases. Add puts the drawing, cropped to what you drew, in the post.
 Item {
     id: root
@@ -44,7 +44,7 @@ Item {
         Text {
             anchors.centerIn: parent
             visible: pen.strokes === 0
-            text: root.error || (App.onTablet ? "Draw here with the Marker." : pen.status)
+            text: root.error || (App.onTablet ? "Draw here with the Marker or a finger." : pen.status)
             font.family: Theme.sans; font.pixelSize: Theme.body; color: Theme.rule
         }
     }
