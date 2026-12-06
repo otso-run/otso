@@ -8,6 +8,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Changed
 
+- Drafts on GitHub on Android now goes both ways: drafts saved to the repository from the iPhone, the reMarkable or another phone appear on the phone, edits made there replace drafts you haven't changed, and drafts removed there are removed. If a draft changed in both places, your copy is kept and the other one arrives beside it as "(other device)". The draft open in the composer is never changed under you. [#141](https://github.com/otso-run/otso/pull/141)
 - otso.run has a Compare the apps page: a grid of what the iPhone and iPad, Mac, Android, reMarkable, Otso Search and command-line apps each do, with features that are still in an open pull request marked as such. The reMarkable page now says how far along the app is and covers drafts on GitHub, slash commands, checklists and pictures. The docs no longer call `otso search` and `otso day` placeholders. [#140](https://github.com/otso-run/otso/pull/140)
 - On the Mac and a wide iPad, the app's Vault and Search show an entry, a day or Sources beside the list instead of on top of it, and the menu bar and keyboard have New Post (⌘N), Capture a Thought (⇧⌘N), and a Go menu with Vault (⌘1), Publish (⌘2) and Search (⌘F). [#134](https://github.com/otso-run/otso/pull/134)
 - Publish in the app groups your posts into Today, Yesterday, This Week and then months, has a chip for each kind of post, and says under Drafts when they were last backed up to GitHub, or why that failed. [#134](https://github.com/otso-run/otso/pull/134)
