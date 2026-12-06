@@ -227,31 +227,35 @@ class GitHubBackup(
             if (!stillUnchanged(id)) {
                 if (id == openDraft()) continue
                 // Now a conflict: this copy is written over the file, knowing its current version.
-                keepBeside(draft); count++
+                keepBeside(draft.copy(original = storage.drafts.load().firstOrNull { it.id == id }?.original)); count++
                 mirror = mirror.wrote(path, remote.getValue(path), id); store(mirror)
                 continue
             }
-            storage.drafts.save(draft)
-            mirror = mirror.read(draft, path, remote.getValue(path), files, media); store(mirror)
+            // What the post looked like when it was opened for editing isn't in the file, so this device's is kept.
+            val kept = draft.copy(original = storage.drafts.load().firstOrNull { it.id == id }?.original)
+            storage.drafts.save(kept)
+            mirror = mirror.read(kept, path, remote.getValue(path), files, media); store(mirror)
             count++
         }
         for (path in pull.conflicts) {
             stillWriting(mirror)
             val (draft, _) = read(path, newId()) ?: continue
             // The other version is a new draft, written as a file of its own; this copy is written over the file.
-            keepBeside(draft)
-            mirror.drafts.entries.firstOrNull { path in it.value.files }?.let { mirror = mirror.wrote(path, remote.getValue(path), it.key); store(mirror) }
+            val owner = mirror.drafts.entries.firstOrNull { path in it.value.files }?.key
+            keepBeside(draft.copy(original = owner?.let { id -> storage.drafts.load().firstOrNull { it.id == id }?.original }))
+            owner?.let { mirror = mirror.wrote(path, remote.getValue(path), it); store(mirror) }
             count++
         }
         for (id in pull.deletions) {
+            stillWriting(mirror)
             if (!stillUnchanged(id)) continue
             storage.drafts.delete(id)
             mirror = mirror.copy(drafts = mirror.drafts - id); store(mirror)
             count++
         }
         // A draft here whose file is already there, as after signing in again, takes the file over; this copy is written.
-        for ((id, path) in pull.matches) { mirror = mirror.wrote(path, remote.getValue(path), id); store(mirror) }
-        if (pull.forget.isNotEmpty()) { mirror = mirror.forgetting(pull.forget); store(mirror) }
+        for ((id, path) in pull.matches) { stillWriting(mirror); mirror = mirror.wrote(path, remote.getValue(path), id); store(mirror) }
+        if (pull.forget.isNotEmpty()) { stillWriting(mirror); mirror = mirror.forgetting(pull.forget); store(mirror) }
         if (count > 0) { received = count; pulled() }
         return mirror
     }
