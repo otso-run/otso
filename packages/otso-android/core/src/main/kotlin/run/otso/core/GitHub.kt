@@ -148,15 +148,15 @@ class GitHubClient(val token: String, private val transport: Transport = Network
     /** One item of a folder listing. */
     data class Item(val path: String, val sha: String, val isFile: Boolean)
 
-    /** A folder's files and folders, or nothing when the folder isn't there yet. */
-    suspend fun list(path: String, repository: String): List<Item> = try {
+    /** A folder's files and folders, or null when there is no such folder (or no such repository). */
+    suspend fun list(path: String, repository: String): List<Item>? = try {
         call("GET", contents(path, repository)).arr.orEmpty().mapNotNull { value ->
             val o = value.obj ?: return@mapNotNull null
             val itemPath = o["path"].str ?: return@mapNotNull null
             Item(itemPath, o["sha"].str.orEmpty(), o["type"].str == "file")
         }
     } catch (e: OtsoException) {
-        if (e.status == 404) emptyList() else throw e
+        if (e.status == 404) null else throw e
     }
 
     /** A file's bytes, or null when there is none. */

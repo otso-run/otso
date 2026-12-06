@@ -141,8 +141,10 @@ class GitHubBackup(
                 mirror = DraftMirror.create(repository.fullName, connection.folder)
             }
             // Drafts from other devices first, so a draft changed there isn't overwritten by the copy here.
-            mirror = pull(client, mirror)
-            val steps = mirror.plan(storage.drafts.load())
+            val deferred = mutableSetOf<String>()
+            mirror = pull(client, mirror, deferred)
+            // A draft whose newer version waits until it's closed isn't written either, or it would replace that version.
+            val steps = mirror.plan(storage.drafts.load().filter { it.id !in deferred })
             if (steps.isNotEmpty()) {
                 // A repository made public since it was chosen should say so in Settings.
                 val current = client.repository(repository.fullName)
@@ -179,13 +181,14 @@ class GitHubBackup(
      * Reads the folder and brings in what other devices changed: new drafts, edits to drafts unchanged here, and
      * removals. A draft changed in both places keeps this device's copy, and the other one arrives as its own draft.
      */
-    private suspend fun pull(client: GitHubClient, start: DraftMirror): DraftMirror {
+    private suspend fun pull(client: GitHubClient, start: DraftMirror, deferred: MutableSet<String>): DraftMirror {
         var mirror = start
         val prefix = if (mirror.folder.isEmpty()) "" else "${mirror.folder}/"
-        val items = client.list(mirror.folder, mirror.repository)
+        // A missing folder is an empty one only if the repository is still there; otherwise every draft would look deleted.
+        val items = client.list(mirror.folder, mirror.repository) ?: run { client.repository(mirror.repository); emptyList() }
         val remote = items.filter { it.isFile && it.path.endsWith(".md") }.associate { it.path to it.sha }
         val media = if (items.any { !it.isFile && it.path == prefix + "media" }) {
-            client.list(prefix + "media", mirror.repository).filter { it.isFile }.associate { it.path to it.sha }
+            client.list(prefix + "media", mirror.repository).orEmpty().filter { it.isFile }.associate { it.path to it.sha }
         } else emptyMap()
         val pull = mirror.reconcile(remote, storage.drafts.load())
         val open = openDraft()
@@ -220,12 +223,12 @@ class GitHubBackup(
             storage.drafts.save(draft.copy(id = newId(), title = draft.title.ifEmpty { draft.displayTitle.take(40) } + " (other device)"))
         }
         for ((id, path) in pull.updates) {
-            if (id == open) continue // Read on a later pass, once it's closed.
+            if (id == open) { deferred += id; continue } // Read on a later pass, once it's closed.
             stillWriting(mirror)
             val (draft, files) = read(path, id) ?: continue
             stillWriting(mirror)
             if (!stillUnchanged(id)) {
-                if (id == openDraft()) continue
+                if (id == openDraft()) { deferred += id; continue }
                 // Now a conflict: this copy is written over the file, knowing its current version.
                 keepBeside(draft.copy(original = storage.drafts.load().firstOrNull { it.id == id }?.original)); count++
                 mirror = mirror.wrote(path, remote.getValue(path), id); store(mirror)
@@ -248,6 +251,7 @@ class GitHubBackup(
         }
         for (id in pull.deletions) {
             stillWriting(mirror)
+            if (id == openDraft()) { deferred += id; continue }
             if (!stillUnchanged(id)) continue
             storage.drafts.delete(id)
             mirror = mirror.copy(drafts = mirror.drafts - id); store(mirror)
