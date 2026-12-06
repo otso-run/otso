@@ -2,7 +2,6 @@
 #include <sys/stat.h>
 #include <QFileSystemWatcher>
 #include "textboost.h"
-#include "epaperspy.h"
 #include <QTimer>
 #include "markdown.h"
 #include "payload.h"
@@ -263,11 +262,6 @@ void AppController::frameShown() {
                 .arg(S::updates ? double(S::added) / S::updates : 0.0, 0, 'f', 1).arg(S::updates ? double(S::removed) / S::updates : 0.0, 0, 'f', 1)
                 .arg(S::updates ? double(S::other) / S::updates : 0.0, 0, 'f', 1));
         S::reset();
-        if (SwapStats::swaps)
-            log(QString("screen per key: %1 updates, %2 px, %3 ms in the screen driver; all within %4x%5 at %6,%7")
-                    .arg(double(SwapStats::swaps) / n, 0, 'f', 1).arg(SwapStats::pixels / n).arg(double(SwapStats::ns) / n / 1e6, 0, 'f', 1)
-                    .arg(SwapStats::bounds.width()).arg(SwapStats::bounds.height()).arg(SwapStats::bounds.x()).arg(SwapStats::bounds.y()));
-        SwapStats::reset();
         m_keyCount = 0; m_keyTotal = m_syncTotal = m_renderTotal = m_syncedTotal = m_renderStartTotal = 0;
     }
 }
