@@ -55,6 +55,7 @@ Window {
         shots = [
             ["home", function () { nav.home() }],
             ["home-posts", function () { nav.homeView = "posts"; nav.home() }],
+            ["home-selected", function () { loader.item.select(0); loader.item.select(loader.item.selected + 2) }],
             ["composer-note", function () { nav.homeView = "drafts"; App.newDraft("note"); App.setField("content", "# A heading\n\nSome **bold** words, ~~struck~~ ones, some *italic* ones, a [link](https://example.com) and `code`.\n\n> A quote\n\n- one\n- two"); nav.show("Composer") }],
             ["details", function () { App.toggleTarget("https://bsky.app/profile/example.com"); nav.show("Details") }],
             ["social", function () { nav.show("Social") }],

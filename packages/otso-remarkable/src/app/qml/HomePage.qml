@@ -42,6 +42,37 @@ Page {
         }
         root.marks = out
     }
+    // Keyboard: Up and Down choose a row (marked with a bar at its left), Return opens it.
+    property int selected: -1
+    readonly property var rows: root.showingPosts ? postRows : draftRows
+    Connections { target: App; function onDraftsChanged() { if (root.selected >= draftRows.count) root.selected = draftRows.count - 1 } }
+    function select(i) {
+        if (rows.count === 0) return
+        root.selected = Math.max(0, Math.min(rows.count - 1, i))
+        const it = rows.itemAt(root.selected)
+        if (!it) return
+        // Keep the row in view, jumping a third of a screen rather than a row at a time (each scroll redraws the page).
+        const y = it.mapToItem(root.flick.contentItem, 0, 0).y, f = root.flick
+        if (y < f.contentY) f.contentY = Math.max(0, y + it.height - f.height * 2 / 3)
+        else if (y + it.height > f.contentY + f.height) f.contentY = Math.min(Math.max(0, f.contentHeight - f.height), y - f.height / 3)
+    }
+    function openDraft(id) { App.openDraft(id); root.nav.show("Composer") }
+    function openPost(url) {
+        const p = App.post(url)
+        if (p.editable === true && App.canUpdate) { App.editPost(url); root.nav.show("Composer") }
+        else root.nav.show("Post", url)
+    }
+    function openSelected() {
+        if (root.selected < 0) return false
+        if (root.showingPosts) { const m = App.posts[root.selected]; if (m) root.openPost(m.url) }
+        else { const d = App.drafts[root.selected]; if (d) root.openDraft(d.id) }
+        return true
+    }
+    Keys.onUpPressed: (e) => { root.select(root.selected < 0 ? 0 : root.selected - 1); e.accepted = true }
+    Keys.onDownPressed: (e) => { root.select(root.selected + 1); e.accepted = true }
+    Keys.onReturnPressed: (e) => { e.accepted = root.openSelected() }
+    Keys.onEnterPressed: (e) => { e.accepted = root.openSelected() }
+
     Timer { id: marksLater; interval: 50; onTriggered: root.updateMarks() }
     Connections { target: App; function onLibraryChanged() { marksLater.restart() } function onDraftsChanged() { marksLater.restart() } }
     Component.onCompleted: marksLater.restart()
@@ -61,7 +92,7 @@ Page {
     }
     function searchFor(t) { root.searching = true; search.text = t; root.runSearch(t) }
     function closeSearch() { searchDelay.stop(); search.text = ""; App.query = ""; App.draftQuery = ""; root.searching = false }
-    onShowingPostsChanged: { actionsFor = ""; if (search.text !== "") runSearch(search.text); marksLater.restart() }
+    onShowingPostsChanged: { actionsFor = ""; selected = -1; if (search.text !== "") runSearch(search.text); marksLater.restart() }
     Shortcut { sequences: ["Ctrl+F", "Alt+F"]; onActivated: root.openSearch() }
     Shortcut { sequences: ["Ctrl+R", "Alt+R"]; onActivated: App.sync() }
     Timer { id: searchDelay; interval: 350; property string text; onTriggered: root.runSearch(text) }
@@ -128,6 +159,7 @@ Page {
             // Search once typing pauses, not on every key.
             onEdited: (t) => { searchDelay.text = t; searchDelay.restart() }
             Keys.onEscapePressed: root.closeSearch()
+            Keys.onDownPressed: { root.forceActiveFocus(); root.select(0) }   // on into the results
         }
         Row {
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -162,10 +194,12 @@ Page {
                 Item {
                     width: parent.width - (acts.visible ? acts.width + Theme.gap : 0)
                     height: dcol.implicitHeight + 28
+                    Rectangle { visible: root.selected === index && !root.showingPosts; y: 10; width: 6; height: parent.height - 20; color: Theme.ink }
                     Column {
                         id: dcol
                         y: 14
-                        width: parent.width
+                        x: root.selected === index ? 20 : 0
+                        width: parent.width - x
                         spacing: 4
                         Text {
                             width: parent.width
@@ -195,7 +229,7 @@ Page {
                         anchors.fill: parent
                         onClicked: {
                             if (root.actionsFor !== "") { root.actionsFor = ""; return }
-                            App.openDraft(modelData.id); root.nav.show("Composer")
+                            root.openDraft(modelData.id)
                         }
                         onPressAndHold: root.actionsFor = modelData.id
                     }
@@ -260,10 +294,12 @@ Page {
             height: col.implicitHeight + 28
             border.width: 0
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.rule }
+            Rectangle { visible: root.selected === index && root.showingPosts; y: 10; width: 6; height: parent.height - 20; color: Theme.ink }
             Column {
                 id: col
                 y: 14
-                width: parent.width
+                x: root.selected === index ? 20 : 0
+                width: parent.width - x
                 spacing: 4
                 Text {
                     width: parent.width
@@ -288,11 +324,7 @@ Page {
                 }
             }
             // A post opens straight in the editor (when it can be edited here); otherwise as a page to read.
-            MouseArea { anchors.fill: parent; onClicked: {
-                const p = App.post(modelData.url)
-                if (p.editable === true && App.canUpdate) { App.editPost(modelData.url); root.nav.show("Composer") }
-                else root.nav.show("Post", modelData.url)
-            } }
+            MouseArea { anchors.fill: parent; onClicked: root.openPost(modelData.url) }
         }
     }
     Btn {
