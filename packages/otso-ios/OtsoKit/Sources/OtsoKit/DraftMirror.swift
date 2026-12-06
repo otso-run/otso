@@ -95,7 +95,12 @@ public enum DraftExport {
         let attachments = draft.attachments.map { attachment in
             prefix + "media/\(short)-\(String(attachment.id.uuidString.prefix(8)).lowercased()).\(fileExtension(attachment))"
         }
-        return (prefix + "\(name)-\(short).md", attachments)
+        // Dated by the day the draft was started (a published post's own date when editing one), so the
+        // folder sorts by date. Drafts from before the date was kept keep their names.
+        let when = draft.editURL != nil && !draft.published.isEmpty ? draft.published : (draft.created ?? "")
+        let day = String(when.prefix(10))
+        let dated = day.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil ? day + "-" : ""
+        return (prefix + dated + "\(name)-\(short).md", attachments)
     }
 
     public static func markdown(_ draft: Draft) -> String {

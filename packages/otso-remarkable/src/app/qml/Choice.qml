@@ -9,7 +9,7 @@ Column {
     property bool small: true
     signal chosen(string key)
     spacing: 6
-    Text { visible: root.label !== ""; text: root.label; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
+    Text { visible: root.label !== ""; text: root.label; width: root.width; wrapMode: Text.Wrap; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
     Flow {
         width: root.width
         spacing: 12

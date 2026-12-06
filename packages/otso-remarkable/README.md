@@ -66,6 +66,16 @@ scripts/install.sh build-rm2/otso --run
 must already work) and starts it. `run.sh` stops the reMarkable interface, runs Otso, and starts the
 interface again when Otso quits or crashes.
 
+To open Otso from the tablet itself, install the power-button launcher once:
+
+```sh
+scripts/install-launcher.sh build-rm2/otso-tripletap
+```
+
+Then press the power button three times quickly. One press still sleeps and wakes the tablet. The
+launcher is a small systemd service; a reMarkable software update removes it, so run the script again
+after updating (`--remove` takes it off).
+
 To try the interface on a computer with made-up data:
 
 ```sh

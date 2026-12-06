@@ -87,6 +87,9 @@ struct Draft {
     std::optional<QMap<QString, QString>> original;
     QUrl accountUrl;
     QDateTime modified = QDateTime::currentDateTimeUtc();
+    // When the draft was started, as ISO 8601 with the writer's offset ("2026-12-05T18:01:00-05:00");
+    // empty for drafts from before it was kept. Names the draft's file on GitHub.
+    QString created;
 
     Draft();
     explicit Draft(PostKind k);
@@ -103,7 +106,7 @@ struct Preferences {
     QString syndicationField = "mp-syndicate-to";
     bool htmlContent = true;
     QString weightUnit = "lb";
-    ContentFormat format = ContentFormat::Plain;
+    ContentFormat format = ContentFormat::Markdown;
     QMap<PostKind, ContentFormat> formatOverrides;
     QList<PostKind> hiddenKinds;
     QList<PostKind> visibleKinds() const;

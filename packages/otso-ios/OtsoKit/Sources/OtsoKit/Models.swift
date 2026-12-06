@@ -103,7 +103,15 @@ public struct Draft: Codable, Identifiable, Equatable, Sendable {
     public var original: [String: String]?
     public var accountURL: URL?
     public var modified = Date()
+    /// When the draft was started, as ISO 8601 with the local offset ("2026-12-05T18:01:00-05:00");
+    /// nil for drafts saved before it was kept. Dates the draft's file in the drafts repository.
+    public var created: String? = Draft.now()
     public init(kind: PostKind) { self.kind = kind }
+    public static func now(_ date: Date = Date()) -> String {
+        let f = ISO8601DateFormatter()
+        f.timeZone = .current
+        return f.string(from: date)
+    }
     /// The title, else the body, else a photo description, else the link it responds to.
     public var displayTitle: String {
         let body = isHTML ? HTML.text(content) : content

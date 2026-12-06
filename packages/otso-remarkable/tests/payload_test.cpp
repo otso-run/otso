@@ -85,6 +85,43 @@ private slots:
         const QString text = props(d)["content"].toArray()[0].toString();
         QVERIFY(text.contains("![A sketch](data:image/png;base64,AQ==)"));
     }
+    void picturesPlacedInTheTextStayWhereTheyAre() {
+        Draft d(PostKind::Article); d.title = "Story"; d.setFormat(ContentFormat::Markdown);
+        Attachment a = Attachment::make("/tmp/none.png", "image/png"); a.remoteUrl = QUrl("https://example.com/a.png");
+        Attachment b = Attachment::make("/tmp/none2.png", "image/png"); b.remoteUrl = QUrl("https://example.com/b.png");
+        d.attachments << a << b;
+        d.fields["inline"] = Payload::keyOf(a) + " " + Payload::keyOf(b);   // b was placed and then deleted from the text
+        d.content = "Before\n\n![A cart](" + Payload::AttachmentRef + Payload::keyOf(a) + ")\n\nAfter";
+        const QJsonObject p = props(d);
+        QCOMPARE(p["content"].toArray()[0].toString(), QString("Before\n\n![A cart](https://example.com/a.png)\n\nAfter"));
+        QVERIFY(!p.contains("photo"));
+        QVERIFY(!p.contains("featured"));
+    }
+    void mainAndSocialPicturesAreMetadata() {
+        Draft d(PostKind::Article); d.title = "Story"; d.setFormat(ContentFormat::Markdown);
+        Attachment a = Attachment::make("/tmp/none.png", "image/png"); a.remoteUrl = QUrl("https://example.com/a.png");
+        d.attachments << a;
+        d.fields["inline"] = a.id;
+        d.content = "![A cart](" + Payload::AttachmentRef + Payload::keyOf(a) + ")\n\n![](https://example.com/old.jpg)";
+        d.fields["featured"] = Payload::keyOf(a);
+        d.fields["social-photos"] = "https://example.com/old.jpg\n" + Payload::keyOf(a);
+        const QJsonObject p = props(d);
+        QCOMPARE(p["featured"].toArray(), QJsonArray{"https://example.com/a.png"});
+        const QJsonArray photos = p["photo"].toArray();
+        QCOMPARE(photos.size(), 2);
+        QCOMPARE(photos[0].toString(), QString("https://example.com/old.jpg"));
+        QCOMPARE(photos[1].toObject()["alt"].toString(), QString("A cart"));
+    }
+    void mainPhotoComesFirst() {
+        Draft d(PostKind::Photo);
+        Attachment a = Attachment::make("/tmp/a.png", "image/png"); a.remoteUrl = QUrl("https://example.com/a.png");
+        Attachment b = Attachment::make("/tmp/b.png", "image/png"); b.remoteUrl = QUrl("https://example.com/b.png");
+        d.attachments << a << b;
+        d.fields["featured"] = b.id;
+        const QJsonArray photos = props(d)["photo"].toArray();
+        QCOMPARE(photos[0].toString(), QString("https://example.com/b.png"));
+        QCOMPARE(photos.size(), 2);
+    }
     void updateSendsOnlyChanges() {
         Draft d(PostKind::Note);
         d.editUrl = QUrl("https://example.com/posts/1");
@@ -101,6 +138,19 @@ private slots:
         QVERIFY(Payload::update(d, {}, &err).isEmpty());
         QCOMPARE(err, QString("Nothing has changed."));
     }
+    void choosingTheMainPictureOfAPublishedArticleUpdatesIt() {
+        Draft d(PostKind::Article);
+        d.editUrl = QUrl("https://example.com/posts/2");
+        d.title = "Cart"; d.content = "Text\n\n![A cart](https://example.com/cart.png)";
+        d.original = Payload::editableValues(d);
+        d.fields["featured"] = "https://example.com/cart.png";
+        d.fields["social-photos"] = "https://example.com/cart.png";
+        QString err;
+        const QJsonObject r = Payload::update(d, {}, &err)["replace"].toObject();
+        QCOMPARE(r["featured"].toArray(), QJsonArray{"https://example.com/cart.png"});
+        QCOMPARE(r["photo"].toArray()[0].toObject()["alt"].toString(), QString("A cart"));
+        QVERIFY(!r.contains("content"));
+    }
     void socialCopyBecomesThreadProperty() {
         ThreadSupport t; t.linkPlaceholder = "{link}";
         Draft d(PostKind::Note); d.content = "Hello"; d.syndication = {"https://bsky.app/profile/example.com"};
@@ -108,8 +158,11 @@ private slots:
         QString err;
         const QJsonObject p = Payload::create(d, {}, t, &err)["properties"].toObject();
         QCOMPARE(p["syndication-thread"].toArray(), (QJsonArray{"One", "Two\n\n{link}"}));
-        c.shared = {"One", "", "Three"}; d.socialCopy = c;
-        QVERIFY(Payload::create(d, {}, t, &err).isEmpty());
+        // A blank post (added, then left empty) is left out instead of blocking the send.
+        c.shared = {"One", "", "Three", " "}; d.socialCopy = c;
+        const QJsonObject q = Payload::create(d, {}, t, &err)["properties"].toObject();
+        QCOMPARE(q["syndication-thread"].toArray(), (QJsonArray{"One", "Three\n\n{link}"}));
+        QVERIFY(Social::problem(c, {"https://bsky.app/profile/example.com"}, t).isEmpty());
     }
     void socialCounting() {
         QCOMPARE(Social::count("Hi https://example.com/a/very/long/path/indeed/yes", SocialService::Mastodon), 3 + 23);

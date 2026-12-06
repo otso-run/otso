@@ -7,7 +7,8 @@ so the app behaves as if it were offline: posts wait in the queue.
     python3 scripts/demo-data.py /tmp/otso-demo
     OTSO_DATA_DIR=/tmp/otso-demo OTSO_ALLOW_LOCAL_HTTP=1 ./otso
 """
-import json, os, sys
+import json
+import os, os, sys
 
 root = sys.argv[1] if len(sys.argv) > 1 else "/tmp/otso-demo"
 for d in ("drafts", "outbox", "media"):
@@ -45,6 +46,11 @@ posts = [
     {"url": "https://example.com/2026/11/30/note", "kind": "note", "text": "First snow. The whole street went quiet.",
      "published": "2026-11-30T22:05:00Z"},
 ]
+# OTSO_DEMO_POSTS=1400 adds made-up filler posts, to check the app stays quick with a big site.
+for i in range(int(os.environ.get("OTSO_DEMO_POSTS", "0"))):
+    posts.append({"url": f"https://example.com/2025/{i % 12 + 1:02d}/{i % 28 + 1:02d}/filler-{i}", "kind": "note",
+                  "text": ("Filler post number %d. " % i) * 40,
+                  "published": f"2025-{i % 12 + 1:02d}-{i % 28 + 1:02d}T12:00:00Z"})
 write("library.json", {"posts": posts, "source": "micropub", "complete": True, "synced": "2026-12-05T09:00:00Z"})
 write("drafts/demo-draft.json", {"id": "demo-draft", "kind": "article", "title": "What I read in November",
                                   "content": "Three books, one long essay, and a lot of train timetables.",

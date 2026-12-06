@@ -120,10 +120,10 @@ void SocialCopy::set(const QStringList &p, const QString &uid) {
     if (separate && !uid.isEmpty()) targets[uid] = p; else shared = p;
 }
 std::optional<QStringList> SocialCopy::written(const QStringList &posts) {
+    // Empty posts are left out: a thread item added and left blank (or emptied) isn't sent.
     QStringList t;
-    bool any = false;
-    for (const QString &p : posts) { t << p.trimmed(); any = any || !t.last().isEmpty(); }
-    if (!any) return std::nullopt;
+    for (const QString &p : posts) if (!p.trimmed().isEmpty()) t << p.trimmed();
+    if (t.isEmpty()) return std::nullopt;
     return t;
 }
 bool SocialCopy::isEmpty() const {
@@ -155,8 +155,12 @@ QString Draft::displayTitle() const {
     QString alt;
     for (const Attachment &a : attachments) if (!a.alt.isEmpty()) { alt = a.alt; break; }
     for (const QString &value : {title, body, alt, target}) {
-        const QString line = value.trimmed();
-        if (!line.isEmpty()) return line.left(80);
+        // The first line with words, without Markdown heading or quote markers.
+        for (QString line : value.split('\n')) {
+            line = line.trimmed();
+            while (line.startsWith('#') || line.startsWith('>')) line = line.mid(1).trimmed();
+            if (!line.isEmpty()) return line.left(80);
+        }
     }
     return "Untitled " + Kind::title(kind);
 }
@@ -193,6 +197,7 @@ QJsonObject Draft::toJson() const {
                   {"syndication", J::strings(syndication)}, {"location", location}, {"published", published},
                   {"remoteDraft", remoteDraft}, {"fields", f}, {"legs", l}, {"attachments", a},
                   {"modified", modified.toUTC().toString(Qt::ISODateWithMs)}};
+    if (!created.isEmpty()) o["created"] = created;
     if (socialCopy) o["socialCopy"] = socialCopy->toJson();
     if (editUrl.isValid() && !editUrl.isEmpty()) o["editURL"] = editUrl.toString();
     if (accountUrl.isValid() && !accountUrl.isEmpty()) o["accountURL"] = accountUrl.toString();
@@ -228,6 +233,7 @@ Draft Draft::fromJson(const QJsonObject &o) {
     }
     const QDateTime m = QDateTime::fromString(o["modified"].toString(), Qt::ISODateWithMs);
     if (m.isValid()) d.modified = m;
+    d.created = o["created"].toString();
     return d;
 }
 

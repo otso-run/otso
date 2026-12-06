@@ -1,13 +1,14 @@
 import QtQuick
 import Otso
 
-// Draw with the Marker. The canvas uses the tablet's fast "Pen" refresh, so lines appear as you draw.
+// Draw with the Marker or a finger. The canvas uses the tablet's fast "Pen" refresh, so lines appear as you draw.
 // The eraser end of the Marker erases. Add puts the drawing, cropped to what you drew, in the post.
 Item {
     id: root
     property var nav
     property var arg
     property string error: ""
+    property alias pen: pen
 
     Rectangle {
         id: bar
@@ -28,8 +29,8 @@ Item {
             enabled: pen.strokes > 0
             onClicked: {
                 const path = App.drawingPath()
-                if (!pen.savePng(path)) { root.error = "Couldn't save the drawing."; return }
-                App.addDrawing(path, alt.text)
+                if (!pen.savePng(path, App.prefs.drawingStyle)) { root.error = "Couldn't save the drawing."; return }
+                App.addDrawing(path, alt.text, root.arg && root.arg.at !== undefined ? root.arg.at : -1)
                 root.nav.back()
             }
         }
@@ -43,7 +44,7 @@ Item {
         Text {
             anchors.centerIn: parent
             visible: pen.strokes === 0
-            text: root.error || (App.onTablet ? "Draw here with the Marker." : pen.status)
+            text: root.error || (App.onTablet ? "Draw here with the Marker or a finger." : pen.status)
             font.family: Theme.sans; font.pixelSize: Theme.body; color: Theme.rule
         }
     }

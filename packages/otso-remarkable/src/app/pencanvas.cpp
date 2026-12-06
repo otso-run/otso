@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QQuickWindow>
+#include <QMouseEvent>
 #include <fcntl.h>
 #include <unistd.h>
 #include <linux/input.h>
@@ -25,6 +26,7 @@ static QString findPenDevice() {
 }
 
 PenCanvas::PenCanvas(QQuickItem *parent) : QQuickPaintedItem(parent) {
+    setAcceptedMouseButtons(Qt::LeftButton);
     const QString dev = findPenDevice();
     m_fd = ::open(dev.toLocal8Bit().constData(), O_RDONLY | O_NONBLOCK);
     if (m_fd < 0) { m_status = "No pen found (" + dev + ")"; return; }
@@ -32,6 +34,7 @@ PenCanvas::PenCanvas(QQuickItem *parent) : QQuickPaintedItem(parent) {
     if (ioctl(m_fd, EVIOCGABS(ABS_X), &info) == 0 && info.maximum > 0) m_maxX = info.maximum;
     if (ioctl(m_fd, EVIOCGABS(ABS_Y), &info) == 0 && info.maximum > 0) m_maxY = info.maximum;
     if (ioctl(m_fd, EVIOCGABS(ABS_PRESSURE), &info) == 0 && info.maximum > 0) m_maxP = info.maximum;
+    setAcceptedMouseButtons(Qt::LeftButton);
     m_notifier = new QSocketNotifier(m_fd, QSocketNotifier::Read, this);
     connect(m_notifier, &QSocketNotifier::activated, this, &PenCanvas::readEvents);
     m_status = QString("pen: %1 (max x %2, y %3, p %4)").arg(dev).arg(m_maxX).arg(m_maxY).arg(m_maxP);
@@ -71,22 +74,50 @@ void PenCanvas::readEvents() {
         } else if (ev.type == EV_SYN && ev.code == SYN_REPORT) {
             ensureImage();
             const QPointF pt = toItem(m_ax, m_ay);
-            if (m_down && m_wasDown && !m_image.isNull()) {
-                QPainter p(&m_image);
-                p.setRenderHint(QPainter::Antialiasing, false);
-                const double width = m_rubber ? 28.0 : 1.5 + 4.0 * double(m_p) / m_maxP;
-                p.setPen(QPen(m_rubber ? Qt::white : Qt::black, width, Qt::SolidLine, Qt::RoundCap));
-                p.drawLine(m_last, pt);
-                const QRect r = QRectF(m_last, pt).normalized().adjusted(-16, -16, 16, 16).toAlignedRect();
-                m_dirty = m_dirty.united(r);
-                if (!m_rubber) m_ink = m_ink.united(r);
-            }
+            m_penSeen.start();
+            if (m_down && m_wasDown && !m_image.isNull())
+                stroke(m_last, pt, m_rubber ? 28.0 : 1.5 + 4.0 * double(m_p) / m_maxP, m_rubber);
             if (m_down && !m_wasDown) { ++m_strokes; emit statusChanged(); }
             m_last = pt;
             m_wasDown = m_down;
         }
     }
     if (!m_dirty.isEmpty()) { update(m_dirty); m_dirty = QRect(); }
+}
+
+void PenCanvas::stroke(QPointF from, QPointF to, double width, bool erase) {
+    QPainter p(&m_image);
+    p.setRenderHint(QPainter::Antialiasing, false);
+    p.setPen(QPen(erase ? Qt::white : Qt::black, width, Qt::SolidLine, Qt::RoundCap));
+    p.drawLine(from, to);
+    const QRect r = QRectF(from, to).normalized().adjusted(-16, -16, 16, 16).toAlignedRect();
+    m_dirty = m_dirty.united(r);
+    if (!erase) m_ink = m_ink.united(r);
+}
+
+void PenCanvas::mousePressEvent(QMouseEvent *e) {
+    if (penNear() || m_down) { e->ignore(); return; }
+    ensureImage();
+    m_finger = true;
+    m_fingerLast = e->position();
+    ++m_strokes; emit statusChanged();
+    e->accept();
+}
+
+void PenCanvas::mouseMoveEvent(QMouseEvent *e) {
+    if (!m_finger || m_image.isNull()) return;
+    if (penNear()) { m_finger = false; return; }   // the Marker came close: this was a palm
+    stroke(m_fingerLast, e->position(), 3.5, false);
+    m_fingerLast = e->position();
+    update(m_dirty); m_dirty = QRect();
+}
+
+void PenCanvas::mouseReleaseEvent(QMouseEvent *e) {
+    if (m_finger && e->position() == m_fingerLast && !m_image.isNull()) {   // a tap leaves a dot
+        stroke(m_fingerLast, m_fingerLast + QPointF(0.1, 0), 3.5, false);
+        update(m_dirty); m_dirty = QRect();
+    }
+    m_finger = false;
 }
 
 void PenCanvas::paint(QPainter *painter) {
@@ -97,11 +128,30 @@ void PenCanvas::paint(QPainter *painter) {
 void PenCanvas::clear() { if (!m_image.isNull()) m_image.fill(Qt::white); m_strokes = 0; m_ink = QRect(); emit statusChanged(); update(); }
 
 // Saves what was drawn, cropped to the ink with a margin, so a small sketch isn't a page of white.
-bool PenCanvas::savePng(const QString &path) {
+// style "Black on clear": black ink whose opacity is how dark the pen drew, on a transparent background.
+// Otherwise (the default, "White on gray"): white lines on a medium gray card, which reads on light and
+// dark pages alike and survives Mastodon and Bluesky, which don't take SVG.
+bool PenCanvas::savePng(const QString &path, const QString &style) {
     if (m_image.isNull()) return false;
     QDir().mkpath(QFileInfo(path).absolutePath());
     QRect crop = m_ink.isEmpty() ? m_image.rect() : m_ink.adjusted(-24, -24, 24, 24).intersected(m_image.rect());
-    return m_image.copy(crop).save(path, "PNG");
+    const QImage paper = m_image.copy(crop);
+    if (style == QLatin1String("Black on clear")) {
+        QImage out(paper.size(), QImage::Format_ARGB32);
+        for (int y = 0; y < paper.height(); ++y) {
+            const uchar *in = paper.constScanLine(y);
+            auto *px = reinterpret_cast<QRgb *>(out.scanLine(y));
+            for (int x = 0; x < paper.width(); ++x) px[x] = qRgba(0, 0, 0, 255 - in[x]);
+        }
+        return out.save(path, "PNG");
+    }
+    QImage out(paper.size(), QImage::Format_Grayscale8);
+    for (int y = 0; y < paper.height(); ++y) {
+        const uchar *in = paper.constScanLine(y);
+        uchar *px = out.scanLine(y);
+        for (int x = 0; x < paper.width(); ++x) px[x] = uchar(128 + (127 * (255 - in[x])) / 255);
+    }
+    return out.save(path, "PNG");
 }
 
 // For screenshots and tests on a computer, where there is no pen: draws a line in item coordinates.

@@ -6,6 +6,7 @@ final class DraftMirrorTests: XCTestCase {
         var draft = Draft(kind: .note)
         draft.id = UUID(uuidString: "ABCDEF12-0000-0000-0000-000000000000")!
         draft.content = content; draft.title = title
+        draft.created = nil   // a draft from before creation dates were kept: names stay as they were
         return draft
     }
 
@@ -34,6 +35,12 @@ final class DraftMirrorTests: XCTestCase {
         XCTAssertEqual(DraftExport.paths(draft, folder: "drafts").markdown, "drafts/note-abcdef12.md")
         draft.title = "Café Notes, Part 2!"
         XCTAssertEqual(DraftExport.paths(draft, folder: "").markdown, "cafe-notes-part-2-abcdef12.md")
+        // New drafts are dated by the day they were started, in the writer's time zone.
+        draft.created = "2026-12-05T18:01:00-05:00"
+        XCTAssertEqual(DraftExport.paths(draft, folder: "").markdown, "2026-12-05-cafe-notes-part-2-abcdef12.md")
+        // Editing a published post: its own date.
+        draft.editURL = URL(string: "https://example.com/2024/01/02/post/"); draft.published = "2024-01-02T09:00:00Z"
+        XCTAssertEqual(DraftExport.paths(draft, folder: "").markdown, "2024-01-02-cafe-notes-part-2-abcdef12.md")
         XCTAssertEqual(DraftMirror.normalize("/a//b/../ "), "a/b")
     }
 

@@ -19,6 +19,9 @@ struct Post {
     QString id() const { return url.toString(); }
     QString displayTitle() const;
     bool matches(const QString &query) const;
+    // Search terms split once, so a list can be filtered without splitting the query per post.
+    static QStringList terms(const QString &query);
+    bool matches(const QStringList &terms) const;
     QJsonObject toJson() const;
     static Post fromJson(const QJsonObject &o);
     // Reads a microformats2 object, such as an item from q=source.
@@ -42,6 +45,14 @@ namespace Feed {
 QList<QUrl> links(const QString &html, const QUrl &base);
 // Posts in a JSON Feed, Atom or RSS document, and the next page for JSON Feed.
 QList<Post> parse(const QByteArray &data, QUrl *next = nullptr);
+}
+
+// Search results: matched words marked in bold and underlined, for a Text in StyledText format.
+namespace Highlight {
+// The text, HTML-escaped, with every match of every term (any case) wrapped in <b><u>…</u></b>.
+QString mark(const QString &text, const QStringList &terms);
+// About `width` characters around the first match, on one line, with "…" where it's cut. Empty if no term matches.
+QString excerpt(const QString &text, const QStringList &terms, int width = 150);
 }
 
 namespace SyndicatedCopy {

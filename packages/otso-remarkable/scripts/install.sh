@@ -12,8 +12,9 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ssh "$HOST" 'mkdir -p /home/root/otso'
 # Replace the binary only after the copy finishes, so a running Otso isn't cut off mid-copy.
 scp -O "$BIN" "$HOST:/home/root/otso/otso.new"
-scp -O "$HERE/run.sh" "$HOST:/home/root/otso/run.sh"
-ssh "$HOST" 'cd /home/root/otso && chmod +x otso.new run.sh && mv otso.new otso'
+# run.sh goes in under another name and is renamed: a running copy reads its script as it goes.
+scp -O "$HERE/run.sh" "$HOST:/home/root/otso/run.sh.new"
+ssh "$HOST" 'cd /home/root/otso && chmod +x otso.new run.sh.new && mv otso.new otso && mv run.sh.new run.sh'
 echo "Installed in /home/root/otso on $HOST."
 [ "$RUN" = yes ] && ssh "$HOST" /home/root/otso/run.sh
 exit 0
