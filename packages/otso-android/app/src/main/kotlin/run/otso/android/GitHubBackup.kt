@@ -49,6 +49,10 @@ class GitHubBackup(
         private set
 
     private var pending: Job? = null
+    /** Drafts with a newer version on GitHub, held back while open in the composer. */
+    private var waiting = emptySet<String>()
+
+    fun waitsFor(id: String): Boolean = id in waiting
     private var again = false
     private val tokenAccount = "github:token"
 
@@ -144,6 +148,7 @@ class GitHubBackup(
             val deferred = mutableSetOf<String>()
             mirror = pull(client, mirror, deferred)
             // A draft whose newer version waits until it's closed isn't written either, or it would replace that version.
+            waiting = deferred
             val steps = mirror.plan(storage.drafts.load()).filter { it.id !in deferred }
             if (steps.isNotEmpty()) {
                 // A repository made public since it was chosen should say so in Settings.

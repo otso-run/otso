@@ -360,6 +360,13 @@ class AppStore(context: Context) {
 
     fun open(draft: Draft) { composer = draft }
 
+    /** Closes the composer. A newer version of its draft from GitHub, held back while it was open, is read now. */
+    fun closeComposer() {
+        val id = composer?.id
+        composer = null
+        if (id != null && github.waitsFor(id)) github.schedule()
+    }
+
     // Publishing
 
     suspend fun publish(original: Draft) {
