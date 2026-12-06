@@ -24,8 +24,10 @@ export OTSO_TABLET=1
 # data in /.local on the system partition: a blank store that an OS update wipes. Always use /home/root.
 export HOME="${HOME:-/home/root}"
 cd "$HOME"
-# Alt+Q exits with 75: start Otso again (a new build, if one was installed). Alt+Shift+Q exits with 0.
-while :; do
-    "$DIR/otso" -platform epaper >>"$LOG" 2>&1
-    [ $? -eq 75 ] || break
-done
+# Alt+Q exits with 75: start Otso again through this script, so a newly installed build and any
+# change to this script both take effect (exec keeps xochitl stopped). Alt+Shift+Q exits with 0.
+"$DIR/otso" -platform epaper >>"$LOG" 2>&1
+if [ $? -eq 75 ]; then
+    trap - EXIT
+    exec "$DIR/run.sh" --attached
+fi
