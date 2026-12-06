@@ -163,6 +163,28 @@ Page {
     Shortcut { sequences: ["Ctrl+D", "Alt+D"]; onActivated: nav.show("Details") }
     Shortcut { sequences: ["Ctrl+P", "Alt+P"]; enabled: d.takesDrawings === true; onActivated: root.draw() }
     // In an article the drawing goes where the cursor is.
+    // A slash command from the editor (the "/word" is already gone).
+    function slashCommand(op) {
+        const e = content.edit, p = e.cursorPosition, t = e.text
+        if (op === "draw") { root.draw(); return }
+        if (op === "hr" || op === "codeblock") {
+            // On a line of its own, after a blank line, so Markdown reads it as a block.
+            const ls = t.lastIndexOf("\n", p - 1) + 1, nl = t.indexOf("\n", p), lineEnd = nl < 0 ? t.length : nl
+            const empty = t.substring(ls, lineEnd).trim() === ""
+            if (empty && lineEnd > ls) e.remove(ls, lineEnd)
+            const at = empty ? ls : lineEnd
+            let lead = empty ? "" : "\n"
+            const pre = e.text.substring(0, at) + lead
+            if (pre.length > 0 && !pre.endsWith("\n\n")) lead += "\n"
+            const block = op === "hr" ? "---\n\n" : "```\n\n```\n"
+            e.insert(at, lead + block)
+            e.cursorPosition = at + lead.length + (op === "hr" ? 5 : 4)
+            if (d.format === "plain") App.setField("format", "markdown")
+            return
+        }
+        const r = App.format(op, e.text, e.selectionStart, e.selectionEnd)
+        if (r && r.text !== undefined) { if (d.format === "plain") App.setField("format", "markdown"); content.apply(r) }
+    }
     function draw() { nav.show("Drawing", { at: content.edit.activeFocus || content.edit.cursorPosition > 0 ? content.edit.cursorPosition : -1 }) }
 
     // Puts the cursor where writing starts, once the screen is laid out.
@@ -317,6 +339,14 @@ Page {
             : 320
         text: d.content || ""
         path: "content"
+        commands: !content.lists ? [] : [
+            { op: "h1", label: "Heading 1", keys: "title h1" }, { op: "h2", label: "Heading 2", keys: "h2" },
+            { op: "h3", label: "Heading 3", keys: "h3" }, { op: "h0", label: "Body text", keys: "paragraph normal" },
+            { op: "list", label: "List", keys: "bullet unordered" }, { op: "num", label: "Ordered list", keys: "numbered" },
+            { op: "task", label: "Checklist", keys: "todo task checkbox" }, { op: "quote", label: "Quote", keys: "blockquote" },
+            { op: "hr", label: "Divider", keys: "hr rule line horizontal" }, { op: "codeblock", label: "Code block", keys: "pre fence" }
+        ].concat(d.takesDrawings === true ? [{ op: "draw", label: "Drawing", keys: "picture image sketch" }] : [])
+        onCommand: (op) => root.slashCommand(op)
     }
 
     Column {

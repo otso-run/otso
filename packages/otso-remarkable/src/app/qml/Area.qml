@@ -21,6 +21,44 @@ Column {
     readonly property int gutter: images.length > 0 ? 176 : 0
     signal formatted()
 
+    // Slash commands: "/" at the start of a line opens a menu of these ([{op, label, keys}]); typing
+    // narrows it, Up and Down choose, Return runs one (the "/word" is removed first), Escape closes.
+    property var commands: []
+    signal command(string op)
+    property int slashDismissed: -1
+    readonly property int slashAt: {
+        const t = edit.text, p = edit.cursorPosition
+        if (root.commands.length === 0 || !edit.activeFocus || edit.selectionStart !== edit.selectionEnd) return -1
+        const ls = t.lastIndexOf("\n", p - 1) + 1
+        const line = t.substring(ls, p)
+        if (!/^\s*\/\w*$/.test(line)) return -1
+        const at = ls + line.indexOf("/")
+        return at === root.slashDismissed ? -1 : at
+    }
+    readonly property string slashQuery: slashAt >= 0 ? edit.text.substring(slashAt + 1, edit.cursorPosition).toLowerCase() : ""
+    readonly property var slashMatches: slashAt < 0 ? [] : root.commands.filter(function (c) {
+        return (c.label + " " + (c.keys || "")).toLowerCase().split(/[\s-]+/).some(function (w) { return w.indexOf(root.slashQuery) === 0 })
+    })
+    property int slashChosen: 0
+    onSlashQueryChanged: slashChosen = 0
+    onSlashAtChanged: { slashChosen = 0; if (slashAt < 0 && edit.text.charAt(slashDismissed) !== "/") slashDismissed = -1 }
+    function runSlash(i) {
+        const c = root.slashMatches[i]
+        if (!c) return
+        edit.remove(root.slashAt, edit.cursorPosition)
+        App.log("slash " + c.op)
+        root.command(c.op)
+    }
+    function slashKey(e) {
+        if (root.slashMatches.length === 0) return false
+        if (e.key === Qt.Key_Down) root.slashChosen = (root.slashChosen + 1) % root.slashMatches.length
+        else if (e.key === Qt.Key_Up) root.slashChosen = (root.slashChosen + root.slashMatches.length - 1) % root.slashMatches.length
+        else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Tab) root.runSlash(root.slashChosen)
+        else if (e.key === Qt.Key_Escape) root.slashDismissed = root.slashAt
+        else return false
+        return true
+    }
+
     // A list edit from App.format: applied when it applies, else false so the key does its usual thing.
     function listEdit(op, start, end) {
         if (!root.lists) return false
@@ -130,6 +168,7 @@ Column {
                     return i
                 }
                 Keys.onPressed: (e) => {
+                    if (!(e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && root.slashKey(e)) { e.accepted = true; return }
                     const word = e.modifiers & (Qt.ControlModifier | Qt.AltModifier)
                     if (!word || (e.key !== Qt.Key_Backspace && e.key !== Qt.Key_Delete)) return
                     e.accepted = true
@@ -187,6 +226,36 @@ Column {
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true
                         sourceSize.width: 2 * width
+                    }
+                }
+            }
+        }
+        // The slash menu, just below the cursor (above it near the bottom of the box).
+        Rectangle {
+            id: slashMenu
+            visible: root.slashMatches.length > 0
+            z: 20
+            readonly property rect at: { edit.cursorRectangle; flick.contentY; return Qt.rect(edit.cursorRectangle.x + flick.x, edit.cursorRectangle.y - flick.contentY + flick.y, 0, edit.cursorRectangle.height) }
+            width: 420
+            height: slashCol.implicitHeight + 16
+            x: Math.max(0, Math.min(parent.width - width, at.x))
+            y: at.y + at.height + 8 + height <= parent.height ? at.y + at.height + 8 : Math.max(0, at.y - height - 8)
+            color: Theme.paper; border.color: Theme.ink; border.width: Theme.border; radius: 8
+            Column {
+                id: slashCol
+                x: 8; y: 8; width: parent.width - 16
+                Repeater {
+                    model: root.slashMatches
+                    Rectangle {
+                        width: slashCol.width; height: 64; radius: 6
+                        color: index === root.slashChosen ? Theme.ink : "transparent"
+                        Text {
+                            x: 20; anchors.verticalCenter: parent.verticalCenter
+                            text: modelData.label
+                            font.family: Theme.sans; font.pixelSize: Theme.small + 2
+                            color: index === root.slashChosen ? Theme.paper : Theme.ink
+                        }
+                        MouseArea { anchors.fill: parent; onClicked: root.runSlash(index) }
                     }
                 }
             }
