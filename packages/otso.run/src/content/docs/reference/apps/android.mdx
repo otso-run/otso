@@ -11,7 +11,7 @@ banner:
     <strong>In progress.</strong> The Android app builds in CI but hasn't been run on a device yet. <a href="/overview/key-capabilities/">See what works today</a>.
 ---
 
-The Android app is a Kotlin and Compose port of the [iPhone app](/reference/apps/ios/), with the same post types, drafts, share target and shortcuts. Its Micropub and IndieAuth code is in a separate `core` module with its own tests. The code is in [`packages/otso-android`](https://github.com/otso-run/otso/tree/main/packages/otso-android).
+The Android app is a Kotlin and Compose port of the [iPhone app](/reference/apps/ios/), with the same post types, drafts, share target and shortcuts. Drafts on GitHub works both ways, as on the iPhone: drafts saved to your repository from any Otso app appear on the phone. Its Micropub and IndieAuth code is in a separate `core` module with its own tests. The code is in [`packages/otso-android`](https://github.com/otso-run/otso/tree/main/packages/otso-android).
 
 Build it with `./gradlew :app:assembleDebug` in that folder, or download the debug APK from the Android workflow's latest run.
 
