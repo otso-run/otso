@@ -1,0 +1,25 @@
+---
+title: Compare the apps
+description: Which Otso app does what, across iPhone and iPad, Mac, Android, reMarkable, Otso Search in a browser and the command line.
+sidebar:
+  order: 0
+tableOfContents: false
+---
+
+import ParityGrid from '../../../../components/ParityGrid.astro';
+
+Otso has two halves. **Posting** sends notes, articles and the rest straight to your own website over [Micropub](/guides/publish-micropub/). **Your archive** is everything Otso has saved from your accounts and apps, kept on your Mac and searched through [Otso Search](/tutorials/run-local-search/). Each app takes the parts that suit its device: the phone apps do both, the reMarkable app is for writing, and the command line is how data gets into the archive.
+
+The grid is checked against the code in the repository, not the plans. A filled dot means the feature is on the main branch. A half dot means it's built and being tried, but its pull request hasn't been merged. None of the apps is in an app store yet. The row under each name says how far along it is.
+
+<ParityGrid />
+
+## How far along each app is
+
+- **iPhone, iPad and Mac.** One app, run on the Mac through Mac Catalyst. Build it from source in Xcode. It has been used on an iPhone and a Mac, and it isn't in the App Store. On the Mac you pair by pasting a link instead of scanning a code.
+- **Android.** A port of the iPhone app. It builds and passes its tests in CI, and you can install the debug APK, but it has had much less use than the iPhone app. It doesn't have social text, the one-day view or keyboard shortcuts yet.
+- **reMarkable 2.** A writing app for the e-ink tablet and its Type Folio. It has been tried on one reMarkable 2 while it was being built. It doesn't read your archive. See [reMarkable](/reference/apps/remarkable/) for what has been checked on the tablet.
+- **Otso Search.** The web app that runs on the Mac with your archive, at `http://localhost:5180`. Open it from any browser that can reach that Mac. It reads the archive and doesn't post.
+- **CLI.** The `otso` command connects accounts, syncs and imports, builds the index, and can search and list a day from the terminal. `otso publish` is a placeholder.
+
+The phone apps reach your archive through the [Otso API](/reference/apis-endpoints/), so they show only what the Otso Search they're paired with offers. Posting needs nothing from Otso: any site with a Micropub endpoint works.

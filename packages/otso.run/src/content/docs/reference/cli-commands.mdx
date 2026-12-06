@@ -161,8 +161,18 @@ otso schedule uninstall-watch
 - `otso migrate chronicle` copies working tokens from a chronicle-etl setup. Values are never printed.
 - `otso adopt chronicle --archive <folder>` copies an existing Chronicle archive into the sources folder with Otso's ids, so later syncs continue from it. The original is opened read-only.
 
+## Search from the terminal
+
+Both commands ask Otso Search, at `http://127.0.0.1:5180` unless you pass `--url`. For an Otso Search on another machine, set `OTSO_TOKEN` to a token made there with `otso mcp token`.
+
+```sh
+otso search sourdough                       # "double quotes" match a phrase
+otso search tea --sources safari,notes --from 2024-01 --to 2024-06 --sort newest
+otso day 2019-07-04                         # everything from one day; today if left out
+```
+
 ## Placeholders
 
-<Planned title="otso search and otso publish">
-	Both commands exist but only print a "coming soon" message. Search runs in the browser with Otso Search, and publishing isn't built.
+<Planned title="otso publish">
+	The command exists but only prints a "coming soon" message. To post, use one of the [apps](/reference/apps/compare/).
 </Planned>

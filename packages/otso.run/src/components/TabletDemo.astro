@@ -1,0 +1,152 @@
+---
+/**
+ * An illustration of Otso for reMarkable's editor in landscape, with the
+ * slash-command menu open. The post is made up.
+ */
+---
+
+<figure class="otso-tablet not-content" aria-label="Illustration of Otso for reMarkable writing an article, with sample data">
+	<div class="t-device">
+		<div class="t-screen">
+			<div class="t-top">
+				<span class="t-back" aria-hidden="true">‹</span>
+				<span class="t-kind">Article ▾</span>
+				<span class="t-spacer"></span>
+				<span>Details</span>
+				<span class="t-send">Publish ▾</span>
+			</div>
+			<div class="t-page">
+				<div class="t-label">Title</div>
+				<div class="t-title">Notes from the allotment</div>
+				<p><span class="t-mk">## </span><strong class="t-h">Still to do</strong></p>
+				<p><span class="t-mk">- [x] </span><s>Cut back the raspberries</s></p>
+				<p><span class="t-mk">- [ ] </span>Move the compost bins</p>
+				<p class="t-slash">/dr<span class="t-caret"></span></p>
+				<div class="t-menu" aria-hidden="true">
+					<span class="t-sel">Drawing</span>
+					<span>Divider</span>
+				</div>
+			</div>
+			<div class="t-bar" aria-hidden="true">
+				<span>Heading</span><span>List</span><span>Blockquote</span><span class="t-sep"></span><strong>Bold</strong><em>Italic</em><span>Code</span><span>Link</span>
+			</div>
+		</div>
+	</div>
+	<figcaption><span class="otso-sample">sample data</span></figcaption>
+</figure>
+
+<style>
+	.otso-tablet {
+		margin: 1.5rem auto;
+		width: min(34rem, 100%);
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.5rem;
+	}
+	.t-device {
+		width: 100%;
+		background: #d6d3d1;
+		border-radius: 1rem;
+		padding: 0.9rem 0.9rem 0.9rem 2.2rem;
+		box-shadow: 0 1rem 2.5rem -1.5rem rgb(0 0 0 / 0.5);
+	}
+	.t-screen {
+		background: #fbfbf9;
+		color: #111;
+		aspect-ratio: 1872 / 1404;
+		display: flex;
+		flex-direction: column;
+		font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+		font-size: clamp(0.55rem, 1.9vw, 0.8rem);
+		line-height: 1.5;
+		overflow: hidden;
+	}
+	.t-top {
+		display: flex;
+		align-items: center;
+		gap: 0.9em;
+		padding: 0.6em 1em;
+		border-bottom: 1px solid #111;
+		font-family: system-ui, sans-serif;
+	}
+	.t-back {
+		font-size: 1.5em;
+		line-height: 1;
+	}
+	.t-spacer {
+		flex: 1;
+	}
+	.t-send {
+		border: 1px solid #111;
+		border-radius: 0.3em;
+		padding: 0.1em 0.6em;
+	}
+	.t-page {
+		flex: 1;
+		padding: 0.8em 16% 0;
+		position: relative;
+	}
+	.t-page p {
+		margin: 0 0 0.45em;
+	}
+	.t-label {
+		color: #777;
+		font-size: 0.8em;
+	}
+	.t-title {
+		font-size: 1.15em;
+		border-bottom: 1px solid #111;
+		padding-bottom: 0.15em;
+		margin-bottom: 0.7em;
+	}
+	.t-mk {
+		color: #9a9a9a;
+	}
+	.t-h {
+		font-size: 1.1em;
+	}
+	.t-slash {
+		position: relative;
+	}
+	.t-caret {
+		display: inline-block;
+		width: 1px;
+		height: 1.1em;
+		vertical-align: text-bottom;
+		background: #111;
+		margin-left: 1px;
+	}
+	.t-menu {
+		position: absolute;
+		left: 16%;
+		display: flex;
+		flex-direction: column;
+		min-width: 9em;
+		border: 1px solid #111;
+		background: #fff;
+		font-family: system-ui, sans-serif;
+	}
+	.t-menu span {
+		padding: 0.25em 0.7em;
+	}
+	.t-sel {
+		background: #111;
+		color: #fff;
+	}
+	.t-bar {
+		display: flex;
+		gap: 1.2em;
+		align-items: center;
+		padding: 0.55em 1em;
+		border-top: 1px solid #111;
+		font-family: system-ui, sans-serif;
+		white-space: nowrap;
+		overflow: hidden;
+	}
+	.t-sep {
+		width: 1px;
+		align-self: stretch;
+		background: #999;
+	}
+</style>
