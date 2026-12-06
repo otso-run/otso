@@ -8,24 +8,65 @@ sidebar:
     variant: default
 banner:
   content: |
-    <strong>In progress.</strong> The reMarkable app passes its tests on a computer and is being tried on a tablet. <a href="/overview/key-capabilities/">See what works today</a>.
+    <strong>In progress.</strong> The reMarkable app has been tried on one tablet while it was being built, and has no packaged release. <a href="#how-far-along-it-is">See what has been checked</a>.
 ---
 
-Otso for reMarkable is a Micropub client for the reMarkable 2. It loads your posts, edits them, and publishes new ones of every type the [iPhone app](/reference/apps/ios/) has, written with the Type Folio or drawn with the Marker. It has the iPhone app's publishing features but not its archive. The code is in [`packages/otso-remarkable`](https://github.com/otso-run/otso/tree/main/packages/otso-remarkable).
+import Status from '../../../../components/Status.astro';
+import TabletDemo from '../../../../components/TabletDemo.astro';
 
-It is a standalone app built with reMarkable's official Qt Quick SDK. While it's open, the tablet's own interface is stopped, and quitting brings it back.
+Otso for reMarkable is a Micropub client for the reMarkable 2. It loads your posts, edits them, and publishes new ones of every type the [iPhone app](/reference/apps/ios/) has, written with the Type Folio or drawn with the Marker. It has the iPhone app's publishing features but not its archive. The code is in [`packages/otso-remarkable`](https://github.com/otso-run/otso/tree/main/packages/otso-remarkable), and [Compare the apps](/reference/apps/compare/) shows it beside the others.
+
+It is a standalone app built with reMarkable's official Qt Quick SDK. While it's open, the tablet's own interface is stopped, and quitting brings it back. The screen stays calm: black on white, no animation, a cursor that doesn't blink, and paging instead of smooth scrolling.
+
+<TabletDemo />
+
+## How far along it is
+
+- **One tablet.** It runs on the reMarkable 2 only, and has been tried on one, in landscape with the Type Folio, on a beta of reMarkable OS 3.30. It is built with the 3.29 SDK. The Paper Pro and the Move have a different processor and need Developer Mode, and aren't supported.
+- **Tested on a computer.** The core (Micropub, IndieAuth, storage and the queue) has tests that run on a computer against a made-up site. The screens are checked on the tablet by hand.
+- **Typing has a delay.** Each key takes about 135 ms to appear, almost all of it the e-ink refresh. The app redraws only the paragraph you're typing in, and held keys are merged so they don't fall behind.
+- **No release yet.** You build it with the reMarkable SDK and copy it to the tablet over SSH. A reMarkable software update removes the power-button launcher, so it has to be installed again.
+- **The next update.** Features marked <Status is="in progress" /> below are in [pull request #139](https://github.com/otso-run/otso/pull/139). They have been used on the tablet, but aren't on the main branch yet.
+
+## Writing
+
+Home lists your drafts and every post on your site, from Micropub `q=source`, or from your site's feed when it doesn't list posts. Search finds posts by their words. Open a post to edit it or delete it. New posts can be notes, articles, replies, bookmarks, likes, reposts, photos (drawings), events, reviews, itineraries, code, weight and exercise. Details sets tags, slug, date, location, visibility, channel, whether your site keeps it as a draft, the text format and where copies go. It also shows the exact request your site will receive.
+
+For Bluesky and Mastodon you can write the copies' text yourself, with live counts as each network counts them: one text for every network or one for each, as a single post or a thread you can split.
+
+### Markdown, lists and slash commands <Status is="in progress" />
+
+- Markdown is styled as you type, with the markers in grey. A formatting row along the bottom has headings, lists, quotes, bold, italic, strikethrough, code and links, each with an Alt shortcut.
+- Checklists: tap a `- [ ]` box to tick it. Return continues a list and Return on an empty item ends it. Tab and Shift+Tab indent, numbered lists renumber themselves, and Alt+Up and Alt+Down move a line or a list item with what's nested under it.
+- Typing `/` at the start of a line opens a menu of headings, body text, lists, checklist, quote, divider, code block and drawing. Typing narrows it.
+- A focus mode hides everything but your words, and Alt+/ shows every shortcut.
+
+## Drawings and pictures
+
+Draw opens a full-screen canvas that uses the tablet's fast Pen refresh, so lines appear as you draw. The Marker's eraser end erases. The drawing is cropped to what you drew, uploaded to your site's media endpoint when the post is sent, and added with your alt text.
+
+Coming in the next update <Status is="in progress" />:
+
+- In an article, a drawing goes in the text where the cursor is, as a Markdown image that becomes the uploaded address when you publish.
+- Details has a Pictures section: choose the main picture, sent as `featured`, and which of an article's pictures go with its Bluesky and Mastodon copies.
+- Drawings are white lines on mid-grey, which read on light and dark pages. Settings can switch to black ink on a transparent background. A finger draws too, and is ignored while the Marker is near.
+- Pictures in your posts are downloaded once over Wi-Fi and kept in greyscale, so they show offline.
 
 ## Writing offline
 
-Drafts are saved on the tablet as you type. When you publish, edit or delete a post, it goes into a queue on the tablet and is sent when your site can be reached, retrying with backoff. If the connection drops while a post is being sent, it is held rather than sent again, so it can't be published twice; you choose whether to send it again or move it back to drafts.
+Drafts are saved on the tablet as you type. When you publish, edit or delete a post, it goes into a queue on the tablet and is sent when your site can be reached, retrying with backoff. If the connection drops while a post is being sent, it is held rather than sent again, so it can't be published twice; you choose whether to send it again or move it back to drafts. If your site refuses a post, the app shows its reason.
 
-## Drawings
+## Drafts on GitHub <Status is="in progress" />
 
-Draw opens a full-screen canvas that uses the tablet's fast Pen refresh, so lines appear as you draw. The Marker's eraser end erases. The drawing is cropped to what you drew, uploaded to your site's media endpoint when the post is sent, and added with your alt text.
+Settings can keep your drafts in a GitHub repository you choose, both ways: the tablet writes each draft in the iPhone app's format and reads in drafts written there by the iPhone app or another device. You sign in with a code at github.com/login/device. A draft changed in two places comes in as a separate copy.
 
 ## Signing in
 
 Passkeys can't be used on the tablet itself, so signing in happens in a browser on your computer or phone. The tablet's Sign in screen shows an address, such as `http://10.11.99.1:8418` over USB, and a six-digit code. In the browser you enter the code, then either sign in with your website through IndieAuth or paste an access token. After IndieAuth, your site sends the browser to `https://www.otso.run/app/remarkable/`, which hands it back to the tablet on your local network; that page only forwards to private network addresses. The token is kept only on the tablet.
+
+## Opening it
+
+From a computer, `scripts/install.sh` copies the app to the tablet over SSH and starts it. In the next update <Status is="in progress" />, an optional launcher opens Otso with three quick presses of the power button. While Otso is open, one press puts the tablet to sleep and holding the button turns it off, and a Wi-Fi screen joins networks through the tablet's own network settings.
 
 ## Keyboard
 
@@ -39,5 +80,7 @@ Passkeys can't be used on the tablet itself, so signing in happens in a browser 
 | Ctrl+F | Search posts |
 | Esc or Ctrl+W | Back |
 | Ctrl+Q | Quit |
+
+In the next update every shortcut also works with Alt, which is easier to reach on the Type Folio. It adds formatting keys (Alt+B, I, U, K, E, L, O, T and 0 to 3), Alt+Z to undo, Alt+/ for the full list, and Alt+Shift+R to fully refresh the screen. Alt+Q reloads Otso, and Alt+Shift+Q goes back to the reMarkable interface.
 
 Building and installing are described in the package's [README](https://github.com/otso-run/otso/tree/main/packages/otso-remarkable#readme).

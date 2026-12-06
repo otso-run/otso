@@ -1,0 +1,208 @@
+---
+/**
+ * The feature grid across the Otso clients, drawn from src/data/clients.ts.
+ */
+import { CLIENTS, FEATURES, type Cell, type Has } from '../data/clients';
+
+const LABEL: Record<Has, string> = {
+	yes: 'Yes',
+	next: 'In the next update',
+	no: 'No',
+	na: 'Doesn’t apply',
+};
+
+const read = (cell: Cell): { has: Has; note?: string } =>
+	Array.isArray(cell) ? { has: cell[0], note: cell[1] } : { has: cell };
+---
+
+<div class="otso-parity not-content">
+	<ul class="pg-legend" aria-label="Key">
+		<li><span class="pg-mark" data-has="yes"></span> Works on main</li>
+		<li><span class="pg-mark" data-has="next"></span> In an open pull request, not released</li>
+		<li><span class="pg-mark" data-has="no"></span> Not yet</li>
+		<li><span class="pg-mark" data-has="na">n/a</span> Doesn’t apply to the device</li>
+	</ul>
+	<div class="pg-scroll" tabindex="0" role="region" aria-label="Features by app">
+		<table>
+			<thead>
+				<tr>
+					<th scope="col" class="pg-feature">Feature</th>
+					{
+						CLIENTS.map((c) => (
+							<th scope="col">
+								<a href={c.href}>{c.name}</a>
+								<span class="pg-state">{c.state}</span>
+							</th>
+						))
+					}
+				</tr>
+			</thead>
+			{
+				FEATURES.map((group) => (
+					<tbody>
+						<tr class="pg-group">
+							<th scope="colgroup" colspan={CLIENTS.length + 1}>
+								{group.title}
+							</th>
+						</tr>
+						{group.features.map((f) => (
+							<tr>
+								<th scope="row" class="pg-feature">
+									{f.name}
+									{f.note && <span class="pg-note">{f.note}</span>}
+								</th>
+								{CLIENTS.map((c) => {
+									const { has, note } = read(f.has[c.id]);
+									return (
+										<td data-has={has}>
+											<span class="pg-mark" data-has={has} aria-hidden="true">
+												{has === 'na' ? 'n/a' : ''}
+											</span>
+											<span class="sr-only">{LABEL[has]}</span>
+											{note && <span class="pg-note">{note}</span>}
+										</td>
+									);
+								})}
+							</tr>
+						))}
+					</tbody>
+				))
+			}
+		</table>
+	</div>
+</div>
+
+<style>
+	.otso-parity {
+		margin-top: 1.5rem;
+	}
+	.pg-legend {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem 1.25rem;
+		list-style: none;
+		padding: 0;
+		margin: 0 0 0.75rem;
+		font-size: var(--sl-text-sm);
+		color: var(--sl-color-gray-2);
+	}
+	.pg-legend li {
+		margin: 0;
+	}
+	.pg-scroll {
+		overflow-x: auto;
+		border: 1px solid var(--sl-color-hairline);
+		border-radius: 0.5rem;
+	}
+	.pg-scroll:focus-visible {
+		outline: 2px solid var(--sl-color-accent);
+	}
+	table {
+		border-collapse: collapse;
+		width: 100%;
+		min-width: 40rem;
+		font-size: var(--sl-text-sm);
+		line-height: 1.35;
+		display: table;
+	}
+	th,
+	td {
+		padding: 0.5rem 0.35rem;
+		border-bottom: 1px solid var(--sl-color-hairline);
+		vertical-align: top;
+		text-align: center;
+	}
+	thead th {
+		position: sticky;
+		top: 0;
+		background: var(--sl-color-gray-6);
+		font-weight: 600;
+		vertical-align: bottom;
+	}
+	thead a {
+		color: var(--sl-color-white);
+		text-decoration: none;
+	}
+	thead a:hover {
+		text-decoration: underline;
+	}
+	.pg-state {
+		display: block;
+		font-weight: 400;
+		font-size: var(--sl-text-xs);
+		color: var(--sl-color-gray-3);
+	}
+	.pg-feature {
+		position: sticky;
+		left: 0;
+		z-index: 1;
+		text-align: left;
+		width: 11.5rem;
+		min-width: 9rem;
+		padding-left: 0.7rem;
+		background: var(--sl-color-bg);
+		font-weight: 500;
+		color: var(--sl-color-white);
+	}
+	thead .pg-feature {
+		z-index: 2;
+		background: var(--sl-color-gray-6);
+	}
+	.pg-group th {
+		text-align: left;
+		background: var(--sl-color-gray-7, var(--sl-color-gray-6));
+		color: var(--sl-color-gray-2);
+		font-size: var(--sl-text-xs);
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+		font-weight: 600;
+	}
+	.pg-note {
+		display: block;
+		margin-top: 0.15rem;
+		font-weight: 400;
+		font-size: var(--sl-text-xs);
+		color: var(--sl-color-gray-3);
+	}
+	.pg-mark {
+		display: inline-block;
+		width: 0.7rem;
+		height: 0.7rem;
+		border-radius: 50%;
+		vertical-align: middle;
+		box-sizing: border-box;
+	}
+	.pg-mark[data-has='yes'] {
+		background: var(--sl-color-accent-high);
+	}
+	.pg-mark[data-has='next'] {
+		border: 2px solid var(--sl-color-accent);
+		background: linear-gradient(90deg, var(--sl-color-accent) 50%, transparent 50%);
+	}
+	.pg-mark[data-has='no'] {
+		width: 0.6rem;
+		height: 2px;
+		border-radius: 0;
+		background: var(--sl-color-gray-4);
+	}
+	.pg-mark[data-has='na'] {
+		width: auto;
+		height: auto;
+		border-radius: 0;
+		font-size: var(--sl-text-xs);
+		color: var(--sl-color-gray-4);
+	}
+	tbody tr:last-child td,
+	tbody tr:last-child th {
+		border-bottom: 1px solid var(--sl-color-hairline);
+	}
+</style>
+
+<style is:global>
+	/* The grid needs more room than a page of prose. */
+	@media (min-width: 72rem) {
+		:root:has(.otso-parity) {
+			--sl-content-width: 60rem;
+		}
+	}
+</style>
