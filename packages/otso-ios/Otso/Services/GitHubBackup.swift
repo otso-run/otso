@@ -25,6 +25,11 @@ final class GitHubBackup {
     private(set) var mirror: DraftMirror? = SharedStorage.read(DraftMirror.self, key: "githubMirror")
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private var again = false
+    /// Drafts with a newer version on GitHub, held back while open in the composer.
+    @ObservationIgnored private var waiting: Set<UUID> = []
+
+    /// A newer version of a draft held back while it was open is read once the composer closes.
+    func composerClosed() { if !waiting.isEmpty { schedule() } }
 
     private static let keychainAccount = "github:token"
 
@@ -146,6 +151,7 @@ final class GitHubBackup {
             var deferred: Set<UUID> = []
             try await pull(client, into: &mirror, deferring: &deferred)
             // A draft whose newer version waits until it's closed isn't written either, or it would replace that version.
+            waiting = deferred
             let steps = mirror.plan(try SharedStorage.drafts.load()).filter { !deferred.contains($0.id) }
             if !steps.isEmpty {
                 // A repository made public since it was chosen should say so in Settings.
