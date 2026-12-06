@@ -268,7 +268,9 @@ Window {
                 sleepDelay.restart()
             }
             onPressed: if (sleepScreen.state_ === "sleeping" && !sleepDelay.running) { wokeAt = Date.now(); sleepScreen.state_ = "" }
-            onResumed: { App.log("power: woke"); wokeAt = Date.now(); sleepScreen.state_ = "" }
+            // After a wake the keyboard comes back as a new device and the screen stops updating, and
+            // neither recovers inside this process: start Otso afresh (drafts are saved first).
+            onResumed: { App.log("power: woke, reloading"); App.reload() }
             onPowerOffRequested: { App.log("power: off"); sleepDelay.stop(); sleepScreen.state_ = "off"; offDelay.restart() }
         }
     }
