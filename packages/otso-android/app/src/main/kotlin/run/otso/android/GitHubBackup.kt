@@ -215,7 +215,7 @@ class GitHubBackup(
 
             for (path in pull.imports) {
                 stillWriting(mirror)
-                val (draft, files) = read(path, newId()) ?: continue
+                val (draft, files) = read(path, DraftExport.idImporting(path)) ?: continue
                 stillWriting(mirror)
                 storage.drafts.save(draft)
                 mirror = mirror.read(draft, path, remote.getValue(path), files, media); store(mirror)

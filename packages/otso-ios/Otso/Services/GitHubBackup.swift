@@ -222,7 +222,7 @@ final class GitHubBackup {
 
         for path in pull.imports {
             try stillWriting(to: repository, folder: folder)
-            guard let found = try await read(path, id: UUID()) else { continue }
+            guard let found = try await read(path, id: DraftExport.id(importing: path)) else { continue }
             try stillWriting(to: repository, folder: folder)
             try SharedStorage.drafts.save(found.draft)
             mirror.read(found.draft, path: path, sha: remote[path] ?? "", files: found.files, media: media); store(mirror)

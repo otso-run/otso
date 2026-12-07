@@ -197,6 +197,17 @@ public struct DraftMirror: Codable, Equatable, Sendable {
 
 /// How a draft looks in a repository: a Markdown file with YAML front matter, plus its photos and recordings beside it.
 public enum DraftExport {
+    /// An id for a draft read from `path`. When the name ends in the 8-character id the apps write, the id starts
+    /// with it, so the draft's own file name is `path` again and it is matched to that file after signing in anew.
+    public static func id(importing path: String) -> UUID {
+        let random = UUID().uuidString
+        let name = path.split(separator: "/").last.map(String.init) ?? path
+        guard name.hasSuffix(".md") else { return UUID() }
+        let short = name.dropLast(3).split(separator: "-").last.map(String.init) ?? ""
+        guard short.count == 8, short.allSatisfy(\.isHexDigit) else { return UUID() }
+        return UUID(uuidString: short.uppercased() + random.dropFirst(8)) ?? UUID()
+    }
+
     public static func paths(_ draft: Draft, folder: String) -> (markdown: String, attachments: [String]) {
         let prefix = folder.isEmpty ? "" : folder + "/"
         let short = String(draft.id.uuidString.prefix(8)).lowercased()

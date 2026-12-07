@@ -366,6 +366,17 @@ data class DraftMirror(
 object DraftExport {
     data class Paths(val markdown: String, val attachments: List<String>)
 
+    /** An id for a draft read from [path]. When the name ends in the 8-character id the apps write, the id starts
+     *  with it, so the draft's own file name is [path] again and it is matched to that file after signing in anew. */
+    fun idImporting(path: String): String {
+        val random = java.util.UUID.randomUUID().toString().uppercase()
+        val name = path.substringAfterLast('/')
+        if (!name.endsWith(".md")) return random
+        val short = name.removeSuffix(".md").substringAfterLast('-')
+        if (short.length != 8 || !short.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) return random
+        return short.uppercase() + random.drop(8)
+    }
+
     fun paths(draft: Draft, folder: String): Paths {
         val prefix = if (folder.isEmpty()) "" else "$folder/"
         val short = draft.id.take(8).lowercase()

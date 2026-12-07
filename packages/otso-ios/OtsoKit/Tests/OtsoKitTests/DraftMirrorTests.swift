@@ -126,6 +126,20 @@ final class DraftMirrorTests: XCTestCase {
         XCTAssertEqual(DraftExport.parse("---\ntype: checklist\n---\n")?.draft.kind, .note)
     }
 
+    func testImportedDraftKeepsTheFilesName() {
+        let id = DraftExport.id(importing: "drafts/groceries-1a2b3c4d.md")
+        XCTAssertTrue(id.uuidString.hasPrefix("1A2B3C4D-"))
+        var draft = Draft(kind: .note); draft.id = id; draft.title = "Groceries"
+        XCTAssertEqual(DraftExport.paths(draft, folder: "drafts").markdown, "drafts/groceries-1a2b3c4d.md")
+    }
+
+    func testAnEditWithoutABaselineSendsEverything() throws {
+        var draft = Draft(kind: .note); draft.content = "Hello"; draft.editURL = URL(string: "https://example.com/1")
+        let value = try Payload.update(draft)
+        XCTAssertEqual(Set(value.object?["replace"]?.object?.keys.map { $0 } ?? []), ["content"])
+        XCTAssertEqual(value.object?["delete"], .array([.string("category"), .string("name"), .string("photo")]))
+    }
+
     func testParseTakesEmptyFrontMatter() {
         XCTAssertEqual(DraftExport.parse("---\n---\nBody")?.draft.content, "Body")
         XCTAssertEqual(DraftExport.parse("---\n---")?.draft.content, "")
