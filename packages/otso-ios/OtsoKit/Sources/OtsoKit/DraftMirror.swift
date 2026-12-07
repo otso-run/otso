@@ -95,13 +95,23 @@ public struct DraftMirror: Codable, Equatable, Sendable {
         return DraftExport.markdown(draft, attachmentFiles: paths(for: draft).attachments.map { $0.hasPrefix(prefix) ? String($0.dropFirst(prefix.count)) : $0 })
     }
 
+    /// What a draft was when last written or read. Its social text stays on this device, so it counts too:
+    /// a draft whose only change is its social text is still changed here, and isn't replaced or removed.
+    public func digest(for draft: Draft) -> String { Self.digest(markdown(for: draft), draft) }
+
+    static func digest(_ markdown: String, _ draft: Draft) -> String {
+        guard let social = draft.socialCopy else { return DraftExport.digest(markdown) }
+        let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
+        return DraftExport.digest(markdown + "\n" + String(decoding: (try? encoder.encode(social)) ?? Data(), as: UTF8.self))
+    }
+
     /// The writes and removals that make the repository match these drafts.
     public func plan(_ drafts: [Draft]) -> [Step] {
         var steps: [Step] = []
         for draft in drafts {
             let entry = self.drafts[draft.id.uuidString] ?? Entry()
             let text = self.markdown(for: draft)
-            let digest = DraftExport.digest(text)
+            let digest = Self.digest(text, draft)
             let files = self.paths(for: draft)
             // Attachments never change once added, so only new ones are sent.
             var writes = zip(files.attachments, draft.attachments).filter { entry.files[$0.0] == nil }.map { (path: $0.0, data: $0.1.data) }
@@ -147,7 +157,7 @@ public struct DraftMirror: Codable, Equatable, Sendable {
         let byID = Dictionary(drafts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         func changedHere(_ id: UUID) -> Bool {
             guard let draft = byID[id] else { return false }
-            return DraftExport.digest(markdown(for: draft)) != self.drafts[id.uuidString]?.digest
+            return digest(for: draft) != self.drafts[id.uuidString]?.digest
         }
         var pull = Pull()
         var unrecorded: [String: UUID] = [:]
@@ -178,13 +188,13 @@ public struct DraftMirror: Codable, Equatable, Sendable {
         var known: [String: String] = [path: sha]
         for file in attachments.values { if let blob = media[file] { known[file] = blob } }
         drafts[draft.id.uuidString] = Entry(files: known, markdown: path, attachments: attachments, synced: now)
-        let digest = DraftExport.digest(markdown(for: draft))
-        drafts[draft.id.uuidString]?.digest = digest
+        let recorded = digest(for: draft)
+        drafts[draft.id.uuidString]?.digest = recorded
     }
 
     /// True when the draft's Markdown is what was last written or read, so a newer copy from elsewhere can replace it.
     public func unchanged(_ draft: Draft) -> Bool {
-        DraftExport.digest(markdown(for: draft)) == drafts[draft.id.uuidString]?.digest
+        digest(for: draft) == drafts[draft.id.uuidString]?.digest
     }
 
     /// Forgets what was written for these drafts, so they are written again.

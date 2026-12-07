@@ -126,6 +126,17 @@ final class DraftMirrorTests: XCTestCase {
         XCTAssertEqual(DraftExport.parse("---\ntype: checklist\n---\n")?.draft.kind, .note)
     }
 
+    func testSocialTextEditedHereKeepsADraftRemovedElsewhere() {
+        var a = titled("Alpha", "AAAAAAAA")
+        let mirror = pushed(DraftMirror(repository: "me/drafts", folder: "drafts"), [a])
+        var social = SocialCopy(); social.shared = ["Only here"]
+        a.socialCopy = social
+        XCTAssertFalse(mirror.unchanged(a))
+        let pull = mirror.reconcile([:], drafts: [a], now: Date().addingTimeInterval(600))
+        XCTAssertEqual(pull.deletions, [])
+        XCTAssertEqual(pull.forget, [a.id])
+    }
+
     func testAnIncompleteListingRemovesNothing() {
         let a = titled("Alpha", "AAAAAAAA")
         let mirror = pushed(DraftMirror(repository: "me/drafts", folder: "drafts"), [a])
