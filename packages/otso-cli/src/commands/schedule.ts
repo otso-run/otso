@@ -1,6 +1,7 @@
 import { execa } from 'execa';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { SCHEDULED_ENV } from '../core/macos-access.js';
 import { displayPath, findRepoRoot, homeDir } from '../core/paths.js';
 
 /**
@@ -53,6 +54,7 @@ export function launchdPlist(o: ScheduleOptions): string {
   const env = {
     HOME: homeDir(),
     PATH: [dirname(o.bun), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'),
+    [SCHEDULED_ENV]: '1',
     ...o.env,
   };
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -184,9 +186,12 @@ On each other Mac, run once: otso config set index-device ${await getDeviceName(
       );
     }
     console.log(
-      `\nSafari, Messages, Notes and Photos need Full Disk Access for the scheduled runs:\n` +
+      `\nSafari, Messages, Calendar, Notes, Photos and the apps that keep their data in a container (Things, OmniFocus,\n` +
+        `Podcasts, Reminders, reMarkable) need Full Disk Access for the scheduled runs:\n` +
         `  System Settings > Privacy & Security > Full Disk Access > + > ${bun}\n` +
-        `  (press ⌘⇧G in the file picker to paste the path). Helium, Timing and the API sources don't need it.`
+        `  (press ⌘⇧G in the file picker to paste the path). Until then the scheduled runs skip them, because macOS\n` +
+        `  would otherwise ask "bun would like to access data from other apps" every hour. Helium, Timing and the\n` +
+        `  API sources don't need it.`
     );
     return;
   }
