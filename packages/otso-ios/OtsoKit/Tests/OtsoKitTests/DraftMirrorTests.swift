@@ -126,6 +126,14 @@ final class DraftMirrorTests: XCTestCase {
         XCTAssertEqual(DraftExport.parse("---\ntype: checklist\n---\n")?.draft.kind, .note)
     }
 
+    func testAnIncompleteListingRemovesNothing() {
+        let a = titled("Alpha", "AAAAAAAA")
+        let mirror = pushed(DraftMirror(repository: "me/drafts", folder: "drafts"), [a])
+        let later = Date().addingTimeInterval(600)
+        XCTAssertEqual(mirror.reconcile([:], drafts: [a], now: later).deletions, [a.id])
+        XCTAssertTrue(mirror.reconcile([:], drafts: [a], complete: false, now: later).deletions.isEmpty)
+    }
+
     func testImportedDraftKeepsTheFilesName() {
         let id = DraftExport.id(importing: "drafts/groceries-1a2b3c4d.md")
         XCTAssertTrue(id.uuidString.hasPrefix("1A2B3C4D-"))

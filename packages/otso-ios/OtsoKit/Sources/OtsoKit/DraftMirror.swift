@@ -140,7 +140,8 @@ public struct DraftMirror: Codable, Equatable, Sendable {
 
     /// Compares the folder's Markdown files (`remote`, path to blob SHA) with the drafts here.
     /// A draft counts as changed here when its Markdown differs from what was last written or read.
-    public func reconcile(_ remote: [String: String], drafts: [Draft], now: Date = Date()) -> Pull {
+    /// When `complete` is false (GitHub lists at most 1,000 files in a folder), nothing missing from `remote` counts as removed.
+    public func reconcile(_ remote: [String: String], drafts: [Draft], complete: Bool = true, now: Date = Date()) -> Pull {
         var owner: [String: UUID] = [:]
         for (key, entry) in self.drafts { if let id = UUID(uuidString: key) { for path in entry.files.keys where path.hasSuffix(".md") { owner[path] = id } } }
         let byID = Dictionary(drafts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -160,7 +161,7 @@ public struct DraftMirror: Codable, Equatable, Sendable {
             if byID[id] == nil { continue } // Deleted here: the push removes the file.
             if changedHere(id) { pull.conflicts.append(path) } else { pull.updates[id] = path }
         }
-        for (path, id) in owner.sorted(by: { $0.key < $1.key }) where remote[path] == nil && byID[id] != nil {
+        for (path, id) in owner.sorted(by: { $0.key < $1.key }) where complete && remote[path] == nil && byID[id] != nil {
             // A file just written may not be listed yet, so recent ones are left alone.
             if let synced = self.drafts[id.uuidString]?.synced, now.timeIntervalSince(synced) < 180 { continue }
             if changedHere(id) { pull.forget.append(id) } else { pull.deletions.append(id) }

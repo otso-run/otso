@@ -148,6 +148,11 @@ class GitHubClient(val token: String, private val transport: Transport = Network
     /** One item of a folder listing. */
     data class Item(val path: String, val sha: String, val isFile: Boolean)
 
+    companion object {
+        /** The most items GitHub returns for one folder; a listing this long may be missing some. */
+        const val LIST_LIMIT = 1000
+    }
+
     /** A folder's files and folders, or null when there is no such folder (or no such repository). */
     suspend fun list(path: String, repository: String): List<Item>? = try {
         call("GET", contents(path, repository)).arr.orEmpty().mapNotNull { value ->
@@ -304,8 +309,9 @@ data class DraftMirror(
     /**
      * Compares the folder's Markdown files ([remote], path to blob SHA) with the drafts here.
      * A draft counts as changed here when its Markdown differs from what was last written or read.
+     * When [complete] is false (GitHub lists at most 1,000 files in a folder), nothing missing from [remote] counts as removed.
      */
-    fun reconcile(remote: Map<String, String>, drafts: List<Draft>, now: Long = System.currentTimeMillis()): Pull {
+    fun reconcile(remote: Map<String, String>, drafts: List<Draft>, complete: Boolean = true, now: Long = System.currentTimeMillis()): Pull {
         val owner = mutableMapOf<String, String>()
         for ((id, entry) in this.drafts) for (path in entry.files.keys) if (path.endsWith(".md")) owner[path] = id
         val byId = drafts.associateBy { it.id }
@@ -326,7 +332,7 @@ data class DraftMirror(
         }
         val deletions = mutableListOf<String>(); val forget = mutableListOf<String>()
         for ((path, id) in owner.toSortedMap()) {
-            if (path in remote || id !in byId) continue
+            if (!complete || path in remote || id !in byId) continue
             // A file just written may not be listed yet, so recent ones are left alone.
             val synced = this.drafts[id]?.synced
             if (synced != null && now - synced < 180_000) continue

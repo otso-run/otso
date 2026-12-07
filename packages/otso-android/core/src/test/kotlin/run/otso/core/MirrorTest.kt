@@ -112,6 +112,14 @@ class MirrorTest {
         assertEquals(PostKind.NOTE, DraftExport.parse("---\ntype: checklist\n---\n")!!.draft.kind)
     }
 
+    @Test fun anIncompleteListingRemovesNothing() {
+        val a = note("A", "Alpha")
+        val mirror = pushed(DraftMirror.create("me/drafts", "drafts"), listOf(a))
+        val later = System.currentTimeMillis() + 600_000
+        assertEquals(listOf(a.id), mirror.reconcile(emptyMap(), listOf(a), now = later).deletions)
+        assertTrue(mirror.reconcile(emptyMap(), listOf(a), complete = false, now = later).deletions.isEmpty())
+    }
+
     @Test fun importedDraftKeepsTheFilesName() {
         val id = DraftExport.idImporting("drafts/groceries-1a2b3c4d.md")
         assertTrue(id.startsWith("1A2B3C4D-"))

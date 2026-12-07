@@ -155,6 +155,9 @@ public struct GitHubClient: Sendable {
         public var isFile: Bool
     }
 
+    /// The most items GitHub returns for one folder; a listing this long may be missing some.
+    public static let listLimit = 1000
+
     /// A folder's files and folders, or nil when there is no such folder (or no such repository).
     public func list(_ path: String, in repository: String) async throws -> [Item]? {
         do {

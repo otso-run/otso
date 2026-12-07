@@ -195,7 +195,7 @@ class GitHubBackup(
         val media = if (items.any { !it.isFile && it.path == prefix + "media" }) {
             client.list(prefix + "media", mirror.repository).orEmpty().filter { it.isFile }.associate { it.path to it.sha }
         } else emptyMap()
-        val pull = mirror.reconcile(remote, storage.drafts.load())
+        val pull = mirror.reconcile(remote, storage.drafts.load(), complete = items.size < GitHubClient.LIST_LIMIT)
         val open = openDraft()
         var count = 0
         // Drafts already saved are shown even if a later file can't be read.

@@ -198,7 +198,7 @@ final class GitHubBackup {
         if items.contains(where: { !$0.isFile && $0.path == prefix + "media" }) {
             for item in try await client.list(prefix + "media", in: repository) ?? [] where item.isFile { media[item.path] = item.sha }
         }
-        let pull = mirror.reconcile(remote, drafts: try SharedStorage.drafts.load())
+        let pull = mirror.reconcile(remote, drafts: try SharedStorage.drafts.load(), complete: items.count < GitHubClient.listLimit)
         let open = openDraft()
         var count = 0
         // Drafts already saved are shown even if a later file can't be read.
