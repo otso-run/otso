@@ -44,7 +44,10 @@ export async function openArchive(input: string): Promise<Archive> {
     temp = await mkdtemp(join(tmpdir(), 'otso-import-'));
     const lower = input.toLowerCase();
     if (lower.endsWith('.zip')) {
-      await execa('unzip', ['-q', '-o', input, '-d', temp]);
+      // Exit 1 is unzip's "warnings, but everything extracted", e.g. Tumblr's
+      // posts.zip stores /style.css with a leading slash.
+      const r = await execa('unzip', ['-q', '-o', input, '-d', temp], { reject: false });
+      if (r.exitCode !== 0 && r.exitCode !== 1) throw new Error(`unzip failed (${r.exitCode}): ${r.stderr || r.stdout}`);
     } else if (lower.endsWith('.tar.gz') || lower.endsWith('.tgz') || lower.endsWith('.tar')) {
       await execa('tar', ['-xf', input, '-C', temp]);
     } else {
