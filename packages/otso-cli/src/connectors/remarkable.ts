@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Archive } from '../core/archive.js';
 import { EVENTS_TABLE } from '../core/chronicle.js';
+import { avoidOtherAppsData, fullDiskAccessHint, isOtherAppsData } from '../core/macos-access.js';
 import { expandHome, readSettings } from '../core/paths.js';
 import { iso } from '../core/time.js';
 import type { Connector, RunStats } from './types.js';
@@ -167,7 +168,13 @@ export const remarkable: Connector = {
   },
 
   async sync({ store, log }) {
-    const dir = remarkableDirs().find((d) => existsSync(d) && statSync(d).isDirectory());
+    // The app's own container would make macOS ask on every scheduled run.
+    const avoid = avoidOtherAppsData();
+    const dirs = remarkableDirs();
+    const dir = dirs.filter((d) => !avoid || !isOtherAppsData(d)).find((d) => existsSync(d) && statSync(d).isDirectory());
+    if (!dir && avoid && dirs.some(isOtherAppsData)) {
+      throw new Error(`Skipped the desktop app's folder so macOS doesn't ask on every scheduled run. ${fullDiskAccessHint()}`);
+    }
     if (!dir) throw new NotOnThisMacError('reMarkable desktop app');
     return save(store, remarkableRows(folderFiles(dir)), log, true);
   },

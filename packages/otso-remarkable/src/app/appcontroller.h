@@ -1,0 +1,207 @@
+#pragma once
+#include "net.h"
+#include "outbox.h"
+#include "setupserver.h"
+#include "store.h"
+#include <QFile>
+#include <QObject>
+#include <QTimer>
+#include <QVariant>
+#include <qqml.h>
+
+// Everything the QML interface needs: the account, the post list, drafts, the draft being written,
+// the offline queue and preferences. Exposed to QML as the `App` singleton.
+class AppController : public QObject {
+    Q_OBJECT
+    QML_NAMED_ELEMENT(App)
+    QML_SINGLETON
+
+    Q_PROPERTY(bool signedIn READ signedIn NOTIFY accountChanged)
+    Q_PROPERTY(QString site READ site NOTIFY accountChanged)
+    Q_PROPERTY(bool canDelete READ canDelete NOTIFY accountChanged)
+    Q_PROPERTY(bool canUpdate READ canUpdate NOTIFY accountChanged)
+
+    Q_PROPERTY(QString setupCode READ setupCode NOTIFY setupChanged)
+    Q_PROPERTY(QStringList setupAddresses READ setupAddresses NOTIFY setupChanged)
+    Q_PROPERTY(QString setupStatus READ setupStatus NOTIFY setupChanged)
+
+    Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY libraryChanged)
+    Q_PROPERTY(QVariantList posts READ posts NOTIFY libraryChanged)
+    Q_PROPERTY(int postCount READ postCount NOTIFY libraryChanged)
+    Q_PROPERTY(QString libraryNote READ libraryNote NOTIFY libraryChanged)
+    Q_PROPERTY(bool syncing READ syncing NOTIFY libraryChanged)
+
+    Q_PROPERTY(QVariantList drafts READ drafts NOTIFY draftsChanged)
+    Q_PROPERTY(QVariantList receipts READ receipts NOTIFY draftsChanged)
+    Q_PROPERTY(QVariantList outbox READ outbox NOTIFY outboxChanged)
+    Q_PROPERTY(int pendingCount READ pendingCount NOTIFY outboxChanged)
+    Q_PROPERTY(bool online READ online NOTIFY outboxChanged)
+
+    Q_PROPERTY(QVariantMap draft READ draft NOTIFY draftChanged)
+    Q_PROPERTY(bool editing READ editing NOTIFY draftChanged)
+    Q_PROPERTY(bool loadingPost READ loadingPost NOTIFY draftChanged)
+
+    Q_PROPERTY(QVariantList targets READ targets NOTIFY configChanged)
+    Q_PROPERTY(QStringList channels READ channels NOTIFY configChanged)
+    Q_PROPERTY(QStringList visibilityOptions READ visibilityOptions NOTIFY configChanged)
+    Q_PROPERTY(bool threads READ threads NOTIFY configChanged)
+
+    Q_PROPERTY(QVariantList kinds READ kinds NOTIFY prefsChanged)
+    Q_PROPERTY(QVariantList allKinds READ allKinds NOTIFY prefsChanged)
+    Q_PROPERTY(QVariantMap prefs READ prefs NOTIFY prefsChanged)
+
+    Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
+    Q_PROPERTY(int rotation READ rotation CONSTANT)
+    Q_PROPERTY(QString version READ version CONSTANT)
+    Q_PROPERTY(bool onTablet READ onTablet CONSTANT)
+
+public:
+    // No default argument: QML would otherwise make its own instance instead of calling create().
+    explicit AppController(QObject *parent);
+    ~AppController() override;
+    // QML uses the one controller main.cpp made, so there is never a second.
+    static AppController *create(QQmlEngine *, QJSEngine *);
+    static inline AppController *s_instance = nullptr;
+
+    bool signedIn() const { return m_account.has_value(); }
+    QString site() const { return m_account ? m_account->me.host() : QString(); }
+    bool canDelete() const { return m_account && m_account->permits("delete"); }
+    bool canUpdate() const { return m_account && m_account->permits("update"); }
+
+    QString setupCode() const { return m_setup.code(); }
+    QStringList setupAddresses() const { return m_setup.isRunning() ? m_setup.addresses() : QStringList(); }
+    QString setupStatus() const { return m_setupStatus; }
+
+    QString query() const { return m_query; }
+    void setQuery(const QString &q);
+    QVariantList posts() const;
+    int postCount() const { return m_library.posts.size(); }
+    QString libraryNote() const;
+    bool syncing() const { return m_syncing; }
+
+    QVariantList drafts() const;
+    QVariantList receipts() const;
+    QVariantList outbox() const;
+    int pendingCount() const { return m_outbox.pendingCount(); }
+    bool online() const { return m_online; }
+
+    QVariantMap draft() const;
+    bool editing() const { return m_current && !m_current->editUrl.isEmpty(); }
+    bool loadingPost() const { return m_loadingPost; }
+
+    QVariantList targets() const;
+    QStringList channels() const { return m_config.channels; }
+    QStringList visibilityOptions() const;
+    bool threads() const { return m_config.thread.has_value(); }
+
+    QVariantList kinds() const;
+    QVariantList allKinds() const;
+    QVariantMap prefs() const;
+
+    QString notice() const { return m_notice; }
+    int rotation() const;
+    QString version() const;
+    bool onTablet() const;
+
+    // Sign-in
+    Q_INVOKABLE void startSetup();
+    Q_INVOKABLE void stopSetup();
+    Q_INVOKABLE void signInWithToken(const QString &site, const QString &token);
+    Q_INVOKABLE void signOut();
+
+    // Posts
+    Q_INVOKABLE void sync();
+    Q_INVOKABLE QVariantMap post(const QString &url) const;
+    Q_INVOKABLE void editPost(const QString &url);
+    Q_INVOKABLE void deletePost(const QString &url);
+    Q_INVOKABLE QVariantList unsyndicated(const QString &url) const;
+    Q_INVOKABLE void syndicatePost(const QString &url, const QStringList &uids);
+
+    // The draft being written
+    Q_INVOKABLE void newDraft(const QString &kind);
+    Q_INVOKABLE void openDraft(const QString &id);
+    Q_INVOKABLE void closeDraft();
+    Q_INVOKABLE void setKind(const QString &kind);
+    Q_INVOKABLE void setField(const QString &path, const QVariant &value);
+    Q_INVOKABLE void toggleTarget(const QString &uid);
+    Q_INVOKABLE void addLeg();
+    Q_INVOKABLE void removeLeg(int index);
+    Q_INVOKABLE QString drawingPath() const;
+    Q_INVOKABLE QString now() const { return Dates::nowIso(); }
+    Q_INVOKABLE bool validDate(const QString &v) const { return v.trimmed().isEmpty() || Dates::isZoned(v.trimmed()); }
+    Q_INVOKABLE void addDrawing(const QString &path, const QString &alt);
+    Q_INVOKABLE void removeAttachment(const QString &id);
+    Q_INVOKABLE QVariantList formats() const;
+    Q_INVOKABLE QString problem() const;
+    Q_INVOKABLE QString requestPreview() const;
+    Q_INVOKABLE QString publish();
+    Q_INVOKABLE void saveDraft();
+    Q_INVOKABLE void discardDraft();
+    Q_INVOKABLE void deleteDraft(const QString &id);
+
+    // Social text for Bluesky and Mastodon
+    Q_INVOKABLE QVariantList socialTargets() const;
+    Q_INVOKABLE QVariantMap social() const;
+    Q_INVOKABLE void setSocial(const QString &uid, const QStringList &posts);
+    Q_INVOKABLE void setSocialOption(const QString &name, bool value);
+    Q_INVOKABLE QVariantList socialCounts(const QString &uid, const QStringList &posts) const;
+    Q_INVOKABLE int defaultSocialCount(const QString &uid) const;
+    Q_INVOKABLE QStringList splitSocial(const QString &uid, const QString &text) const;
+    Q_INVOKABLE QString socialProblem() const;
+
+    // Queue
+    Q_INVOKABLE void sendNow();
+    Q_INVOKABLE void retry(const QString &id);
+    Q_INVOKABLE void returnToDrafts(const QString &id);
+
+    // Preferences
+    Q_INVOKABLE void setPref(const QString &name, const QVariant &value);
+    Q_INVOKABLE void setKindHidden(const QString &kind, bool hidden);
+    Q_INVOKABLE void setKindFormat(const QString &kind, const QString &format);
+
+    Q_INVOKABLE void say(const QString &message);
+    Q_INVOKABLE void log(const QString &line);
+    Q_INVOKABLE void quit();
+    // For screenshots on a computer: OTSO_SHOTS names a folder, and the interface walks through its screens.
+    Q_INVOKABLE QString shotsDir() const { return qEnvironmentVariable("OTSO_SHOTS"); }
+    Q_INVOKABLE bool grab(QObject *window, const QString &path) const;
+
+    bool eventFilter(QObject *o, QEvent *e) override;
+
+signals:
+    void accountChanged();
+    void setupChanged();
+    void libraryChanged();
+    void draftsChanged();
+    void outboxChanged();
+    void draftChanged();
+    void configChanged();
+    void prefsChanged();
+    void noticeChanged();
+    // The post asked for with editPost is ready in the composer.
+    void postOpened();
+
+private:
+    void signedInWith(const Account &a, const QString &token);
+    void refreshConfig();
+    void autosave();
+    std::optional<SocialService> serviceFor(const QString &uid) const;
+    QString likelyLink() const;
+    QVariantMap postMap(const Post &p) const;
+
+    Store m_store;
+    Http m_http;
+    Outbox m_outbox;
+    SetupServer m_setup;
+    std::optional<Account> m_account;
+    QString m_token;
+    ServerConfig m_config;
+    Preferences m_prefs;
+    Library m_library;
+    QList<Receipt> m_receipts;
+    std::optional<Draft> m_current;
+    QTimer m_autosave, m_tick;
+    QString m_query, m_notice, m_setupStatus;
+    bool m_syncing = false, m_loadingPost = false, m_online = true;
+    QFile m_log;
+};
