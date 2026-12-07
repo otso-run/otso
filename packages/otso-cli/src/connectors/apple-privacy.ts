@@ -17,9 +17,10 @@ import { addStats, shortHash } from './util.js';
  *                      service, IP-based location and time
  *
  * Apple renames files and columns between exports, so files are matched by
- * name pattern and columns by several likely names. None of this has been
- * checked against a real export yet; the first real import may need the
- * patterns adjusted. Nested zips (the export usually holds one zip per
+ * name pattern and columns by several likely names. Checked against a real
+ * export from late 2026: Game Center keeps games under `game_state` with
+ * "MM/DD/YYYY HH:MM:SS" UTC dates and `achievements_title`, and sign-ins
+ * have "Logged In Date". Nested zips (the export usually holds one zip per
  * category) are opened too.
  */
 
@@ -33,13 +34,26 @@ export function col(r: Row, ...names: string[]): string {
   return '';
 }
 
+/**
+ * Apple's dates: ISO strings, or "MM/DD/YYYY HH:MM:SS" in UTC (Game Center),
+ * which Date would otherwise read as local time.
+ */
+export function appleDate(v: unknown): string | null {
+  const m = typeof v === 'string' && v.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (m) {
+    const [, mo, d, y, h = '0', mi = '0', s = '0'] = m;
+    return iso(Date.UTC(+y, +mo - 1, +d, +h, +mi, +s));
+  }
+  return iso(v as string);
+}
+
 export function gameCenterRows(data: any) {
   const rows = [];
-  const games: any[] = data?.games_state ?? data?.games ?? data?.gamesState ?? [];
+  const games: any[] = data?.game_state ?? data?.games_state ?? data?.games ?? data?.gamesState ?? [];
   for (const g of games) {
     const game = g.game_name ?? g.gameName ?? g.name;
     if (!game) continue;
-    const played = iso(g.last_played_utc ?? g.lastPlayedUtc ?? g.last_played);
+    const played = appleDate(g.last_played_utc ?? g.lastPlayedUtc ?? g.last_played);
     rows.push({
       source_id: `gc-game-${shortHash(game)}`,
       type: 'PlayAction',
@@ -51,7 +65,7 @@ export function gameCenterRows(data: any) {
       object: { kind: 'game', achievements: (g.achievements ?? []).length },
     });
     for (const a of g.achievements ?? []) {
-      const name = a.achievement_name ?? a.achievementName ?? a.name ?? a.title;
+      const name = a.achievements_title ?? a.achievement_title ?? a.achievement_name ?? a.achievementName ?? a.name ?? a.title;
       const pct = Number(a.percentage_complete ?? a.percentComplete ?? 100);
       if (!name || pct < 100) continue;
       rows.push({
@@ -61,7 +75,7 @@ export function gameCenterRows(data: any) {
         additionalType: 'Achievement',
         name: `${game}: ${name}`,
         text: a.description ?? '',
-        startTime: iso(a.last_update_utc ?? a.lastUpdateUtc ?? a.date) ?? played,
+        startTime: appleDate(a.last_update_utc ?? a.lastUpdateUtc ?? a.date) ?? played,
         object: { kind: 'achievement', game },
       });
     }
@@ -99,7 +113,7 @@ export function purchaseRows(records: Row[], file: string) {
 export function signInRows(records: Row[], file: string) {
   return records
     .map((r) => {
-      const at = iso(col(r, 'Sign In Date', 'Date', 'Timestamp', 'Activity Date', 'Event Date', 'Date Time'));
+      const at = appleDate(col(r, 'Logged In Date', 'Sign In Date', 'Date', 'Timestamp', 'Activity Date', 'Event Date', 'Date Time'));
       if (!at) return null;
       const service = col(r, 'Application', 'Service', 'App Name', 'Client', 'Application Name', 'Activity') || 'Apple ID';
       const where = [col(r, 'City'), col(r, 'State', 'Region'), col(r, 'Country', 'Country Code')].filter(Boolean).join(', ') || col(r, 'Location');
