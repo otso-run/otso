@@ -21,10 +21,12 @@ import { fastmail } from './fastmail.js';
 import { bandcamp } from './bandcamp.js';
 import { audible } from './audible.js';
 import { spotify } from './spotify.js';
+import { appleMusic } from './apple-music.js';
 import { claude } from './claude.js';
 import { chatgpt } from './chatgpt.js';
 import { linkedin } from './linkedin.js';
 import { twitter } from './twitter.js';
+import { tumblr } from './tumblr.js';
 import { googleTakeout } from './google-takeout.js';
 import { appleCalendar } from './calendar.js';
 import { gmail } from './gmail.js';
@@ -71,10 +73,12 @@ export const CONNECTORS: Connector[] = [
   audible,
   // Archive exports
   spotify,
+  appleMusic,
   claude,
   chatgpt,
   linkedin,
   twitter,
+  tumblr,
   googleTakeout,
   gmail,
   facebook,

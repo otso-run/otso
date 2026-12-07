@@ -7,6 +7,7 @@ import { runIngest } from '../src/core/runner.js';
 import { parseActivityHtml, parseTakeoutTime } from '../src/connectors/takeout/activity-html.js';
 import { fixText, messengerRows } from '../src/connectors/facebook.js';
 import { gameCenterRows, signInRows } from '../src/connectors/apple-privacy.js';
+import { blogFromConversations, parsePostHtml, parseTumblrTime } from '../src/connectors/tumblr.js';
 import { runTomlQueries, sandbox, writeFiles } from './helpers.js';
 
 // Every export below is synthetic: made-up names, messages and values.
@@ -230,5 +231,43 @@ describe('23andme', () => {
     ]);
     const titles = runTomlQueries('23andme', sources).map((r: any) => r.title).sort();
     expect(titles).toEqual(['23andMe ancestry composition: 1 segments', '23andMe family tree: 1 people']);
+  });
+});
+
+describe('tumblr', () => {
+  const page = (body: string, time: string, tags: string[] = []) =>
+    `<!DOCTYPE HTML><html><head></head><body>${body}<div id="footer"><span id="timestamp"> ${time} </span>${tags.map((t) => `<span class="tag">${t}</span>`).join('')}</div></body></html>`;
+
+  test('dates in local time, ordinal days and am/pm', () => {
+    expect(parseTumblrTime('April 26th, 2009 1:28pm')).toBe(new Date(2009, 3, 26, 13, 28).toISOString());
+    expect(parseTumblrTime('March 1st, 2012 12:05am')).toBe(new Date(2012, 2, 1, 0, 5).toISOString());
+    expect(parseTumblrTime('yesterday')).toBeNull();
+  });
+
+  test('posts from nested folders, with blog name, type, tags and reblog source', async () => {
+    const { sources } = sandbox();
+    const dir = folder({
+      'posts/html/101.html': page('<img src="../../media/101.jpg"/><div class="caption"><p><a href="https://other.example.com/post/9" class="tumblr_blog">other</a></p><p>A paper boat &amp; a pond</p></div>', 'April 26th, 2009 1:28pm', ['paper', 'boats']),
+      'posts/html/102.html': page('<h1>On reading</h1><p>Notes about reading.</p>', 'February 17th, 2015 4:26pm'),
+      'posts/html/103.html': page('&amp;hellip;a quoted line', 'May 2nd, 2009 9:00am'),
+      'posts/html/submissions/104.html': page('<strong>&lt;a href=&quot;https://friend.example.com/&quot;&gt;friend&lt;/a&gt;:</strong> hello there', 'July 9th, 2012 11:48pm'),
+      'conversations/convo_1_myblog_friend.html': '<html></html>',
+      'conversations/convo_2_another-friend_myblog.html': '<html></html>',
+    });
+    await runIngest('tumblr', [dir]);
+    const rows = runTomlQueries('tumblr', sources).sort((a: any, b: any) => a.external_id.localeCompare(b.external_id));
+    expect(rows.map((r: any) => r.title)).toEqual(['A paper boat & a pond', 'On reading', '…a quoted line', 'friend : hello there']);
+    expect(rows[0]).toMatchObject({ url: 'https://myblog.tumblr.com/post/101', occurred_at: new Date(2009, 3, 26, 13, 28).toISOString() });
+    expect(rows[0].content).toContain('A paper boat & a pond');
+    expect(rows[0].content).toContain('#paper #boats https://other.example.com/post/9');
+    expect(rows[3].content).toContain('hello there');
+  });
+
+  test('post types and blog detection', () => {
+    expect(parsePostHtml('1', page('<iframe src="https://player.example.com/1"></iframe><div class="caption">x</div>', 'May 2nd, 2009 9:00am')).type).toBe('video');
+    expect(parsePostHtml('2', page('<p>words</p>', 'May 2nd, 2009 9:00am')).type).toBe('text');
+    expect(parsePostHtml('3', page('<img src="../../media/3_0.jpg"/>', 'May 2nd, 2009 9:00am')).media).toEqual(['3_0.jpg']);
+    expect(parsePostHtml('4', page('&lt;p&gt;An escaped quote&lt;/p&gt;', 'May 2nd, 2009 9:00am'))).toMatchObject({ type: 'quote', title: 'An escaped quote' });
+    expect(blogFromConversations(['conversations/convo_1_solo_x.html'])).toBeNull();
   });
 });

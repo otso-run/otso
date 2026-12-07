@@ -82,4 +82,148 @@ final class DraftMirrorTests: XCTestCase {
         XCTAssertEqual(GitHubRepository(api: writable), GitHubRepository(fullName: "me/a", isPrivate: false))
         XCTAssertNil(GitHubRepository(api: readOnly))
     }
+
+    // MARK: Two-way sync
+
+    private func pushed(_ start: DraftMirror, _ drafts: [Draft], at now: Date = Date(timeIntervalSince1970: 0)) -> DraftMirror {
+        var mirror = start
+        for step in mirror.plan(drafts) {
+            for write in step.writes { mirror.wrote(write.path, sha: "sha-" + DraftExport.digest(String(decoding: write.data, as: UTF8.self)).prefix(8), for: step.id) }
+            mirror.finished(step, at: now)
+        }
+        return mirror
+    }
+
+    private func titled(_ title: String, _ prefix: String) -> Draft {
+        var draft = note(title, title: title)
+        draft.id = UUID(uuidString: "\(prefix)-0000-0000-0000-000000000000")!
+        return draft
+    }
+
+    func testParseReadsWhatMarkdownWrites() throws {
+        var draft = note("Body with \"quotes\"\n\nand a paragraph", title: "Trip: day 1")
+        draft.tags = "one, two"; draft.syndication = ["https://example.com/bsky"]; draft.published = "2026-12-01T10:00:00Z"; draft.remoteDraft = true
+        draft.fields = ["p3k-content-type": "text/markdown"]
+        draft.editURL = URL(string: "https://example.com/post/1"); draft.accountURL = URL(string: "https://example.com/")
+        var leg = Leg(origin: "A", destination: "B"); leg.transitType = "train"; draft.legs = [leg]
+        draft.attachments = [Attachment(data: Data([1]), filename: "x.png", mimeType: "image/png", alt: "A \"view\"")]
+        let parsed = try XCTUnwrap(DraftExport.parse(DraftExport.markdown(draft), id: draft.id))
+        var back = parsed.draft
+        back.attachments[0].id = draft.attachments[0].id
+        back.legs[0].id = draft.legs[0].id
+        XCTAssertEqual(DraftExport.markdown(back), DraftExport.markdown(draft))
+        XCTAssertEqual(parsed.files, DraftExport.paths(draft, folder: "").attachments)
+        XCTAssertEqual(parsed.draft.content, "Body with \"quotes\"\n\nand a paragraph")
+        XCTAssertNil(DraftExport.parse("no front matter"))
+    }
+
+    func testParseReadsTheTabletsFiles() throws {
+        let file = "---\r\ntype: note\r\ntitle: \"Groceries\"\r\ntags: [\"list\"]\r\n---\r\n\r\n- eggs\r\n- milk\r\n"
+        let parsed = try XCTUnwrap(DraftExport.parse(file))
+        XCTAssertEqual(parsed.draft.title, "Groceries")
+        XCTAssertEqual(parsed.draft.tags, "list")
+        XCTAssertEqual(parsed.draft.content, "- eggs\n- milk")
+        XCTAssertEqual(DraftExport.parse("---\ntype: checklist\n---\n")?.draft.kind, .note)
+    }
+
+    func testSocialTextEditedHereKeepsADraftRemovedElsewhere() {
+        var a = titled("Alpha", "AAAAAAAA")
+        let mirror = pushed(DraftMirror(repository: "me/drafts", folder: "drafts"), [a])
+        var social = SocialCopy(); social.shared = ["Only here"]
+        a.socialCopy = social
+        XCTAssertFalse(mirror.unchanged(a))
+        let pull = mirror.reconcile([:], drafts: [a], now: Date().addingTimeInterval(600))
+        XCTAssertEqual(pull.deletions, [])
+        XCTAssertEqual(pull.forget, [a.id])
+    }
+
+    func testAnIncompleteListingRemovesNothing() {
+        let a = titled("Alpha", "AAAAAAAA")
+        let mirror = pushed(DraftMirror(repository: "me/drafts", folder: "drafts"), [a])
+        let later = Date().addingTimeInterval(600)
+        XCTAssertEqual(mirror.reconcile([:], drafts: [a], now: later).deletions, [a.id])
+        XCTAssertTrue(mirror.reconcile([:], drafts: [a], complete: false, now: later).deletions.isEmpty)
+    }
+
+    func testImportedDraftKeepsTheFilesName() {
+        let id = DraftExport.id(importing: "drafts/groceries-1a2b3c4d.md")
+        XCTAssertTrue(id.uuidString.hasPrefix("1A2B3C4D-"))
+        var draft = Draft(kind: .note); draft.id = id; draft.title = "Groceries"
+        XCTAssertEqual(DraftExport.paths(draft, folder: "drafts").markdown, "drafts/groceries-1a2b3c4d.md")
+    }
+
+    func testAnEditWithoutABaselineSendsEverything() throws {
+        var draft = Draft(kind: .note); draft.content = "Hello"; draft.editURL = URL(string: "https://example.com/1")
+        let value = try Payload.update(draft)
+        XCTAssertEqual(Set(value.object?["replace"]?.object?.keys.map { $0 } ?? []), ["content"])
+        XCTAssertEqual(value.object?["delete"], .array([.string("category"), .string("name"), .string("photo")]))
+    }
+
+    func testParseTakesEmptyFrontMatter() {
+        XCTAssertEqual(DraftExport.parse("---\n---\nBody")?.draft.content, "Body")
+        XCTAssertEqual(DraftExport.parse("---\n---")?.draft.content, "")
+    }
+
+    func testReconcileFindsNewChangedConflictingAndDeletedFiles() {
+        let a = titled("Alpha", "AAAAAAAA"), b = titled("Beta", "BBBBBBBB"), c = titled("Gamma", "CCCCCCCC"), d = titled("Delta", "DDDDDDDD")
+        let mirror = pushed(DraftMirror(repository: "me/drafts", folder: "drafts"), [a, b, c, d])
+        func sha(_ x: Draft) -> String { mirror.drafts[x.id.uuidString]!.files[mirror.paths(for: x).markdown]! }
+        let remote = [
+            mirror.paths(for: a).markdown: sha(a),
+            mirror.paths(for: b).markdown: "changed-there",
+            mirror.paths(for: c).markdown: "changed-there",
+            "drafts/2026-12-06-from-tablet-12345678.md": "new",
+        ]
+        var edited = c; edited.content = "C edited here"
+        let later = Date(timeIntervalSince1970: 600)
+        let pull = mirror.reconcile(remote, drafts: [a, b, edited, d], now: later)
+        XCTAssertEqual(pull.imports, ["drafts/2026-12-06-from-tablet-12345678.md"])
+        XCTAssertEqual(pull.updates, [b.id: mirror.paths(for: b).markdown])
+        XCTAssertEqual(pull.conflicts, [mirror.paths(for: c).markdown])
+        XCTAssertEqual(pull.deletions, [d.id])
+        XCTAssertTrue(pull.forget.isEmpty)
+        XCTAssertTrue(mirror.reconcile(remote, drafts: [a, b, edited, d], now: Date(timeIntervalSince1970: 1)).deletions.isEmpty)
+        var changedD = d; changedD.content = "D edited"
+        XCTAssertEqual(mirror.reconcile(remote, drafts: [a, b, c, changedD], now: later).forget, [d.id])
+        var forgot = mirror; forgot.forget([d.id])
+        XCTAssertEqual(forgot.plan([a, b, c, changedD]).filter { $0.id == d.id }.count, 1)
+    }
+
+    func testDraftReadFromRepositoryKeepsItsFilesAndIsNotSentBack() throws {
+        let file = "---\ntype: photo\ntitle: \"From the tablet\"\nattachments:\n  - file: \"media/12345678-abcdabcd.png\"\n    type: \"image/png\"\n---\n\nHello\n"
+        let parsed = try XCTUnwrap(DraftExport.parse(file))
+        var draft = parsed.draft
+        draft.attachments[0].data = Data([9])
+        var mirror = DraftMirror(repository: "me/drafts", folder: "drafts")
+        let path = "drafts/2026-12-06-from-the-tablet-12345678.md"
+        mirror.read(draft, path: path, sha: "sha1", files: parsed.files, media: ["drafts/media/12345678-abcdabcd.png": "msha"])
+        XCTAssertTrue(mirror.plan([draft]).isEmpty)
+        let pull = mirror.reconcile([path: "sha1"], drafts: [draft])
+        XCTAssertTrue(pull.imports.isEmpty && pull.updates.isEmpty && pull.conflicts.isEmpty)
+        var edited = draft; edited.content = "Hello again"; edited.title = "Renamed"
+        let steps = mirror.plan([edited])
+        XCTAssertEqual(steps.count, 1)
+        XCTAssertEqual(steps.first?.writes.map(\.path), [path])
+        XCTAssertTrue(String(decoding: steps[0].writes[0].data, as: UTF8.self).contains("file: \"media/12345678-abcdabcd.png\""))
+        XCTAssertTrue(steps[0].removals.isEmpty)
+    }
+
+    func testMirrorSavedBeforeReadingBackStillLoads() throws {
+        let old = Data(#"{"repository":"me/drafts","folder":"drafts","drafts":{"X":{"digest":"d","files":{"a.md":"s"}}}}"#.utf8)
+        let mirror = try JSONDecoder().decode(DraftMirror.self, from: old)
+        XCTAssertEqual(mirror.drafts["X"]?.files, ["a.md": "s"])
+        XCTAssertNil(mirror.drafts["X"]?.markdown)
+    }
+
+    func testDraftsAlreadyThereAfterSigningInAgainAreMatchedNotImported() {
+        let draft = note("Kept", title: "Kept")
+        let path = DraftExport.paths(draft, folder: "drafts").markdown
+        let pull = DraftMirror(repository: "me/drafts", folder: "drafts").reconcile([path: "sha", "drafts/other-11111111.md": "x"], drafts: [draft])
+        XCTAssertEqual(pull.matches, [draft.id: path])
+        XCTAssertEqual(pull.imports, ["drafts/other-11111111.md"])
+        var matched = DraftMirror(repository: "me/drafts", folder: "drafts")
+        matched.wrote(path, sha: "sha", for: draft.id)
+        XCTAssertEqual(matched.plan([draft]).first?.writes.map(\.path), [path])
+        XCTAssertTrue(matched.reconcile([path: "sha"], drafts: [draft]).matches.isEmpty)
+    }
 }

@@ -74,7 +74,7 @@ class AppStore(context: Context) {
     var sent by mutableStateOf(0)
         private set
 
-    val github = GitHubBackup(storage, scope) { drafts }
+    val github = GitHubBackup(storage, scope, openDraft = { composer?.id }, pulled = { reloadDrafts(sync = false) })
     /** The Otso server on the person's Mac, when paired with `otso pair`. */
     val otso = OtsoServerState(storage)
 
@@ -331,10 +331,11 @@ class AppStore(context: Context) {
 
     // Drafts
 
-    fun reloadDrafts() {
+    /** [sync] is false when the drafts just came from GitHub, which needs no pass of its own. */
+    fun reloadDrafts(sync: Boolean = true) {
         drafts = runCatching { storage.drafts.load() }.getOrElse { error = it.message; emptyList() }
         // Every change to drafts, including ones from the share sheet, passes through here.
-        github.schedule()
+        if (sync) github.schedule()
         Shortcuts.update(storage, drafts)
     }
 
@@ -358,6 +359,13 @@ class AppStore(context: Context) {
     }
 
     fun open(draft: Draft) { composer = draft }
+
+    /** Closes the composer. A newer version of its draft from GitHub, held back while it was open, is read now. */
+    fun closeComposer() {
+        val id = composer?.id
+        composer = null
+        if (id != null && github.waitsFor(id)) github.schedule()
+    }
 
     // Publishing
 

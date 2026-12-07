@@ -72,7 +72,7 @@ struct RootView: View {
             .sheet(item: Binding(get: { store.otso.pending.map(PendingPairing.init) }, set: { if $0 == nil { store.otso.pending = nil } })) { item in
                 PairingSheet(pairing: item.pairing).environment(store)
             }
-            .sheet(item: $store.composer) { draft in
+            .sheet(item: $store.composer, onDismiss: { store.github.composerClosed() }) { draft in
                 NavigationStack { ComposerView(draft: draft) }
                     .environment(store)
                     .zoomTransition(from: store.composerSource, in: zoom)

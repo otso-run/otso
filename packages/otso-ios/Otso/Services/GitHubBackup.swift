@@ -2,9 +2,14 @@ import SwiftUI
 import Observation
 import OtsoKit
 
-/// Keeps a copy of every draft in a GitHub repository the person picks. Separate from posting to their site.
+/// Keeps drafts in a GitHub repository the person picks, both ways: drafts saved here are written there, and drafts written
+/// there by the reMarkable, an Android phone or another iPhone are read in. Separate from posting to their site.
 @MainActor @Observable
 final class GitHubBackup {
+    /// The draft open in the composer, which is never replaced under the cursor. Set by the app.
+    @ObservationIgnored var openDraft: () -> UUID? = { nil }
+    /// Called after drafts were added, changed or removed from the repository. Set by the app.
+    @ObservationIgnored var pulled: () -> Void = {}
     struct Connection: Codable, Equatable {
         var login: String
         var repository: GitHubRepository?
@@ -20,6 +25,11 @@ final class GitHubBackup {
     private(set) var mirror: DraftMirror? = SharedStorage.read(DraftMirror.self, key: "githubMirror")
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private var again = false
+    /// Drafts with a newer version on GitHub, held back while open in the composer.
+    @ObservationIgnored private var waiting: Set<UUID> = []
+
+    /// A newer version of a draft held back while it was open is read once the composer closes.
+    func composerClosed() { if !waiting.isEmpty { schedule() } }
 
     private static let keychainAccount = "github:token"
 
@@ -137,7 +147,12 @@ final class GitHubBackup {
             mirror = DraftMirror(repository: repository.fullName, folder: connection.folder)
         }
         do {
-            let steps = mirror.plan(try SharedStorage.drafts.load())
+            // Drafts from other devices first, so a draft changed there isn't overwritten by the copy here.
+            var deferred: Set<UUID> = []
+            try await pull(client, into: &mirror, deferring: &deferred)
+            // A draft whose newer version waits until it's closed isn't written either, or it would replace that version.
+            waiting = deferred
+            let steps = mirror.plan(try SharedStorage.drafts.load()).filter { !deferred.contains($0.id) }
             if !steps.isEmpty {
                 // A repository made public since it was chosen should say so in Settings.
                 let current = try await client.repository(repository.fullName)
@@ -168,6 +183,114 @@ final class GitHubBackup {
         } catch {
             problem = error.localizedDescription
         }
+    }
+
+    /// Reads the folder and brings in what other devices changed: new drafts, edits to drafts unchanged here, and removals.
+    /// A draft changed in both places keeps this device's copy, and the other one arrives as its own draft.
+    private func pull(_ client: GitHubClient, into mirror: inout DraftMirror, deferring deferred: inout Set<UUID>) async throws {
+        let prefix = mirror.folder.isEmpty ? "" : mirror.folder + "/"
+        let repository = mirror.repository, folder = mirror.folder
+        // A missing folder is an empty one only if the repository is still there; otherwise every draft would look deleted.
+        var items: [GitHubClient.Item] = []
+        if let listed = try await client.list(mirror.folder, in: repository) { items = listed } else { _ = try await client.repository(repository) }
+        let remote = Dictionary(items.filter { $0.isFile && $0.path.hasSuffix(".md") }.map { ($0.path, $0.sha) }, uniquingKeysWith: { a, _ in a })
+        var media: [String: String] = [:]
+        if items.contains(where: { !$0.isFile && $0.path == prefix + "media" }) {
+            for item in try await client.list(prefix + "media", in: repository) ?? [] where item.isFile { media[item.path] = item.sha }
+        }
+        let pull = mirror.reconcile(remote, drafts: try SharedStorage.drafts.load(), complete: items.count < GitHubClient.listLimit)
+        let open = openDraft()
+        var count = 0
+        // Drafts already saved are shown even if a later file can't be read.
+        defer { if count > 0 { pulled() } }
+
+        func read(_ path: String, id: UUID) async throws -> (draft: Draft, files: [String])? {
+            guard let data = try await client.read(path, in: repository),
+                  let parsed = DraftExport.parse(String(decoding: data, as: UTF8.self), id: id) else { return nil }
+            var draft = parsed.draft
+            var attachments: [Attachment] = [], files: [String] = []
+            for (attachment, file) in zip(parsed.draft.attachments, parsed.files) {
+                try stillWriting(to: repository, folder: folder)
+                // A picture missing from the repository is left out rather than holding up the draft.
+                guard let data = try await client.read(prefix + file, in: repository) else { continue }
+                var attachment = attachment; attachment.data = data
+                attachments.append(attachment); files.append(file)
+            }
+            draft.attachments = attachments
+            return (draft, files)
+        }
+
+        for path in pull.imports {
+            try stillWriting(to: repository, folder: folder)
+            guard let found = try await read(path, id: DraftExport.id(importing: path)) else { continue }
+            try stillWriting(to: repository, folder: folder)
+            try SharedStorage.drafts.save(found.draft)
+            mirror.read(found.draft, path: path, sha: remote[path] ?? "", files: found.files, media: media); store(mirror)
+            count += 1
+        }
+        // The person may have opened or edited a draft while files were being read, so each is checked again just before it
+        // is replaced or removed. One that changed meanwhile keeps its edits, and the other version arrives beside it.
+        func stillUnchanged(_ id: UUID) -> Bool {
+            guard id != openDraft(), let current = try? SharedStorage.drafts.load().first(where: { $0.id == id }) else { return false }
+            return mirror.unchanged(current)
+        }
+        /// What only this device knows about a draft: how the post looked when it was opened for editing, and its social text.
+        func local(_ id: UUID?) -> Draft? { id.flatMap { id in try? SharedStorage.drafts.load().first(where: { $0.id == id }) } }
+        func keepingLocal(_ draft: Draft, from id: UUID?) -> Draft {
+            var draft = draft
+            if let local = local(id) { draft.original = local.original; draft.socialCopy = local.socialCopy }
+            return draft
+        }
+        func keepBeside(_ draft: Draft) throws {
+            var copy = draft
+            copy.id = UUID()
+            copy.title = (draft.title.isEmpty ? String(draft.displayTitle.prefix(40)) : draft.title) + " (other device)"
+            try SharedStorage.drafts.save(copy)
+        }
+        for (id, path) in pull.updates.sorted(by: { $0.value < $1.value }) {
+            // The open draft is read on a later pass, once it's closed.
+            if id == open { deferred.insert(id); continue }
+            try stillWriting(to: repository, folder: folder)
+            guard let found = try await read(path, id: id) else { continue }
+            try stillWriting(to: repository, folder: folder)
+            if !stillUnchanged(id) {
+                if id == openDraft() { deferred.insert(id); continue }
+                // Now a conflict: this copy is written over the file, knowing its current version.
+                try keepBeside(keepingLocal(found.draft, from: id)); count += 1
+                mirror.wrote(path, sha: remote[path] ?? "", for: id); store(mirror)
+                continue
+            }
+            let kept = keepingLocal(found.draft, from: id)
+            try SharedStorage.drafts.save(kept)
+            mirror.read(kept, path: path, sha: remote[path] ?? "", files: found.files, media: media); store(mirror)
+            count += 1
+        }
+        for path in pull.conflicts {
+            try stillWriting(to: repository, folder: folder)
+            guard let draft = try await read(path, id: UUID())?.draft else { continue }
+            try stillWriting(to: repository, folder: folder)
+            // The other version is a new draft, written as a file of its own; this copy is written over the file.
+            let owner = mirror.drafts.first(where: { $0.value.files[path] != nil }).flatMap { UUID(uuidString: $0.key) }
+            try keepBeside(keepingLocal(draft, from: owner))
+            if let owner { mirror.wrote(path, sha: remote[path] ?? "", for: owner); store(mirror) }
+            count += 1
+        }
+        for id in pull.deletions {
+            try stillWriting(to: repository, folder: folder)
+            if id == openDraft() { deferred.insert(id); continue }
+            guard stillUnchanged(id) else { continue }
+            try SharedStorage.drafts.delete(id)
+            mirror.drafts[id.uuidString] = nil; store(mirror)
+            count += 1
+        }
+        // A draft here whose file is already there, as after signing in again, takes the file over; this copy is written.
+        for (id, path) in pull.matches { try stillWriting(to: repository, folder: folder); mirror.wrote(path, sha: remote[path] ?? "", for: id); store(mirror) }
+        if !pull.forget.isEmpty { try stillWriting(to: repository, folder: folder); mirror.forget(pull.forget); store(mirror) }
+    }
+
+    private func stillWriting(to repository: String, folder: String) throws {
+        try Task.checkCancellation()
+        guard let connection, connection.repository?.fullName == repository, DraftMirror.normalize(connection.folder) == folder else { throw CancellationError() }
     }
 
     /// Stops a pass when the person disconnects or picks another repository or folder while it runs.

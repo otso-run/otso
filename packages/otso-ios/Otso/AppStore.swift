@@ -56,6 +56,8 @@ final class AppStore {
     }
 
     init() {
+        github.openDraft = { [weak self] in self?.composer?.id }
+        github.pulled = { [weak self] in self?.reloadDrafts(sync: false) }
         reloadDrafts()
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--fixture") {
@@ -338,10 +340,11 @@ final class AppStore {
 
     // MARK: Drafts
 
-    func reloadDrafts() {
+    /// `sync` is false when the drafts just came from GitHub, which needs no pass of its own.
+    func reloadDrafts(sync: Bool = true) {
         do { drafts = try SharedStorage.drafts.load() } catch { self.error = error.localizedDescription }
         // Every change to drafts, including ones from the share extension, passes through here.
-        github.schedule()
+        if sync { github.schedule() }
     }
 
     func save(_ draft: Draft) throws {
