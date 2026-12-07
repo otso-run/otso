@@ -1,5 +1,7 @@
 import { createCliRenderer } from '@opentui/core';
 import { createRoot, useKeyboard, useTerminalDimensions } from '@opentui/react';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { useEffect, useState } from 'react';
 import { archive, archivedSources, isArchived, unarchive } from '../core/archived.js';
 import { getDeviceName } from '../core/device.js';
@@ -37,6 +39,9 @@ interface Data {
 export interface AppDeps {
   load: () => Promise<Data>;
   busy: (statuses: SourceStatus[]) => Promise<Data['busy']>;
+  /** Shown at once on the next visit, while a fresh read runs. */
+  cached?: () => Data | null;
+  save?: (d: Data) => void;
 }
 
 export const MENU: { id: Exclude<Section, 'home'> | 'sync' | 'quit'; label: string; key: string; help: string }[] = [
@@ -56,7 +61,7 @@ export function homeSummary(d: Data, selected: number): string {
   return parts.join(' · ');
 }
 
-function Home(props: { data: Data | null; notice?: string; onPick: (id: (typeof MENU)[number]['id']) => void }) {
+function Home(props: { data: Data | null; refreshing?: boolean; notice?: string; onPick: (id: (typeof MENU)[number]['id']) => void }) {
   const { width, height } = useTerminalDimensions();
   const [cursor, setCursor] = useState(0);
   useKeyboard((key) => {
@@ -80,7 +85,7 @@ function Home(props: { data: Data | null; notice?: string; onPick: (id: (typeof 
       ))}
       <text fg={C.mid}>own your digital trails</text>
       <box height={1} />
-      <text fg={C.dim}>{d ? `${d.device} · ${homeSummaryFor(d)}` : 'Reading your sources…'}</text>
+      <text fg={C.dim}>{d ? `${d.device} · ${homeSummaryFor(d)}${props.refreshing ? ' · updating…' : ''}` : 'Reading your sources…'}</text>
       <box height={1} />
       <box flexDirection="column" border borderStyle="single" borderColor={C.off} padding={1} width={Math.min(width - 4, 72)}>
         {MENU.map((m, i) => (
@@ -203,10 +208,24 @@ function SettingsView(props: { data: Data; onBack: () => void; onChanged: () => 
 function App(props: { deps: AppDeps; initial: Data | null; onExit: (e: AppExit) => void }) {
   const [section, setSection] = useState<Section>('home');
   const [data, setData] = useState<Data | null>(props.initial);
+  // Until the first fresh read lands, data (if any) is the last visit's.
+  const [refreshing, setRefreshing] = useState(true);
   const [notice, setNotice] = useState<string | undefined>();
-  const reload = () => void props.deps.load().then(setData);
+  const reload = () => {
+    setRefreshing(true);
+    props.deps
+      .load()
+      .then((d) => {
+        setData(d);
+        props.deps.save?.(d);
+      })
+      .catch(() => {
+        // keep showing what we have
+      })
+      .finally(() => setRefreshing(false));
+  };
   useEffect(() => {
-    if (!data) reload();
+    reload();
   }, []);
   const home = (message?: string) => {
     setNotice(message);
@@ -250,6 +269,7 @@ function App(props: { deps: AppDeps; initial: Data | null; onExit: (e: AppExit) 
   return (
     <Home
       data={data}
+      refreshing={refreshing}
       notice={notice}
       onPick={(id) => {
         if (id === 'quit') return props.onExit({ action: 'quit' });
@@ -271,13 +291,65 @@ export async function loadAppData(busy: AppDeps['busy']): Promise<Data> {
   return { statuses, settings: readSettings(), device, archived, busy: await busy(statuses) };
 }
 
+/**
+ * loadAppData in a worker thread. bun:sqlite calls are synchronous, so on a
+ * slow share reading the sources on the main thread would stop the app from
+ * drawing or taking keys (even ctrl+c) until it finished.
+ */
+export function loadAppDataInWorker(): Promise<Data> {
+  return new Promise((resolve, reject) => {
+    // A worker starts with the environment the process started with; pass the
+    // current one so OTSO_* settings made since then apply there too.
+    const worker = new Worker(new URL('./app-data-worker.js', import.meta.url).href, { env: { ...process.env } } as WorkerOptions);
+    worker.onmessage = (e: MessageEvent<{ ok: true; data: Data } | { ok: false; error: string }>) => {
+      worker.terminate();
+      if (e.data.ok) resolve(e.data.data);
+      else reject(new Error(e.data.error));
+    };
+    worker.onerror = (e) => {
+      worker.terminate();
+      reject(new Error(e.message));
+    };
+    worker.postMessage('load');
+  });
+}
+
+/** The last read, kept on this Mac (never on the share) so the app opens with it. */
+export function appCachePath(): string {
+  return join(dirname(getConfigDir()), 'cache', 'app.json');
+}
+
+export function readAppCache(path = appCachePath()): Data | null {
+  try {
+    if (!existsSync(path)) return null;
+    const raw = JSON.parse(readFileSync(path, 'utf8'));
+    if (!Array.isArray(raw?.statuses) || typeof raw?.device !== 'string') return null;
+    // Settings are local and quick to read, so take them fresh.
+    return { statuses: raw.statuses, settings: readSettings(), device: raw.device, archived: new Set(raw.archived ?? []), busy: raw.busy ?? {} };
+  } catch {
+    return null;
+  }
+}
+
+export function writeAppCache(d: Data, path = appCachePath()): void {
+  try {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    const tmp = `${path}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ statuses: d.statuses, device: d.device, archived: [...d.archived], busy: d.busy }), { mode: 0o600 });
+    renameSync(tmp, path);
+  } catch {
+    // only a convenience
+  }
+}
+
 export async function runApp(deps: AppDeps): Promise<AppExit> {
+  const initial = deps.cached?.() ?? null;
   const renderer = await createCliRenderer({ exitOnCtrlC: true });
   return new Promise<AppExit>((resolve) => {
     createRoot(renderer).render(
       <App
         deps={deps}
-        initial={null}
+        initial={initial}
         onExit={(e) => {
           renderer.destroy();
           resolve(e);

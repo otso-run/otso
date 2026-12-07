@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Otso</string>
+    <string name="share_label">Otso</string>
+    <string name="shortcut_note">New Note</string>
+    <string name="shortcut_voice">Voice Note</string>
+    <string name="widget_on_this_day">On This Day</string>
+    <string name="widget_on_this_day_description">Something from this day in an earlier year, from your Otso archive.</string>
+</resources>

@@ -1,103 +1,81 @@
 ---
 title: Key Capabilities
-description: What you can do with Otso.
+description: What you can do with Otso today, and what's still planned.
 sidebar:
   order: 3
 ---
 
-import { Aside } from '@astrojs/starlight/components';
+import Planned from '../../../components/Planned.astro';
+import Status from '../../../components/Status.astro';
 
-## Available Now
+Everything in the first part of this page works in the current code. The second part lists what doesn't yet.
 
-### Full-text search across sources
+## Works today <Status is="shipped" />
 
-Search your entire digital history from one place. The FTS5-powered search index handles:
+### Bring your data in
 
-- **Instant results** — Type and see matches immediately
-- **Snippet highlighting** — See where your query matched
-- **Ranked results** — Most relevant items first
-- **Empty query browsing** — See recent items when no search term
+| Kind | How | Examples |
+| --- | --- | --- |
+| Accounts | `otso auth <source>` once, then `otso sync <source>` | Readwise, Raindrop.io, Mastodon, Bluesky, Notion, Todoist, Granola, Foursquare, Spotify, GitHub, Oura, Loomio, Lunch Money, Fastmail |
+| Apps on your Mac | `otso sync <source>` reads a temporary copy of the app's database | Calendar, Reminders, Notes, Messages, Photos, Safari, Chrome, Arc, Dia, Helium, Obsidian, iA Writer, Zotero, OmniFocus, DEVONthink, Things, Timing, Contacts, Git, coding agents, reMarkable |
+| Exports | `otso ingest <source> <file or folder>` | Google Takeout, Gmail, Claude, ChatGPT, Twitter/X, LinkedIn, Spotify, Facebook, Messenger, Apple privacy export, 23andMe |
 
-### Timeline visualization
+Mastodon, Foursquare and Oura sign in through the browser, so there's no token to paste. Account syncs are incremental, and items you delete at the source are removed from the archive for most sources. The [sources page](/reference/extensions/sources/) lists all 54.
 
-See your activity over time with an interactive histogram:
+### Import a whole Google Takeout
 
-- **Monthly buckets** — Aggregated view of when things happened
-- **Source breakdown** — Color-coded by data source
-- **Date range selection** — Click to filter by time period
-- **Category stacking** — See which sources dominated each period
+`otso ingest google-takeout` reads Search, Chrome, YouTube, Calendar, Chat, Voice, Maps and Timeline, Gemini, NotebookLM, Keep, Contacts, Blogger, Groups, the rest of My Activity, and Google Photos metadata. `otso ingest gmail` streams the Mail mbox as its own source. See [Import a Google Takeout](/guides/google-takeout/).
 
-### Multi-source indexing
+### Search everything
 
-Index data from 23+ configured sources:
+- Full-text search across every source, with highlighted snippets.
+- A timeline, and filters for category, source and date range.
+- Fast on a large archive: opening the page, browsing and opening a result take milliseconds, and results load 100 at a time.
+- A phone layout.
 
-| Category | Sources |
-|----------|---------|
-| Reading | Pinboard, Readwise |
-| Music | Spotify, Last.fm, Apple Podcasts |
-| Social | Twitter/X archives, LinkedIn messages |
-| Productivity | Things tasks, Timing app usage |
-| Browse | Safari, Chrome, Google Search |
-| Notes | Apple Notes, Notion |
-| Photos | Apple Photos |
-| Location | Foursquare check-ins |
-| Code | GitHub activity |
-| AI | Claude conversations |
-| Curation | Are.na blocks and channels |
-| Video | YouTube watch history |
-| Calendar | Google Calendar events |
+### See coverage and gaps
 
-### Category and source filtering
+The [Coverage page](/guides/coverage/) lines up every source on one time axis, grouped by category, with gaps and quiet sources flagged. Sources you've stopped using can be archived with `otso archive`, which keeps their data searchable and stops syncing them.
 
-Filter search results by:
+### Keep it current
 
-- **Categories** — Click to show only music, or only notes
-- **Individual sources** — Drill down to just Pinboard or just Spotify
-- **Exclusion mode** — Hide specific sources from results
+- `otso schedule install` syncs every hour in the background.
+- `otso sync` re-indexes afterwards, so search is current without another step.
+- `otso log` shows recent runs and which sources are slow or failing.
 
-### Configuration-driven extraction
+### Use several Macs
 
-Add new sources without code changes:
+Point each Mac at one shared folder, such as a NAS. A lock stops two Macs writing the same source at once, each Mac chooses which sources it syncs, and one Mac can hold the index and re-index within about a minute of a sync on any of them. See [Several Macs](/guides/several-macs/).
 
-```toml
-[[sources]]
-name = "my-source"
-enabled = true
-db_path = "my-source/chronicle/chronicle.db"
+### One terminal app
 
-[[sources.queries]]
-sql = "SELECT id, title, content, created_at FROM items"
-```
+Running `otso` with no arguments opens one app with Sources, Sync now, Import, Status and log, and Settings. See [the terminal app](/guides/interactive-cli/).
 
----
+## Not built yet <Status is="planned" />
 
-## On the Roadmap
-
-<Aside type="note">
-These features are planned but not yet implemented.
-</Aside>
-
-### Compose & publish
-
-Create notes, articles, photos, replies, and more. Publish to your site via Micropub. Cross‑post (POSSE) to networks like Mastodon or Bluesky.
-
-### Live API import (PESOS)
-
-Import your existing history from live APIs (Mastodon, Bluesky, GitHub). Run on a schedule to keep your archive current.
-
-### Enrich & organize
-
-Run enrichment pipelines to clean web pages (Defuddle‑style readability), generate alt‑text, extract tags, and create summaries.
-
-### Webmention & backfeed
-
-Send and receive webmentions for replies, likes, and reposts. Show conversations on your own site.
-
-### CLI commands
-
-Full command-line interface for:
-
-- `otso import <source>` — Pull from APIs and archives
-- `otso publish <file>` — Send to your site and syndicate
-- `otso search <query>` — Search from the terminal
-- `otso snapshot` — Backup before risky operations
+<div class="otso-planned-grid">
+	<Planned title="Compose and publish">
+		Write notes, articles, photos and replies, publish and cross-post from the command line. `otso publish` is a placeholder; posting works from the Otso app, and the server side is below.
+	</Planned>
+	<Planned title="A publishing server you can host" status="in progress">
+		Plugins for your own website: Micropub with photo uploads, sign-in with a passkey (IndieAuth), Webmentions sent and received, copies to Mastodon and Bluesky with replies read back, WebSub, an importer for what you post on those networks, newsletter signups for Buttondown, an MCP server so an AI client you approve can write posts, and a chat endpoint. They are built and tested and run from a checkout on Node or Cloudflare Workers. They aren't on npm and haven't been run on a live site from this repository. See [Run your own publishing server](/guides/publishing-server/).
+	</Planned>
+	<Planned title="Enrichment">
+		Readable copies of saved pages, alt text, tags and summaries.
+	</Planned>
+	<Planned title="Visibility levels">
+		Marking items public, unlisted, private or secret. Today everything in the archive is private to the machine it's on.
+	</Planned>
+	<Planned title="Snapshots">
+		A command to snapshot and restore the archive. For now, back up the sources folder.
+	</Planned>
+	<Planned title="Otso for iPhone and Android" status="in progress">
+		A Micropub client: sign in with your domain and post notes, photos, articles and more. It works when built from source, isn't in the App Store yet, and the Android app hasn't been run on a device. Pair it with `otso pair` to search your archive, see the same day in earlier years, check and sync sources, set the sync schedule, keep notes, links, photos and voice notes in your archive, and use an On This Day widget and recent results offline. See [iPhone and iPad](/reference/apps/ios/).
+	</Planned>
+	<Planned title="Otso for reMarkable" status="in progress">
+		A Micropub client for the reMarkable 2 and its Type Folio: write, draw, edit and delete posts, with an offline queue that sends when your site can be reached. It has been tried on one tablet and has no packaged release. See [reMarkable](/reference/apps/remarkable/), and [Compare the apps](/reference/apps/compare/) for what each app does.
+	</Planned>
+	<Planned title="Sources as plugins, SDK and desktop app">
+		Sources and search projections as plugins (today a source is a connector in the repo), a TypeScript SDK, and a desktop shell. The plugin host itself exists: see [Plugin Architecture](/reference/plugin-architecture/).
+	</Planned>
+</div>

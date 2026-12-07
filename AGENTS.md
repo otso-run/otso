@@ -2,14 +2,18 @@
 
 ## Project Structure & Module Organization
 - `packages/otso.run`: Astro/Starlight docs site. Author guides in `src/content/docs`, reusable layouts in `src/pages`, shared styles in `src/styles`, and static assets in `public`.
-- `packages/otso-apple/Otso`: SwiftUI app with `Otso.xcodeproj`, plus test bundles `OtsoTests` and `OtsoUITests`.
+- `packages/otso-ios`: the Otso app for iPhone and iPad (SwiftUI, `Otso.xcodeproj`, share extension, `OtsoUITests`) and the `OtsoKit` Swift package with its tests. The Xcode project is generated: run `python3 scripts/generate_project.py` there after adding or moving source files.
+- `packages/otso-android`: the Otso app for Android (Kotlin and Compose), with the Micropub and IndieAuth code in the `core` module.
+- `packages/otso-cli`, `packages/otso-indexer`, `packages/otso-search`: the CLI and its connectors, the Rust indexer, and the search server and API.
+- `packages/otso-core`, `packages/otso-testkit`, `packages/plugin-*`: the plugin host (`@otso/core`), contract tests for plugin authors, and the first-party plugins (Micropub, stores, presets, IndieAuth, delivery, syndicators, mentions, the social importer, and the Cloudflare platform). The manifest contract is `specs/protocols/plugin-manifest.md`. Run `bun test` and `npx tsc --noEmit` in a package; CI runs both (`.github/workflows/plugins.yml`).
 - `ai/` captures agent playbooks; `specs/` holds product briefs and research. Workspace-wide settings live at the root (`pnpm-workspace.yaml`, `vercel.json`, `commitlint.config.cjs`).
 
 ## Build, Test, and Development Commands
 - `pnpm install`: sync workspace dependencies after cloning or pulling.
 - `pnpm dev`, `pnpm build`, `pnpm preview`: run, build, and serve the docs via `pnpm --filter otso.run ...`.
 - `pnpm --filter otso.run astro check`: quick content lint to catch broken imports and metadata.
-- `xcodebuild -project packages/otso-apple/Otso/Otso.xcodeproj -scheme Otso build`: command-line build for the iOS app; open the same project in Xcode for UI work.
+- `xcodebuild -project packages/otso-ios/Otso.xcodeproj -scheme Otso -destination 'generic/platform=iOS Simulator' build`: command-line build for the iOS app; open the same project in Xcode for UI work. It needs a Mac.
+- `./gradlew :core:test :app:assembleDebug` in `packages/otso-android`: Android tests and a debug build. CI runs the same command (`.github/workflows/android.yml`).
 
 ## Coding Style & Naming Conventions
 - Follow Prettier defaults: two-space indentation, kebab-case route folders, PascalCase component exports, and lowercase frontmatter keys.
@@ -19,10 +23,13 @@
 
 ## Testing Guidelines
 - Docs: `pnpm --filter otso.run astro check` before committing, then `pnpm --filter otso.run build` prior to pushing to ensure the static build passes.
-- iOS: `xcodebuild test -project packages/otso-apple/Otso/Otso.xcodeproj -scheme Otso -destination 'platform=iOS Simulator,name=iPhone 15'` exercises both unit and UI suites. New files should end with `Tests.swift` and keep fixtures in their target folders.
+- iOS: `swift test --package-path packages/otso-ios/OtsoKit` runs the unit tests. UI tests run on the `Otso` scheme against `python3 packages/otso-ios/scripts/fixture_server.py` (see `packages/otso-ios/README.md`). New files should end with `Tests.swift` and keep fixtures in their target folders.
+- Android: `./gradlew :core:test` in `packages/otso-android`.
+- Plugins: `bun test` in the package. A new store passes `contentStoreContract`, a new platform passes `blobStoreContract`, and every plugin passes `manifestContract`, all from `@otso/testkit`. Fixtures use `example.com` and made-up accounts.
+- The apps never ship a personal domain, handle or client ID: test fixtures use `example.com`. The only built-in defaults are Otso's own public IDs (the `www.otso.run/app/` IndieAuth page and the otso-run GitHub OAuth app's client ID); anything else, including a fork's own IDs, goes in `Config/Signing.local.xcconfig` or Gradle properties.
 
 ## Commit & Pull Request Guidelines
-- Stick to Conventional Commits (`feat: ...`, `refactor: ...`, `feat(apple): ...`) as seen in the git log; write subjects in the imperative tense.
+- Stick to Conventional Commits (`feat: ...`, `refactor: ...`, `feat(ios): ...`) as seen in the git log; write subjects in the imperative tense.
 - PRs should outline the change, reference specs or issues, and list manual verification. Include screenshots or clips for UI differences and mention any new commands or environment variables.
 
 ## Changelog

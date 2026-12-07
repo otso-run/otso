@@ -48,18 +48,19 @@ export function runTomlQueries(sourceName: string, sourcesDir: string, tomlPath 
 
 export interface MockRoute {
   match: RegExp;
-  respond: (url: URL) => { status?: number; body?: unknown };
+  respond: (url: URL, init?: RequestInit) => { status?: number; body?: unknown; text?: string };
 }
 
 /** Replace global fetch with a router; returns the list of requested URLs. */
 export function mockFetch(routes: MockRoute[]) {
   const calls: string[] = [];
-  globalThis.fetch = (async (input: any) => {
+  globalThis.fetch = (async (input: any, init?: RequestInit) => {
     const url = new URL(typeof input === 'string' ? input : input.url);
     calls.push(url.toString());
     const route = routes.find((r) => r.match.test(url.toString()));
     if (!route) return new Response('not mocked', { status: 404 });
-    const { status = 200, body } = route.respond(url);
+    const { status = 200, body, text } = route.respond(url, init);
+    if (text !== undefined) return new Response(text, { status, headers: { 'content-type': 'text/plain' } });
     return new Response(body === undefined ? null : JSON.stringify(body), {
       status,
       headers: { 'content-type': 'application/json' },

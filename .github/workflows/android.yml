@@ -1,0 +1,29 @@
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths: ["packages/otso-android/**", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["packages/otso-android/**", ".github/workflows/android.yml"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/otso-android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test core and build the debug app
+        run: ./gradlew :core:test :app:assembleDebug --console=plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: otso-android-debug
+          path: packages/otso-android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

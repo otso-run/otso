@@ -1,0 +1,24 @@
+{
+  "name": "@otso/plugin-archive",
+  "version": "0.1.0",
+  "description": "Otso archive tools for AI clients: search and read your archive over the Otso API, served by Otso Search, otso mcp or the MCP plugin",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tools": "./src/tools.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@otso/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@otso/plugin-mcp": "workspace:*",
+    "@otso/testkit": "workspace:*",
+    "@types/bun": "^1.4.5",
+    "typescript": "^5.7.3"
+  }
+}

@@ -1,4 +1,5 @@
 import { EVENTS_TABLE } from '../core/chronicle.js';
+import { getDeviceName } from '../core/device.js';
 import { APPLE_EPOCH_OFFSET, fromAppleTime } from '../core/time.js';
 import type { Connector, RunStats } from './types.js';
 import { addStats, columnsOf, NotOnThisMacError, resolveLocalPath, shortHash, withDatabaseCopy } from './util.js';
@@ -14,8 +15,10 @@ import { addStats, columnsOf, NotOnThisMacError, resolveLocalPath, shortHash, wi
  * adds the past occurrences it can see and keeps the ones it already stored.
  *
  * Events are keyed on their iCalendar UID and start, the same on every Mac.
- * An event deleted in Calendar is removed here on the next sync; an older
- * occurrence that has left the cache's window is kept.
+ * Each Mac remembers which events its own Calendar had, so an event deleted
+ * in Calendar is removed on the next sync unless another Mac (which may show
+ * other accounts) still has it. An older occurrence that has left the
+ * cache's window is kept.
  */
 
 const calendarPaths = [
@@ -97,7 +100,7 @@ export const appleCalendar: Connector = {
     const path = calendarPaths.map(resolveLocalPath).find(Boolean);
     if (!path) throw new NotOnThisMacError('Calendar');
 
-    return withDatabaseCopy(path, (db) => {
+    return withDatabaseCopy(path, async (db) => {
       const cols = columnsOf(db, 'CalendarItem');
       const hasOccurrences = (db.query(`SELECT 1 FROM sqlite_master WHERE name = 'OccurrenceCache'`).get() as unknown) != null;
       // Older caches mixed reminders (entity_type 3) in with events (2).
@@ -148,18 +151,29 @@ export const appleCalendar: Connector = {
       const stats: RunStats = {};
       addStats(stats, 'events', store.upsert(EVENTS_TABLE, rows.values()));
 
-      // Anything stored that Calendar no longer has was deleted there, except
-      // occurrences older than the cache's window, which it has simply forgotten.
+      // An event this Mac's Calendar had last time and no longer has was
+      // deleted there, unless another Mac still has it or it's an occurrence
+      // older than the cache's window, which Calendar has simply forgotten.
+      // Events only another Mac's Calendar shows are never touched here.
+      const mine = `cal_keys:${await getDeviceName()}`;
+      const keys = (v: string | null) => (v ?? '').split(',').filter(Boolean);
+      const elsewhere = new Set(
+        (store.db.query("SELECT key, value FROM _otso_sync WHERE key LIKE 'cal_keys:%' AND key != ?").all(mine) as { value: string }[]).flatMap(
+          (x) => keys(x.value)
+        )
+      );
+      const before = new Set(keys(store.getState(mine)));
       const cutoff = windowStart === null ? null : fromAppleTime(windowStart);
       const gone = (
         store.db
           .query(`SELECT source_id, startTime, json_extract(object, '$.occurrence') AS occ FROM events`)
           .all() as { source_id: string; startTime: string | null; occ: number | null }[]
       )
-        .filter((r) => !rows.has(r.source_id))
+        .filter((r) => before.has(r.source_id) && !rows.has(r.source_id) && !elsewhere.has(r.source_id))
         .filter((r) => !(r.occ && (cutoff === null || (r.startTime ?? '') < cutoff)))
         .map((r) => r.source_id);
       const removed = store.deleteKeys(EVENTS_TABLE, gone);
+      store.setState(mine, [...rows.keys()].join(','));
 
       log(
         `${items.length.toLocaleString()} events and ${(rows.size - items.length).toLocaleString()} past repeats read from Calendar` +

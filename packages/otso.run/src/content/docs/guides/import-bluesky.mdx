@@ -1,27 +1,23 @@
 ---
-title: Import from Bluesky
-description: Import from Bluesky with cursor-based pagination.
+title: Sync Bluesky
+description: Bring your Bluesky posts, reposts, likes and bookmarks into Otso.
 sidebar:
-  order: 5
+  order: 7
 ---
 
-Otso’s Bluesky adapter pulls posts via the public API.
-
-## Obtain credentials
-
-1. Create an app password in Bluesky settings.
-2. Set `BSKY_IDENTIFIER` and `BSKY_PASSWORD` in your environment.
-
-## Run the import
-
 ```bash
-otso import bluesky --cursor latest.json
+otso auth bluesky
+otso sync bluesky
 ```
 
-The adapter stores the last cursor so subsequent runs resume where they left off.
+`otso auth bluesky` opens Bluesky's app password settings. Add an app password, then enter your handle and that password. Otso checks them before saving.
 
-## Mapping
+## What comes in
 
-- Posts become `note` events with AT URIs stored as `external_id`.
-- Images are downloaded and attached as media.
-- Embeds to external URLs become `bookmark` events.
+- Your posts and replies
+- Reposts and likes, with the text of the post you reposted or liked
+- Bookmarks
+
+Later syncs only fetch what's new. Because it signs in with an app password, scheduled syncs keep working until you revoke it.
+
+Posting to Bluesky from Otso is [planned](/guides/publish-bluesky/), not built.

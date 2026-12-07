@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseNote } from '../src/connectors/markdown.js';
+import { fileCreated, parseNote } from '../src/connectors/markdown.js';
 import { runSync } from '../src/core/runner.js';
 import { runTomlQueries, sandbox, writeFiles } from './helpers.js';
 
@@ -52,5 +52,21 @@ describe('markdown folders', () => {
     const third = await runSync('obsidian');
     expect(third.stats.events).toEqual({ inserted: 0, updated: 1 });
     expect(runTomlQueries('obsidian', sources).map((r: any) => [r.title, r.content])).toEqual([['Plain', 'Edited text']]);
+  });
+});
+
+describe('fileCreated', () => {
+  const day = 86_400_000;
+  const modified = Date.UTC(2021, 0, 18);
+
+  test('keeps a creation time before the last change', () => {
+    expect(fileCreated(modified - 30 * day, modified)).toBe(modified - 30 * day);
+    expect(fileCreated(modified, modified)).toBe(modified);
+  });
+
+  test('drops one that a copy or sync lost', () => {
+    expect(fileCreated(0, modified)).toBeNull();
+    expect(fileCreated(Date.UTC(1970, 9, 11), modified)).toBeNull();
+    expect(fileCreated(modified + day, modified)).toBeNull();
   });
 });

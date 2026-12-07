@@ -1,0 +1,11 @@
+{
+  "name": "@otso/plugin-chat",
+  "version": "0.1.0",
+  "description": "Otso endpoint: an assistant for your site that answers with a model you choose and can use the tools your other plugins offer",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "test": "bun test", "typecheck": "tsc --noEmit" },
+  "dependencies": { "@otso/core": "workspace:*" },
+  "devDependencies": { "@otso/plugin-auth-introspection": "workspace:*", "@otso/testkit": "workspace:*", "@types/bun": "^1.4.5", "typescript": "^5.7.3" }
+}

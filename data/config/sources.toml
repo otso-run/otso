@@ -973,6 +973,91 @@ SELECT
 FROM threads
 """
 
+[[sources]]
+name = "chatgpt"
+enabled = true
+db_path = "chatgpt/chronicle/chronicle.db"
+category = "ai"
+
+[[sources.queries]]
+table = "conversations"
+entry_type = "conversation"
+action_type = "CommunicateAction"
+object_type = "Conversation"
+sql = """
+SELECT
+    id as external_id,
+    COALESCE(title, 'Untitled') as title,
+    SUBSTR(COALESCE(NULLIF(transcript, ''), summary, ''), 1, 20000) as content,
+    created_at as occurred_at,
+    'https://chatgpt.com/c/' || id as url
+FROM conversations
+WHERE created_at IS NOT NULL
+"""
+
+[[sources.queries]]
+table = "codex_tasks"
+entry_type = "conversation"
+action_type = "CommunicateAction"
+object_type = "Conversation"
+sql = """
+SELECT
+    'codex:' || id as external_id,
+    'Codex: ' || COALESCE(title, 'Untitled task') as title,
+    SUBSTR(COALESCE(NULLIF(transcript, ''), summary, ''), 1, 20000) as content,
+    created_at as occurred_at,
+    'https://chatgpt.com/codex/tasks/' || id as url
+FROM codex_tasks
+"""
+
+[[sources.queries]]
+table = "group_chats"
+entry_type = "conversation"
+action_type = "CommunicateAction"
+object_type = "Conversation"
+sql = """
+SELECT
+    'group:' || id as external_id,
+    COALESCE(name, 'Group chat') as title,
+    SUBSTR(COALESCE(transcript, ''), 1, 20000) as content,
+    created_at as occurred_at,
+    NULL as url
+FROM group_chats
+WHERE created_at IS NOT NULL
+"""
+
+[[sources.queries]]
+table = "pages"
+entry_type = "document"
+action_type = "CreateAction"
+object_type = "DigitalDocument"
+sql = """
+SELECT
+    'page:' || id as external_id,
+    COALESCE(title, 'Untitled page') as title,
+    COALESCE(content, '') as content,
+    created_at as occurred_at,
+    NULL as url
+FROM pages
+WHERE created_at IS NOT NULL
+"""
+
+[[sources.queries]]
+table = "library_files"
+entry_type = "file"
+action_type = "CreateAction"
+object_type = "MediaObject"
+sql = """
+SELECT
+    'file:' || id as external_id,
+    file_name as title,
+    TRIM(COALESCE(artifact_type, category, '') || ' ' || COALESCE(mime_type, '')) as content,
+    created_at as occurred_at,
+    NULL as url
+FROM library_files
+WHERE created_at IS NOT NULL
+"""
+
 # ============================================================================
 # CURATION
 # ============================================================================
@@ -1072,6 +1157,70 @@ SELECT
     TRIM(COALESCE(json_extract(object, '$.text'), '') || ' ' ||
       COALESCE((SELECT group_concat(m.value, ' ') FROM json_each(json_extract(object, '$.media')) m), '') || ' ' ||
       COALESCE((SELECT group_concat('#' || t.value, ' ') FROM json_each(json_extract(object, '$.tags')) t), '') || ' ' ||
+      COALESCE(json_extract(object, '$.author'), '')) as content,
+    end_time as occurred_at,
+    json_extract(object, '$.url') as url
+FROM events WHERE type = 'BookmarkAction'
+"""
+
+# Bluesky: your posts, replies and reposts, and the posts you liked or bookmarked.
+[[sources]]
+name = "bluesky"
+enabled = true
+db_path = "bluesky/chronicle/chronicle.db"
+category = "social"
+
+[[sources.queries]]
+table = "events"
+entry_type = "post"
+action_type = "CreateAction"
+object_type = "SocialMediaPosting"
+sql = """
+SELECT
+    source_id as external_id,
+    json_extract(object, '$.name') as title,
+    TRIM(COALESCE(json_extract(object, '$.text'), '') || ' ' ||
+      COALESCE((SELECT group_concat(m.value, ' ') FROM json_each(json_extract(object, '$.media')) m), '') || ' ' ||
+      COALESCE((SELECT group_concat('#' || t.value, ' ') FROM json_each(json_extract(object, '$.tags')) t), '') || ' ' ||
+      COALESCE(json_extract(object, '$.link'), '') || ' ' ||
+      COALESCE(json_extract(object, '$.author'), '')) as content,
+    end_time as occurred_at,
+    json_extract(object, '$.url') as url
+FROM events WHERE type IN ('CreateAction', 'ShareAction')
+"""
+
+[[sources.queries]]
+table = "events"
+entry_type = "like"
+action_type = "LikeAction"
+object_type = "SocialMediaPosting"
+sql = """
+SELECT
+    source_id as external_id,
+    json_extract(object, '$.name') as title,
+    TRIM(COALESCE(json_extract(object, '$.text'), '') || ' ' ||
+      COALESCE((SELECT group_concat(m.value, ' ') FROM json_each(json_extract(object, '$.media')) m), '') || ' ' ||
+      COALESCE((SELECT group_concat('#' || t.value, ' ') FROM json_each(json_extract(object, '$.tags')) t), '') || ' ' ||
+      COALESCE(json_extract(object, '$.link'), '') || ' ' ||
+      COALESCE(json_extract(object, '$.author'), '')) as content,
+    end_time as occurred_at,
+    json_extract(object, '$.url') as url
+FROM events WHERE type = 'LikeAction'
+"""
+
+[[sources.queries]]
+table = "events"
+entry_type = "bookmark"
+action_type = "BookmarkAction"
+object_type = "SocialMediaPosting"
+sql = """
+SELECT
+    source_id as external_id,
+    json_extract(object, '$.name') as title,
+    TRIM(COALESCE(json_extract(object, '$.text'), '') || ' ' ||
+      COALESCE((SELECT group_concat(m.value, ' ') FROM json_each(json_extract(object, '$.media')) m), '') || ' ' ||
+      COALESCE((SELECT group_concat('#' || t.value, ' ') FROM json_each(json_extract(object, '$.tags')) t), '') || ' ' ||
+      COALESCE(json_extract(object, '$.link'), '') || ' ' ||
       COALESCE(json_extract(object, '$.author'), '')) as content,
     end_time as occurred_at,
     json_extract(object, '$.url') as url
@@ -1590,4 +1739,510 @@ SELECT
     json_object('from', sender, 'to', recipients, 'cc', cc, 'labels', labels, 'attachments', json(attachments)) as metadata
 FROM messages
 WHERE ',' || COALESCE(labels, '') || ',' NOT LIKE '%,Spam,%'
+"""
+
+# ============================================================================
+# MORE ACCOUNTS (official APIs)
+# ============================================================================
+
+# Oura: one row per daily score, sleep period, workout, session and tag.
+[[sources]]
+name = "oura"
+enabled = true
+db_path = "oura/chronicle/chronicle.db"
+category = "health"
+
+[[sources.queries]]
+table = "events"
+entry_type = "health"
+action_type = "ExerciseAction"
+object_type = "Thing"
+sql = """
+SELECT
+    source_id as external_id,
+    additionalType || ': ' || name as title,
+    name as content,
+    startTime as occurred_at,
+    NULL as url,
+    json_object('kind', json_extract(object, '$.kind'), 'day', json_extract(object, '$.day')) as metadata
+FROM events
+"""
+
+# Loomio: each discussion carries its whole thread as Markdown; polls are their own rows.
+[[sources]]
+name = "loomio"
+enabled = true
+db_path = "loomio/chronicle/chronicle.db"
+category = "comms"
+
+[[sources.queries]]
+table = "events"
+entry_type = "discussion"
+action_type = "CreateAction"
+object_type = "DiscussionForumPosting"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(COALESCE(json_extract(object, '$.group'), '') || char(10) || COALESCE(description, '') || char(10) || COALESCE(text, '')) as content,
+    startTime as occurred_at,
+    json_extract(object, '$.url') as url,
+    json_object('kind', additionalType, 'group', json_extract(object, '$.group'), 'status', actionStatus) as metadata
+FROM events
+"""
+
+# Lunch Money transactions.
+[[sources]]
+name = "lunchmoney"
+enabled = true
+db_path = "lunchmoney/chronicle/chronicle.db"
+category = "finance"
+
+[[sources.queries]]
+table = "events"
+entry_type = "transaction"
+action_type = "PayAction"
+object_type = "MonetaryAmount"
+sql = """
+SELECT
+    source_id as external_id,
+    name || ' ' || printf('%.2f', json_extract(object, '$.amount')) || ' ' || COALESCE(json_extract(object, '$.currency'), '') as title,
+    TRIM(COALESCE(description, '') || char(10) || COALESCE(json_extract(object, '$.account'), '') || ' ' ||
+      COALESCE((SELECT group_concat(t.value, ' ') FROM json_each(json_extract(object, '$.tags')) t), '')) as content,
+    startTime as occurred_at,
+    NULL as url,
+    json_object('amount', json_extract(object, '$.amount'), 'currency', json_extract(object, '$.currency'), 'category', json_extract(object, '$.category')) as metadata
+FROM events
+"""
+
+# RescueTime: one row per day with that day's top apps and sites.
+[[sources]]
+name = "rescuetime"
+enabled = true
+db_path = "rescuetime/chronicle/chronicle.db"
+category = "browse"
+
+[[sources.queries]]
+table = "events"
+entry_type = "usage"
+action_type = "UseAction"
+object_type = "SoftwareApplication"
+sql = """
+SELECT
+    source_id as external_id,
+    'RescueTime ' || json_extract(object, '$.day') || ': ' || name as title,
+    COALESCE(text, '') as content,
+    startTime as occurred_at,
+    NULL as url
+FROM events
+"""
+
+# Zulip: messages you sent and your direct messages.
+[[sources]]
+name = "zulip"
+enabled = true
+db_path = "zulip/chronicle/chronicle.db"
+category = "comms"
+
+[[sources.queries]]
+table = "events"
+entry_type = "message"
+action_type = "SendAction"
+object_type = "Message"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(COALESCE(json_extract(agent, '$.name'), '') || ': ' || COALESCE(text, '')) as content,
+    startTime as occurred_at,
+    json_extract(object, '$.url') as url,
+    json_object('from', json_extract(agent, '$.name'), 'channel', json_extract(object, '$.channel'), 'topic', json_extract(object, '$.topic')) as metadata
+FROM events
+"""
+
+# Micro.blog posts (Markdown source) and bookmarks.
+[[sources]]
+name = "microblog"
+enabled = true
+db_path = "microblog/chronicle/chronicle.db"
+category = "social"
+
+[[sources.queries]]
+table = "events"
+entry_type = "post"
+action_type = "CreateAction"
+object_type = "SocialMediaPosting"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(COALESCE(text, '') || COALESCE(description, '') || ' ' ||
+      COALESCE((SELECT group_concat(k.value, ' ') FROM json_each(json_extract(object, '$.keywords')) k), '')) as content,
+    startTime as occurred_at,
+    json_extract(object, '$.url') as url,
+    json_object('kind', additionalType) as metadata
+FROM events
+WHERE COALESCE(actionStatus, 'published') != 'draft'
+"""
+
+# Fastmail over JMAP: same columns as Gmail; the Junk mailbox is labelled Spam.
+[[sources]]
+name = "fastmail"
+enabled = true
+db_path = "fastmail/chronicle/chronicle.db"
+category = "comms"
+
+[[sources.queries]]
+table = "messages"
+entry_type = "email"
+action_type = "SendAction"
+object_type = "EmailMessage"
+sql = """
+SELECT
+    source_id as external_id,
+    CASE WHEN COALESCE(subject, '') = '' THEN '(no subject)' ELSE subject END as title,
+    TRIM(
+        'From: ' || COALESCE(sender, '') || char(10) ||
+        'To: ' || COALESCE(recipients, '') || char(10) ||
+        COALESCE(body, '') || char(10) ||
+        COALESCE((SELECT group_concat(value, ' ') FROM json_each(attachments)), '')
+    ) as content,
+    date as occurred_at,
+    CASE WHEN message_id IS NOT NULL
+        THEN 'https://app.fastmail.com/mail/search:msgid%3A' || replace(replace(message_id, '%', '%25'), '@', '%40')
+    END as url,
+    json_object('from', sender, 'to', recipients, 'cc', cc, 'labels', labels, 'attachments', json(attachments)) as metadata
+FROM messages
+WHERE ',' || COALESCE(labels, '') || ',' NOT LIKE '%,Spam,%'
+"""
+
+# ============================================================================
+# MORE APPS ON THE MAC
+# ============================================================================
+
+# Apple Contacts (every account) and any vCard files ingested.
+[[sources]]
+name = "contacts"
+enabled = true
+db_path = "contacts/chronicle/chronicle.db"
+category = "comms"
+
+[[sources.queries]]
+table = "contacts"
+entry_type = "contact"
+action_type = "UpdateAction"
+object_type = "Person"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(
+        COALESCE((SELECT group_concat(value, ' ') FROM json_each(emails)), '') || ' ' ||
+        COALESCE((SELECT group_concat(value, ' ') FROM json_each(phones)), '') || ' ' ||
+        COALESCE(org, '') || ' ' || COALESCE(title, '') || ' ' || COALESCE(note, '') || ' ' ||
+        COALESCE((SELECT group_concat(value, '; ') FROM json_each(addresses)), '')
+    ) as content,
+    updated as occurred_at,
+    NULL as url,
+    json_object('org', org, 'title', title, 'birthday', birthday, 'groups', json(groups)) as metadata
+FROM contacts
+"""
+
+# Claude Code, Codex and Gemini CLI sessions; each Mac writes agent-sessions-<device>.
+[[sources]]
+name = "agent-sessions"
+enabled = true
+per_device = true
+db_path = "agent-sessions/chronicle/chronicle.db"
+category = "ai"
+
+[[sources.queries]]
+table = "events"
+entry_type = "conversation"
+action_type = "CommunicateAction"
+object_type = "Conversation"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(COALESCE(json_extract(object, '$.project'), '') || char(10) || COALESCE(text, '')) as content,
+    startTime as occurred_at,
+    NULL as url,
+    json_object('agent', additionalType, 'project', json_extract(object, '$.project'), 'branch', json_extract(object, '$.branch'), 'model', json_extract(object, '$.model')) as metadata
+FROM events
+"""
+
+# Your git commits in the repositories on each Mac (keyed on the hash, so shared).
+[[sources]]
+name = "git"
+enabled = true
+db_path = "git/chronicle/chronicle.db"
+category = "code"
+
+[[sources.queries]]
+table = "events"
+entry_type = "commit"
+action_type = "CreateAction"
+object_type = "SoftwareSourceCode"
+sql = """
+SELECT
+    source_id as external_id,
+    json_extract(object, '$.repo') || ': ' || name as title,
+    TRIM(COALESCE(description, '') || char(10) || COALESCE(json_extract(object, '$.stat'), '')) as content,
+    startTime as occurred_at,
+    json_extract(object, '$.url') as url,
+    json_object('repo', json_extract(object, '$.repo'), 'hash', json_extract(object, '$.hash')) as metadata
+FROM events
+"""
+
+# reMarkable documents with their folder, tags and highlighted text.
+[[sources]]
+name = "remarkable"
+enabled = true
+db_path = "remarkable/chronicle/chronicle.db"
+category = "notes"
+
+[[sources.queries]]
+table = "events"
+entry_type = "document"
+action_type = "CreateAction"
+object_type = "DigitalDocument"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(COALESCE(json_extract(object, '$.folder'), '') || char(10) || COALESCE(description, '') || char(10) ||
+      COALESCE((SELECT group_concat(k.value, ' ') FROM json_each(json_extract(object, '$.keywords')) k), '') || char(10) ||
+      COALESCE(text, '')) as content,
+    COALESCE(dateCreated, endTime) as occurred_at,
+    NULL as url,
+    json_object('fileType', json_extract(object, '$.fileType'), 'pages', json_extract(object, '$.pages')) as metadata
+FROM events
+"""
+
+# ============================================================================
+# MORE EXPORTS
+# ============================================================================
+
+# Raw Location History points from Takeout (Records.json / Timeline.json), one entry per day.
+[[sources]]
+name = "google-location"
+enabled = true
+db_path = "google-takeout/chronicle/chronicle.db"
+category = "location"
+
+[[sources.queries]]
+table = "google_location"
+entry_type = "location"
+action_type = "TravelAction"
+object_type = "Place"
+sql = """
+SELECT
+    'locday-' || substr(startTime, 1, 10) as external_id,
+    'Location history ' || substr(startTime, 1, 10) as title,
+    count(*) || ' points between ' || printf('%.3f', min(CAST(lat AS REAL))) || ',' || printf('%.3f', min(CAST(lng AS REAL))) ||
+      ' and ' || printf('%.3f', max(CAST(lat AS REAL))) || ',' || printf('%.3f', max(CAST(lng AS REAL))) as content,
+    min(startTime) as occurred_at,
+    NULL as url,
+    json_object('points', count(*), 'lat', avg(lat), 'lng', avg(lng)) as metadata
+FROM google_location
+GROUP BY substr(startTime, 1, 10)
+"""
+
+# Facebook posts (timeline and groups), comments and reactions.
+[[sources]]
+name = "facebook"
+enabled = true
+db_path = "facebook/chronicle/chronicle.db"
+category = "social"
+
+[[sources.queries]]
+table = "events"
+entry_type = "post"
+action_type = "CreateAction"
+object_type = "SocialMediaPosting"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(COALESCE(text, '') || ' ' || COALESCE((SELECT group_concat(l.value, ' ') FROM json_each(json_extract(object, '$.links')) l), '')) as content,
+    startTime as occurred_at,
+    json_extract(object, '$.url') as url,
+    json_object('kind', additionalType) as metadata
+FROM events
+"""
+
+# Messenger chats from the Facebook export and the encrypted-chats download.
+[[sources]]
+name = "facebook-messenger"
+enabled = true
+db_path = "facebook-messenger/chronicle/chronicle.db"
+category = "comms"
+
+[[sources.queries]]
+table = "events"
+entry_type = "message"
+action_type = "SendAction"
+object_type = "Message"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(COALESCE(json_extract(agent, '$.name'), '') || ': ' || COALESCE(text, '') || ' ' || COALESCE(json_extract(object, '$.url'), '')) as content,
+    startTime as occurred_at,
+    NULL as url,
+    json_object('from', json_extract(agent, '$.name'), 'thread', json_extract(object, '$.thread')) as metadata
+FROM events
+"""
+
+# Apple privacy export: Game Center, purchase history and Apple ID sign-ins.
+[[sources]]
+name = "apple-privacy"
+enabled = true
+db_path = "apple-privacy/chronicle/chronicle.db"
+category = "finance"
+
+[[sources.queries]]
+table = "events"
+entry_type = "activity"
+action_type = "BuyAction"
+object_type = "Thing"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(additionalType || ' ' || COALESCE(text, '') || ' ' || COALESCE(json_extract(object, '$.price'), '')) as content,
+    startTime as occurred_at,
+    NULL as url,
+    json_object('kind', json_extract(object, '$.kind'), 'price', json_extract(object, '$.price')) as metadata
+FROM events
+"""
+
+# 23andMe: summary entries for raw data, ancestry and the family tree, plus one
+# entry per named relative; variants, segments and the tree are tables to query.
+[[sources]]
+name = "23andme"
+enabled = true
+db_path = "23andme/chronicle/chronicle.db"
+category = "health"
+
+[[sources.queries]]
+table = "events"
+entry_type = "document"
+action_type = "CreateAction"
+object_type = "Dataset"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    COALESCE(text, '') as content,
+    startTime as occurred_at,
+    json_extract(object, '$.url') as url
+FROM events
+"""
+
+# ============================================================================
+# UNOFFICIAL APIS (may break without notice)
+# ============================================================================
+
+# Bandcamp purchases and wishlist.
+[[sources]]
+name = "bandcamp"
+enabled = true
+db_path = "bandcamp/chronicle/chronicle.db"
+category = "music"
+
+[[sources.queries]]
+table = "events"
+entry_type = "purchase"
+action_type = "BuyAction"
+object_type = "MusicAlbum"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(additionalType || ' ' || COALESCE(description, '')) as content,
+    startTime as occurred_at,
+    json_extract(object, '$.url') as url,
+    json_object('kind', additionalType, 'artist', json_extract(object, '$.byArtist[0].name')) as metadata
+FROM events
+"""
+
+# Audible titles (with progress) and one entry per day of listening.
+[[sources]]
+name = "audible"
+enabled = true
+db_path = "audible/chronicle/chronicle.db"
+category = "reading"
+
+[[sources.queries]]
+table = "events"
+entry_type = "audiobook"
+action_type = "ReadAction"
+object_type = "Audiobook"
+sql = """
+SELECT
+    source_id as external_id,
+    name as title,
+    TRIM(COALESCE(description, '') || char(10) || COALESCE(actionStatus, '') || char(10) || COALESCE(text, ''), ' ' || char(10)) as content,
+    startTime as occurred_at,
+    json_extract(object, '$.url') as url,
+    json_object('kind', additionalType, 'status', actionStatus, 'percent', json_extract(object, '$.percent')) as metadata
+FROM events
+"""
+
+# Capture: notes, links, photos and voice notes saved from the Otso apps through POST /api/v1/capture,
+# kept in the archive without being published.
+[[sources]]
+name = "capture"
+enabled = true
+db_path = "capture/chronicle/chronicle.db"
+category = "notes"
+
+[[sources.queries]]
+table = "events"
+entry_type = "note"
+action_type = "CreateAction"
+object_type = "Note"
+sql = """
+SELECT
+    source_id as external_id,
+    COALESCE(name, NULLIF(SUBSTR(REPLACE(text, char(10), ' '), 1, 80), ''), CASE additionalType WHEN 'audio' THEN 'Voice note' ELSE 'Note' END) as title,
+    COALESCE(text, '') as content,
+    end_time as occurred_at,
+    json_extract(object, '$.url') as url,
+    json_object('device', json_extract(agent, '$.name'), 'media', additionalType, 'file', json_extract(object, '$.contentUrl')) as metadata
+FROM events WHERE type = 'CreateAction' AND COALESCE(additionalType, '') <> 'photo'
+"""
+
+[[sources.queries]]
+table = "events"
+entry_type = "photo"
+action_type = "CreateAction"
+object_type = "Photograph"
+sql = """
+SELECT
+    source_id as external_id,
+    COALESCE(name, NULLIF(SUBSTR(REPLACE(text, char(10), ' '), 1, 80), ''), 'Photo') as title,
+    COALESCE(text, '') as content,
+    end_time as occurred_at,
+    json_extract(object, '$.url') as url,
+    json_object('device', json_extract(agent, '$.name'), 'media', 'photo', 'file', json_extract(object, '$.contentUrl')) as metadata
+FROM events WHERE type = 'CreateAction' AND additionalType = 'photo'
+"""
+
+[[sources.queries]]
+table = "events"
+entry_type = "bookmark"
+action_type = "BookmarkAction"
+object_type = "WebPage"
+sql = """
+SELECT
+    source_id as external_id,
+    COALESCE(name, json_extract(object, '$.url')) as title,
+    COALESCE(text, '') as content,
+    end_time as occurred_at,
+    json_extract(object, '$.url') as url,
+    json_object('device', json_extract(agent, '$.name')) as metadata
+FROM events WHERE type = 'BookmarkAction'
 """

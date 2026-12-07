@@ -1,43 +1,23 @@
 ---
-title: Import from Mastodon
-description: Import your Mastodon timeline or account archive.
+title: Sync Mastodon
+description: Bring your Mastodon posts, boosts, favourites and bookmarks into Otso.
 sidebar:
-  order: 4
+  order: 6
 ---
 
-## Using the API
-
-1. Create an access token in Mastodon preferences.
-2. Set `MASTODON_TOKEN` and `MASTODON_INSTANCE` in your environment.
-3. Run `otso import mastodon --since 2024-01-01`.
-
-## Using the archive
-
-Download your account archive, unzip, and run:
-
 ```bash
-otso import mastodon --archive ~/Downloads/mastodon-export
+otso auth mastodon
+otso sync mastodon
 ```
 
-## Run as a PESOS job
+`otso auth mastodon` asks for your instance, then opens it in the browser so you can approve read access. There's no access token to create or paste, and it works with any instance.
 
-`otso import mastodon` is idempotent, so you can run it regularly to keep
-your site and local archive up to date. Execute it on demand or deploy it
-to a cron or serverless worker to poll Mastodon on a schedule and sync the
-results back to your local environment.
+## What comes in
 
-Use `otso run` to deploy the import on a timer, for example every 15 minutes
-on Vercel:
+- Your posts and boosts
+- Posts you favourited
+- Posts you bookmarked
 
-```bash
-otso run --every 15m --on vercel import mastodon --include likes,replies
-```
+Later syncs only fetch what's new.
 
-## Mapping
-
-- Toots → `note`
-- Replies → `reply` with `inReplyTo` URL.
-- Boosts → `repost`
-- Favorites → `like`
-
-Media attachments are downloaded and referenced as `media` entries.
+Posting to Mastodon from Otso is [planned](/guides/publish-mastodon/), not built.

@@ -1,14 +1,16 @@
 ---
 title: CLI
-description: Command-line interface for imports, publishing, and maintenance.
+description: The otso command line and terminal app.
 sidebar:
   order: 2
 ---
 
-The `otso` CLI lets you script and automate everything:
+`otso` is how data gets into the archive and stays current.
 
-- Import archives or APIs with idempotent commands.
-- Publish posts and cross‑post to other networks.
-- Run enrichers, manage visibility, or snapshot the store.
+- Run `otso` on its own for the [terminal app](/guides/interactive-cli/).
+- Connect accounts with `otso auth`, sync accounts and apps with `otso sync`, and read exports with `otso ingest`.
+- Build the search index with `otso index`, and sync on a timer with `otso schedule`.
 
-It is the foundation on which other apps build.
+- Search your archive with `otso search`, and list everything from one day with `otso day`. Both ask Otso Search, so it needs to be running.
+
+See the [command reference](/reference/cli-commands/) for every command and flag, and [Compare the apps](/reference/apps/compare/) for what the other apps do. `otso publish` is a placeholder for now.

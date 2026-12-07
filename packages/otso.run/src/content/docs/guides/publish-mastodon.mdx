@@ -2,32 +2,46 @@
 title: Publish to Mastodon
 description: POSSE to Mastodon while keeping your site as the source.
 sidebar:
-  order: 2
+  order: 21
+  badge:
+    text: In progress
+    variant: default
+banner:
+  content: |
+    <strong>In progress.</strong> These plugins are built and tested, and run from a checkout of the repository. They aren't on npm yet and haven't been run on a live site from this repository. <a href="/overview/key-capabilities/">See what works today</a>.
 ---
 
-## Connect account
+import Planned from '../../../components/Planned.astro';
 
-1. Create an application on your Mastodon instance.
-2. Set `MASTODON_TOKEN` and `MASTODON_INSTANCE`.
+Post on your own site first, and a copy goes to your Mastodon account with a link back to the original. This is done by plugins on a [publishing server you host](/guides/publishing-server/), not by the command line.
 
-## Configure syndication
+## Add the plugins
 
-Add a `posse` section in `otsorc.yml`:
+`@otso/plugin-syndicate-mastodon` sends the copies, and `@otso/plugin-delivery` decides when: it waits until your site really serves the post, then sends Webmentions and the copy, and saves the copy's link on the post as `syndication`.
 
-```yaml
-posse:
-  mastodon:
-    kinds: [note]
+```ts
+import delivery from '@otso/plugin-delivery';
+import mastodon from '@otso/plugin-syndicate-mastodon';
+
+plugins: [
+  // ...micropub, a store and indieauth, as in the publishing server guide
+  delivery(),
+  mastodon({ instance: 'https://mastodon.example' }),
+]
 ```
 
-## Publish
+## Connect your account
 
-```bash
-otso publish mastodon 1234
-```
+With `@otso/plugin-indieauth` in the same kit, open `/account` on your site, press **Connect** beside Mastodon and approve on your instance. Nothing is pasted anywhere, and **Disconnect** revokes it on the instance.
 
-Otso posts the note and includes a link to the canonical URL.
+You can pass an access token instead, made on your instance under Preferences, Development, New application, with `write:statuses` and `write:media`. With both, the connection is used and the token is the fallback.
 
-## Verify
+## Post
 
-Visit Mastodon to ensure the link points back to your site.
+In the Otso app or any Micropub app, choose Mastodon among the places to send a copy. The copy has the text with a link back, up to four photos with their alt text, and a thread as a reply chain. A retry never posts twice.
+
+To see replies, boosts and favourites from Mastodon on your own post, add `@otso/plugin-mentions`.
+
+<Planned title="From the command line">
+	`otso publish mastodon` is still a placeholder.
+</Planned>

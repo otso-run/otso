@@ -1,24 +1,65 @@
 ---
 title: APIs & Endpoints
-description: Micropub, Webmention, and internal HTTP endpoints.
+description: The Otso API that the apps use to search your archive, and the endpoints the publishing plugins serve.
 sidebar:
   order: 5
 ---
 
-## Micropub
+import Planned from '../../../components/Planned.astro';
+import Status from '../../../components/Status.astro';
 
-- `POST /micropub` – create or update posts.
-- `GET /micropub?q=syndicate-to` – list POSSE targets.
-- `GET /micropub?q=source&id=…` – fetch stored content.
+## Otso API <Status is="shipped" />
 
-## Webmention
+Otso Search serves a small JSON API at `/api/v1` for the Otso apps and anything else you allow. The full contract is in [`specs/protocols/otso-api-v1.md`](https://github.com/otso-run/otso/blob/main/specs/protocols/otso-api-v1.md).
 
-- `POST /webmention` – receive mentions.
-- Outgoing pings are queued when you publish; run `otso webmention send` to deliver.
+### Pair a phone
 
-## Internal endpoints
+1. Decide the address your phone can reach Otso Search at. Over Tailscale that is usually your Mac's tailnet name with HTTPS, set up with `tailscale serve`.
+2. Save it once: `otso config set search-url https://my-mac.example.ts.net:5180`.
+3. Run `otso pair` and scan the code, or open the printed `otso://pair?...` link on the phone.
 
-When running the Vercel app, Otso exposes:
+`otso tokens` lists paired phones and `otso tokens revoke <id>` removes one.
 
-- `GET /api/health` – health check.
-- `POST /api/sync` – trigger scheduled imports.
+### Routes
+
+Every route except discovery needs `Authorization: Bearer <token>`.
+
+| Route | Scope | What it returns |
+| --- | --- | --- |
+| `GET /.well-known/otso` | none | Where the API is and which versions it speaks |
+| `GET /api/v1` | read | Features this server offers, and the token's name and scopes |
+| `GET /api/v1/search?q=&sources=&from=&to=&limit=&offset=` | read | Matching entries, counts per source, and the next page's offset |
+| `GET /api/v1/documents/{id}` | read | One entry in full |
+| `GET /api/v1/timeline?q=&sources=` | read | Counts per month and source |
+| `GET /api/v1/day?date=&tzOffset=&start=&end=&limit=&offset=&latest=&around=` | read | Everything from one day in the order it happened, with counts per source. `start` and `end`, the day's local midnights in Unix seconds, keep a day the clocks change on whole. `offset` pages through a busy day, `latest=1` gives the day's last `limit` records instead of its first, and `around=` (Unix seconds) the ones nearest that moment |
+| `GET /api/v1/on-this-day?date=&tzOffset=` | read | Entries from the same day in earlier years |
+| `GET /api/v1/sources` | read | Every source's name, label and category, size, date range, archived state and last sync |
+| `PUT /api/v1/sources/{name}/archived` | archive | Archive or unarchive a source |
+| `POST /api/v1/capture` | capture | Saves a note or a link into the `capture` source, or a photo or recording up to 50 MB sent as a form with a `file`. Send the same `id` again to retry without saving twice |
+| `GET /api/v1/capture/{id}/media` | read | The photo or recording kept with a capture |
+| `GET /api/v1/sync` | sync | Whether a sync is running, its output so far and how the last one went |
+| `POST /api/v1/sync` | sync | Starts `otso sync` on this Mac, for its chosen sources or `{ "sources": [...] }` |
+| `GET /api/v1/schedule` | sync | How often this Mac syncs |
+| `PUT /api/v1/schedule` | sync | `{ "everyMinutes": 60 }` to sync on a timer, or `null` to stop |
+
+Errors come back as `{ "error": { "code": "...", "message": "..." } }` with the matching HTTP status.
+
+The unversioned `/api/*` routes that the Otso Search pages use have no token and may change at any time. Use `/api/v1` from anything else.
+
+## Publishing endpoints <Status is="in progress" />
+
+A [publishing server you host](/guides/publishing-server/) gets these routes from Otso's plugins. They are built and tested but haven't been run on a live site from this repository.
+
+| Route | Plugin | What it does |
+| --- | --- | --- |
+| `/micropub`, `/micropub/media` | `@otso/plugin-micropub` | Create, update and list posts, with `q=config`, `q=source` and `q=syndicate-to`, and upload photos |
+| `/auth`, `/auth/token`, `/.well-known/oauth-authorization-server` | `@otso/plugin-indieauth` | IndieAuth sign-in with a passkey |
+| `/account` | `@otso/plugin-indieauth` | Passkeys, approved apps, and connected Mastodon and Bluesky accounts |
+| `GET /api/webmentions?target=` | `@otso/plugin-mentions` | Replies, likes and reposts for one of your pages |
+| `POST /api/subscribe` | `@otso/plugin-newsletter-buttondown` | A newsletter signup, passed to Buttondown |
+| `/mcp` | `@otso/plugin-mcp` | An MCP server for an AI client you approve |
+| `POST /api/chat` | `@otso/plugin-chat` | An assistant that answers with a model you choose |
+
+<Planned title="Receiving Webmentions yourself">
+	A `POST /webmention` endpoint on your own site. Today the mentions plugin keeps a copy of what webmention.io receives.
+</Planned>

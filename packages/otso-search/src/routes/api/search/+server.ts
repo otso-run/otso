@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { getSearchBackend } from '$lib/search';
-import type { DateRange } from '$lib/search/types';
+import type { DateRange, SortOrder } from '$lib/search/types';
 
 export const GET: RequestHandler = async ({ url }) => {
   const query = url.searchParams.get('q') ?? '';
@@ -19,6 +19,10 @@ export const GET: RequestHandler = async ({ url }) => {
     ? { start: startMonth, end: endMonth }
     : undefined;
 
+  const sortParam = url.searchParams.get('sort');
+  const sort: SortOrder | undefined =
+    sortParam === 'relevance' || sortParam === 'newest' || sortParam === 'oldest' ? sortParam : undefined;
+
   // Allow empty query for browse mode (sources specified), recent mode, or date range mode
   if (!query.trim() && !recent && !dateRange && (!sources || sources.length === 0)) {
     return json({ results: [], facets: [], query: '', time: 0, backend: 'none', hasMore: false });
@@ -26,7 +30,7 @@ export const GET: RequestHandler = async ({ url }) => {
 
   const backend = await getSearchBackend();
   const start = performance.now();
-  const { results, facets, total } = await backend.search(query, limit, sources, offset, dateRange);
+  const { results, facets, total } = await backend.search(query, limit, sources, offset, dateRange, sort);
   const time = performance.now() - start;
 
   const response = {

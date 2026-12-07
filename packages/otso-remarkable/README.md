@@ -1,0 +1,93 @@
+# Otso for reMarkable
+
+A Micropub client for the reMarkable 2: load your posts, edit them, and publish new ones of every type
+the iPhone app has, written with the Type Folio or drawn with the Marker. It works offline: everything
+you publish goes into a queue on the tablet and is sent when your site can be reached.
+
+It is a standalone app built with reMarkable's official Qt Quick SDK. While it's open, the tablet's own
+interface is stopped (only one app can draw on the screen); quitting brings it back.
+
+## What it does
+
+- **Posts:** lists your posts (from Micropub `q=source`, or your site's feed when the server doesn't list
+  posts), searches them, and opens one to read, edit, delete or send copies to more places.
+- **Writing:** notes, articles, replies, bookmarks, likes, reposts, photos (drawings), events, reviews,
+  itineraries, code, weight and exercise, with tags, slug, date, location, visibility, channel, site drafts,
+  text format and syndication targets. Details shows the exact request your site will receive.
+- **Drawings:** a full-screen canvas in the tablet's fast Pen refresh, with the Marker's eraser.
+  The drawing is cropped to what you drew, uploaded to your media endpoint, and added with alt text.
+- **Social text:** for Bluesky and Mastodon, write the text of the copies with live counts as each network
+  counts them, one text for all or one for each, as a thread you can split.
+- **Offline:** drafts save as you type. Published posts, edits and deletions wait in a queue and retry with
+  backoff. If the connection drops while sending, the post is held so it isn't published twice: you choose
+  to send it again or move it back to drafts. A refusal from your site shows its reason.
+- **Calm screen:** black on white, no animation, a steady cursor that never blinks, and paging instead of
+  smooth scrolling.
+
+## Signing in
+
+Passkeys can't work on the tablet itself, so signing in happens in a browser on your computer or phone:
+
+1. Open Sign in on the tablet. It shows an address, such as `http://10.11.99.1:8418` over USB, and a
+   six-digit code. After five wrong codes the page locks until you open Sign in again.
+2. Open that address in a browser, enter the code, and either sign in with your website (IndieAuth, with
+   PKCE; your site's sign-in and passkeys work as usual) or paste an access token.
+3. With IndieAuth, your site sends the browser to `https://www.otso.run/app/remarkable/`, which hands it
+   back to the tablet's address on your local network. That page only forwards to private addresses.
+
+You can also type a token on the tablet. The token is stored only on the tablet, readable by root alone.
+
+## Keyboard
+
+Ctrl+N new note · Ctrl+Enter publish · Ctrl+S save draft · Ctrl+D details · Ctrl+P draw · Ctrl+F search ·
+Ctrl+R refresh · Esc or Ctrl+W back · Ctrl+H home · Page Up/Down · Ctrl+Q quit
+
+## Building
+
+The core (Micropub, IndieAuth, storage, queue) has no interface and is tested on a computer with Qt 6:
+
+```sh
+cmake -S . -B build -G Ninja -DOTSO_APP=OFF -DOTSO_TESTS=ON -DCMAKE_PREFIX_PATH=/path/to/Qt/6.x/gcc_64
+cmake --build build && ctest --test-dir build --output-on-failure
+```
+
+The tests run against a made-up site on 127.0.0.1 (`tests/fakesite.cpp`); `OTSO_ALLOW_LOCAL_HTTP=1`
+lets them use plain http there, and nothing else does.
+
+For the tablet, build with the reMarkable SDK (3.29 or later, Qt 6.10) for the rM2:
+
+```sh
+source /opt/codex/rm2/<version>/environment-setup-cortexa7hf-neon-remarkable-linux-gnueabi
+cmake -S . -B build-rm2 -G Ninja && cmake --build build-rm2
+scripts/install.sh build-rm2/otso --run
+```
+
+`scripts/install.sh` copies the app and `scripts/run.sh` to `/home/root/otso` over SSH (key sign-in
+must already work) and starts it. `run.sh` stops the reMarkable interface, runs Otso, and starts the
+interface again when Otso quits or crashes.
+
+To try the interface on a computer with made-up data:
+
+```sh
+python3 scripts/demo-data.py /tmp/otso-demo
+OTSO_DATA_DIR=/tmp/otso-demo OTSO_ALLOW_LOCAL_HTTP=1 build/otso
+```
+
+Set `OTSO_SHOTS=<folder>` as well to save a screenshot of each screen and quit.
+
+## Files on the tablet
+
+Everything lives in `~/.local/share/otso-remarkable` (`OTSO_DATA_DIR` overrides it): `account.json`
+(the token, mode 600), `preferences.json`, `config.json` (your server's `q=config`, so the composer works
+offline), `library.json`, `drafts/`, `media/` (drawings until they're uploaded), `outbox/` and `otso.log`
+(screens, taps and sends, never post text or tokens).
+
+## Environment
+
+- `OTSO_ROTATION`: 0, 90, 180 or 270. The default on the tablet is 90, landscape for the Type Folio.
+- `OTSO_DATA_DIR`: where the app keeps its files.
+
+## Notes
+
+The fast refresh uses `EPScreenModeItem`, an undocumented part of reMarkable's e-paper plugin, looked up
+at run time. If a future OS removes it, drawing still works with the normal refresh.

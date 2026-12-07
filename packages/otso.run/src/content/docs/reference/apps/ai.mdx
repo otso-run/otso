@@ -1,13 +1,31 @@
 ---
 title: AI
-description: Optional helpers for summaries, tags, and cleaned reading views.
+description: Let an AI client you approve work with your site, and the planned enrichment of your archive.
 sidebar:
   order: 5
+  badge:
+    text: In progress
+    variant: default
+banner:
+  content: |
+    <strong>In progress.</strong> The MCP and chat plugins are built and tested, and run from a checkout of the repository. They aren't on npm yet and no real AI client or model provider has been tried with them. Enrichment is planned. <a href="/overview/key-capabilities/">See what works today</a>.
 ---
 
-AI features in Otso are opt-in. You can run local models or connect to hosted ones to enrich your archive.
+import Planned from '../../../../components/Planned.astro';
+import Status from '../../../../components/Status.astro';
 
-- Generate summaries, keywords, or alt-text for imports.
-- Produce cleaned reading views for saved links.
-- Store provenance so you can redo enrichment with better models later.
-- Completely optional—the core works without any AI.
+AI in Otso is opt-in. Nothing in the archive, search or sync needs a model.
+
+## An MCP server for your site <Status is="in progress" />
+
+`@otso/plugin-mcp` serves `/mcp` on a [publishing server you host](/guides/publishing-server/). An AI client you approve, such as Claude, signs in through your own site like any app: you sign in with a passkey and choose what it may do. With the Micropub plugin it can list, read, draft and edit your posts, and new posts are drafts unless you ask it to publish. Other plugins can add tools of their own.
+
+## A chat endpoint <Status is="in progress" />
+
+`@otso/plugin-chat` serves `POST /api/chat`. An app of yours sends a conversation, and your site answers with a model you choose from any OpenAI-compatible provider, keeping the key on the server. The assistant has the same tools as the MCP server, answers stream as they are written, and an optional monthly budget stops chat once it is spent. It is an endpoint for your own apps: there is no chat page, and it keeps no conversations.
+
+## Enrichment
+
+<Planned title="Summaries, tags and reading views">
+	Summaries, keywords and alt text for imports, cleaned reading views for saved links, and a record of what produced each one so it can be redone with a better model later.
+</Planned>

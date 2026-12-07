@@ -90,7 +90,7 @@ test.describe('Search UI', () => {
     }
   });
 
-  test('should open document modal when clicking result', async ({ page }) => {
+  test('should show the record when clicking a result', async ({ page }) => {
     // Search for something
     const searchInput = page.locator('input[type="search"]');
     await searchInput.fill('test');
@@ -106,9 +106,8 @@ test.describe('Search UI', () => {
     if (await firstResult.isVisible()) {
       await firstResult.click();
 
-      // Modal should appear
-      const modal = page.locator('[role="dialog"], .modal, dialog');
-      await expect(modal.first()).toBeVisible({ timeout: 5000 });
+      // The record opens beside the list
+      await expect(page.locator('.preview h2')).toBeVisible({ timeout: 5000 });
     }
   });
 
@@ -150,9 +149,6 @@ test.describe('Search UI', () => {
   });
 
   test('should be keyboard navigable', async ({ page }) => {
-    // Tab to focus search input
-    await page.keyboard.press('Tab');
-
     const searchInput = page.locator('input[type="search"]');
 
     // Search input should be focusable (it has autofocus)
@@ -179,7 +175,187 @@ test.describe('Search UI', () => {
   });
 });
 
+test.describe('Search state', () => {
+  const searched = (page: import('@playwright/test').Page, part: string) =>
+    page.waitForResponse(r => r.url().includes('/api/search') && r.url().includes(part) && r.status() === 200);
+
+  test('keeps the query, filters and sort in the address bar', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForResponse(r => r.url().includes('/api/stats'));
+    let done = searched(page, 'q=sourdough');
+    await page.locator('input[type="search"]').fill('sourdough');
+    await done;
+    done = searched(page, 'sources=');
+    await page.getByRole('button', { name: 'Sources' }).click();
+    await page.locator('aside label').first().click();
+    await done;
+    await page.keyboard.press('Escape');
+    done = searched(page, 'sort=newest');
+    await page.getByRole('button', { name: 'Newest' }).click();
+    await done;
+    await expect(page).toHaveURL(/q=sourdough/);
+    await expect(page).toHaveURL(/sources=/);
+    await expect(page).toHaveURL(/sort=newest/);
+
+    // A reload comes back to the same search
+    done = searched(page, 'sort=newest');
+    await page.reload();
+    const url = (await done).url();
+    expect(url).toContain('q=sourdough');
+    expect(url).toContain('sources=');
+    await expect(page.locator('input[type="search"]')).toHaveValue('sourdough');
+    await expect(page.locator('aside label.selected')).toHaveCount(1);
+  });
+
+  test('typing a new query keeps the source filter', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForResponse(r => r.url().includes('/api/stats'));
+    let done = searched(page, 'sources=');
+    await page.getByRole('button', { name: 'Sources' }).click();
+    await page.locator('aside label').first().click();
+    await done;
+    await page.keyboard.press('Escape');
+    done = searched(page, 'q=notes');
+    await page.locator('input[type="search"]').fill('notes');
+    expect((await done).url()).toContain('sources=');
+    await expect(page.locator('aside label.selected')).toHaveCount(1);
+  });
+
+  test('the highlighted result is readable beside the list', async ({ page }) => {
+    await page.goto('/?q=sourdough');
+    const preview = page.locator('.preview');
+    const titleOf = async (n: number) => (await page.locator('.row').nth(n).locator('.col-title').innerText()).replace(/\s*×\d+$/, '');
+    await expect(preview.locator('h2')).toHaveText(await titleOf(0));
+
+    // Arrow keys move the highlight, and the panel follows
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('.row').nth(1)).toHaveClass(/selected/);
+    await expect(preview.locator('h2')).toHaveText(await titleOf(1));
+
+    // So does a click, and the words searched for are marked in the text
+    await page.locator('.row').nth(3).click();
+    await expect(preview.locator('h2')).toHaveText(await titleOf(3));
+    await expect(preview.getByText('Raw record')).toBeVisible();
+  });
+
+  test('a narrow window opens the result over the page', async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 800 });
+    await page.goto('/?q=sourdough');
+    await expect(page.locator('.row').first()).toBeVisible();
+    await expect(page.locator('.preview')).toHaveCount(0);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.locator('h2')).toBeVisible();
+    // Escape closes the record and leaves the search alone
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator('input[type="search"]')).toHaveValue('sourdough');
+  });
+
+  test('results in date order sit under date headings, and repeats fold into one row', async ({ page }) => {
+    await page.goto('/?q=sourdough');
+    await expect(page.locator('.row').first()).toBeVisible();
+    await expect(page.locator('.list .heading')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Newest' }).click();
+    await expect(page.locator('.list .heading').first()).toBeVisible();
+    await page.goto('/?sources=linkedin&q=' + encodeURIComponent('"alex example"'));
+    await expect(page.locator('.row .count').first()).toHaveText(/×\d+/);
+  });
+
+  test('a date range in the address bar narrows the search', async ({ page }) => {
+    const done = searched(page, 'startMonth=2020-01');
+    await page.goto('/?q=sourdough&from=2020-01&to=2021-12');
+    const data = await (await done).json();
+    expect(data.results.length).toBeGreaterThan(0);
+    for (const r of data.results) {
+      expect(new Date(r.ts * 1000).getUTCFullYear()).toBeGreaterThanOrEqual(2020);
+      expect(new Date(r.ts * 1000).getUTCFullYear()).toBeLessThanOrEqual(2021);
+    }
+    await expect(page).toHaveURL(/from=2020-01&to=2021-12/);
+  });
+
+  test('dragging across the timeline narrows the dates, and the chip removes them', async ({ page }) => {
+    await page.goto('/?q=sourdough');
+    const chart = page.locator('.strip .chart');
+    await expect(chart.locator('rect.bar').first()).toBeVisible();
+    const box = (await chart.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.5, box.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.7, box.y + 10, { steps: 4 });
+    await page.mouse.up();
+    await expect(page).toHaveURL(/from=\d{4}-\d{2}&to=\d{4}-\d{2}/);
+    const chip = page.getByRole('button', { name: 'Remove the date range' });
+    await expect(chip).toBeVisible();
+    await chip.click();
+    await expect(page).not.toHaveURL(/from=/);
+    await expect(chip).toHaveCount(0);
+  });
+
+  test('filters read as kinds with counts, and sources sit under their kind', async ({ page }) => {
+    await page.goto('/');
+    const chips = page.getByRole('group', { name: 'Kinds of record' });
+    await expect(chips.getByRole('button', { name: /^All/ })).toHaveAttribute('aria-pressed', 'true');
+    await chips.getByRole('button', { name: /^Notes/ }).click();
+    await expect(page).toHaveURL(/cat=note/);
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(page).not.toHaveURL(/cat=/);
+    await page.getByRole('button', { name: /^Sources/ }).click();
+    await expect(page.locator('aside .facet-group').first()).toBeVisible();
+  });
+
+  test('says so when nothing matches', async ({ page }) => {
+    await page.goto('/?q=zzzzqqqq');
+    await expect(page.locator('.notice')).toContainText('Nothing matches');
+  });
+});
+
 test.describe('Search API', () => {
+  test('punctuation in a query is searched, not read as syntax', async ({ request }) => {
+    for (const q of ['example.com', "don't", 'a@example.com', 'C++', 'what?', '(test', '"sourdough hydration', 'NOT x', '***']) {
+      const response = await request.get(`/api/search?q=${encodeURIComponent(q)}&limit=3`);
+      expect(response.ok(), q).toBeTruthy();
+      expect(Array.isArray((await response.json()).results), q).toBeTruthy();
+    }
+    const dotted = await (await request.get('/api/search?q=example.com&limit=3')).json();
+    expect(dotted.results.length).toBeGreaterThan(0);
+  });
+
+  test('a quoted phrase matches only the exact words', async ({ request }) => {
+    const loose = await (await request.get(`/api/search?q=${encodeURIComponent('sourdough hydr')}&limit=1`)).json();
+    const exact = await (await request.get(`/api/search?q=${encodeURIComponent('"sourdough hydr"')}&limit=1`)).json();
+    expect(loose.total).toBeGreaterThan(0);
+    expect(exact.total).toBe(0);
+  });
+
+  test('oldest first counts only the dated entries it can page through', async ({ request }) => {
+    const newest = await (await request.get('/api/search?q=&sources=lastfm&sort=newest&limit=1')).json();
+    const oldest = await (await request.get('/api/search?q=&sources=lastfm&sort=oldest&limit=1')).json();
+    expect(oldest.total).toBeLessThan(newest.total);
+    const last = await (await request.get(`/api/search?q=&sources=lastfm&sort=oldest&limit=5&offset=${oldest.total - 1}`)).json();
+    expect(last.results).toHaveLength(1);
+    expect(last.hasMore).toBe(false);
+  });
+
+  test('accents typed as combining marks stay in one word', async ({ request }) => {
+    const composed = await (await request.get(`/api/search?q=${encodeURIComponent('sourdough')}&limit=1`)).json();
+    const decomposed = await (await request.get(`/api/search?q=${encodeURIComponent('sourdo\u0301ugh')}&limit=1`)).json();
+    expect(decomposed.total).toBe(composed.total);
+  });
+
+  test('sort orders results by date', async ({ request }) => {
+    const dates = async (params: string) =>
+      (await (await request.get(`/api/search?${params}&limit=20`)).json()).results.map((r: { ts: number }) => r.ts);
+    for (const base of ['q=sourdough', 'q=&recent=1', 'q=&sources=pinboard,safari']) {
+      const newest = await dates(`${base}&sort=newest`);
+      const oldest = await dates(`${base}&sort=oldest`);
+      expect(newest.length, base).toBeGreaterThan(1);
+      expect(newest, base).toEqual([...newest].sort((a, b) => b - a));
+      expect(oldest, base).toEqual([...oldest].sort((a, b) => a - b));
+      expect(oldest[0], base).toBeGreaterThan(0);
+    }
+  });
+
   test('stats endpoint returns valid data', async ({ request }) => {
     const response = await request.get('/api/stats');
     expect(response.ok()).toBeTruthy();

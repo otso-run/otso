@@ -1,42 +1,178 @@
 ---
 title: CLI Commands
-description: Command reference with flags and examples.
+description: Every otso command, with its flags and examples.
 sidebar:
   order: 1
 ---
 
-The `otso` CLI orchestrates imports, publishing, and maintenance.
+import Planned from '../../../components/Planned.astro';
 
-## Global flags
+Inside the repo, run the CLI as `pnpm otso`. The examples below write `otso` for short. `otso --help` prints the same list.
 
-- `--config <file>` – path to config file.
-- `--db <url>` – override database connection.
-- `-v` / `--verbose` – increase logging.
-
-## Subcommands
-
-### `import`
-
-Run a source adapter.
+## The app
 
 ```bash
-otso import github <user>
+otso
 ```
 
-### `publish`
+With no arguments, `otso` opens the [terminal app](/guides/interactive-cli/): Sources, Sync now, Import, Status and log, and Settings.
 
-Publish an existing event.
+## Getting data in
+
+### `otso sources`
+
+Lists every source Otso can bring in and how.
+
+### `otso auth <source>`
+
+Connects an account. It opens the service's setup page, verifies what you enter, and saves it to `~/.otso/config`.
+
+| Flag | What it does |
+| --- | --- |
+| `--logout` | Remove the saved credentials for this source |
+| `--no-open` | Don't open the setup page in a browser |
+
+### `otso sync [sources...]`
+
+Syncs accounts and apps. With no names it runs the sources chosen for this Mac: by default every connected account and every supported app installed here. It then runs `otso index` if anything synced.
+
+| Flag | What it does |
+| --- | --- |
+| `--full` | Ignore saved cursors and fetch everything again |
+| `-i, --index` | Index afterwards (the default, unless index-after-sync is off) |
+| `--no-index` | Don't index afterwards |
+
+### `otso ingest <source> [files...]`
+
+Reads an export. Without a file it explains how to request the archive and opens the page. With a zip or folder it imports it.
 
 ```bash
-otso publish mastodon 1234
+otso ingest twitter ~/Downloads/twitter-archive.zip
+otso ingest google-takeout ~/takeout-extracted
+otso ingest gmail ~/takeout-extracted
 ```
 
-### `webmention send`
+`-i, --index` indexes afterwards.
 
-Send queued Webmentions.
+### `otso import`
 
-## Exit codes
+Opens the guided setup on its own. It's also the Import section of the app.
 
-- `0` – success
-- `1` – generic error
-- `2` – configuration or validation error
+## Indexing
+
+### `otso index`
+
+Builds the event store and the search index from the source databases.
+
+| Flag | What it does |
+| --- | --- |
+| `-s, --source <name>` | Index one `sources.toml` entry only |
+| `--fresh` | Move the current index aside and rebuild from scratch |
+| `--fixtures` | Index the mock data in the repo instead of yours |
+| `--if-changed` | Only index when a sync on any Mac has left changes |
+| `-q, --quiet` | With `--if-changed`, print nothing when there's nothing to do |
+
+## Looking at what you have
+
+### `otso status`
+
+What's connected, how many rows each source holds, and when and from which Mac it last synced.
+
+### `otso log`
+
+Recent sync and index runs, then the sources that are slow or failing.
+
+| Flag | What it does |
+| --- | --- |
+| `-n, --limit <runs>` | How many runs to show (default 10) |
+| `-s, --source <name>` | One source over time |
+| `--kind <kind>` | `sync` or `index` |
+| `--json` | Print the entries as JSON lines |
+
+## Choosing what syncs
+
+### `otso config sources`
+
+Opens the Sources panel. Without a terminal:
+
+```bash
+otso config sources --list
+otso config sources --off timing --on things
+otso config sources --auto timing
+```
+
+### `otso archive [sources...]` and `otso unarchive <sources...>`
+
+Archiving marks a source you no longer use. Its data stays searchable, syncs skip it, and the Coverage page stops flagging it as quiet. With no names, `otso archive` lists what's archived.
+
+## Settings
+
+### `otso config`
+
+Shows where Otso keeps data. Change a setting with `otso config set <key> <value>` and clear it with `otso config unset <key>`.
+
+| Key | What it sets |
+| --- | --- |
+| `sources-dir` | Where the per-source databases live. Can be a network share |
+| `data-dir` | Where the index lives. Keep it on a local disk |
+| `device` | This Mac's name, used for per-Mac sources such as browser history |
+| `index-after-sync` | `on` or `off` |
+| `index-device` | The Mac that holds the index, when several Macs share one archive |
+| `indexer` | Path to the `otso-indexer` binary |
+| `search-url` | The address your phone reaches Otso Search at, for `otso pair` |
+
+## Phones
+
+### `otso pair`
+
+Makes a token for the [Otso API](/reference/apis-endpoints/) and shows a QR code that the Otso app scans. The token is shown once; only a hash of it is stored, in `~/.otso/config/api-tokens.json`.
+
+```bash
+otso config set search-url https://my-mac.example.ts.net:5180   # once
+otso pair --name "My phone"
+otso pair --scopes read          # search only, no archiving
+otso pair --open                 # the Otso app on this Mac: opens it to connect, no code or link
+```
+
+### `otso tokens`
+
+Lists paired phones. `otso tokens revoke <id>` signs one out at its next request.
+
+## Scheduling
+
+### `otso schedule`
+
+Manages background jobs on macOS (launchd agents).
+
+```bash
+otso schedule install                 # sync the chosen sources every hour
+otso schedule install --every 30      # every 30 minutes (5 at least)
+otso schedule install safari helium   # only these sources
+otso schedule status
+otso schedule uninstall
+otso schedule install-watch           # on the Mac that holds the index
+otso schedule uninstall-watch
+```
+
+`--dry-run` prints the job definition instead of installing it. See [Schedule sync](/guides/schedule-sync/).
+
+## Coming from Chronicle
+
+- `otso migrate chronicle` copies working tokens from a chronicle-etl setup. Values are never printed.
+- `otso adopt chronicle --archive <folder>` copies an existing Chronicle archive into the sources folder with Otso's ids, so later syncs continue from it. The original is opened read-only.
+
+## Search from the terminal
+
+Both commands ask Otso Search, at `http://127.0.0.1:5180` unless you pass `--url`. For an Otso Search on another machine, set `OTSO_TOKEN` to a token made there with `otso mcp token`.
+
+```sh
+otso search sourdough                       # "double quotes" match a phrase
+otso search tea --sources safari,notes --from 2024-01 --to 2024-06 --sort newest
+otso day 2019-07-04                         # everything from one day; today if left out
+```
+
+## Placeholders
+
+<Planned title="otso publish">
+	The command exists but only prints a "coming soon" message. To post, use one of the [apps](/reference/apps/compare/).
+</Planned>

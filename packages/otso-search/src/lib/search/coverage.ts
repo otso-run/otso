@@ -1,5 +1,5 @@
 import { statSync } from 'fs';
-import { DB_PATH, getDb } from './fts5';
+import { DB_PATH, query } from './pool';
 
 /**
  * Per-source activity by day, for the coverage view. Days are counted from the
@@ -48,26 +48,38 @@ function cacheKey(): string {
   return parts.join('|');
 }
 
-export function getCoverage(): CoverageResponse {
+let building: { key: string; promise: Promise<CoverageResponse> } | null = null;
+
+export async function getCoverage(): Promise<CoverageResponse> {
   const key = cacheKey();
   if (cached && cached.key === key) return cached.data;
+  // Two people opening the page at once share one rebuild
+  if (building?.key !== key) {
+    const promise = buildCoverage(key).finally(() => {
+      if (building?.promise === promise) building = null;
+    });
+    building = { key, promise };
+  }
+  return building.promise;
+}
 
-  const db = getDb();
-  const rows = db
-    .prepare(
+async function buildCoverage(key: string): Promise<CoverageResponse> {
+  const [rows, undatedRows] = await Promise.all([
+    query<[string, number, number][]>(
       `SELECT source, ts / 86400 AS day, COUNT(*) AS n
        FROM search_entry_map
        WHERE ts > 0
        GROUP BY source, day
-       ORDER BY source, day`
+       ORDER BY source, day`,
+      [],
+      'raw'
+    ),
+    query<[string, number][]>(
+      `SELECT source, COUNT(*) FROM search_entry_map WHERE ts <= 0 GROUP BY source`,
+      [],
+      'raw'
     )
-    .raw()
-    .all() as [string, number, number][];
-
-  const undatedRows = db
-    .prepare(`SELECT source, COUNT(*) FROM search_entry_map WHERE ts <= 0 GROUP BY source`)
-    .raw()
-    .all() as [string, number][];
+  ]);
   const undated = new Map(undatedRows);
 
   const bySource = new Map<string, CoverageSource>();

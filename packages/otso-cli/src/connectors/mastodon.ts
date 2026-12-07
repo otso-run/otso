@@ -1,12 +1,15 @@
 import { EVENTS_TABLE } from '../core/chronicle.js';
-import { HttpError, request } from '../core/http.js';
+import { getJson, HttpError, request } from '../core/http.js';
+import { redirectUri, waitForAuthorizationCode } from '../core/oauth.js';
 import { iso } from '../core/time.js';
 import type { Connector, RunStats } from './types.js';
 import { addStats, htmlToText } from './util.js';
 
 /**
- * Mastodon (any instance) with a personal access token: your own posts and
- * boosts, plus the posts you favourited and bookmarked.
+ * Mastodon (any instance): your own posts and boosts, plus the posts you
+ * favourited and bookmarked. `otso auth mastodon` registers otso as an app on
+ * the instance and signs in through the browser (read-only scope). A token
+ * carried over by `otso migrate chronicle` works too.
  *
  * The first sync pages back through everything the API will give. Later
  * syncs read newest first and stop at the first page with nothing new, so a
@@ -14,6 +17,7 @@ import { addStats, htmlToText } from './util.js';
  */
 
 const PAGE = 40;
+const SCOPES = 'read';
 
 type Kind = 'post' | 'favourite' | 'bookmark';
 
@@ -69,23 +73,52 @@ export const mastodon: Connector = {
   tables: [EVENTS_TABLE],
 
   auth: {
-    setupUrl: 'https://joinmastodon.org/',
+    setupUrl: 'https://docs.joinmastodon.org/user/signup/',
+    browserSignIn: true,
     instructions: [
-      'On your instance, open Preferences > Development > New application.',
-      'Give it the "read" scope, save, and copy "Your access token".',
+      'Enter your instance (for example mastodon.social). otso registers itself there as an app,',
+      'then opens your browser so you can sign in and allow read access.',
     ],
-    fields: [
-      { name: 'instance', label: 'Instance', placeholder: 'mastodon.social' },
-      { name: 'accessToken', label: 'Access token', secret: true },
-    ],
+    fields: [{ name: 'instance', label: 'Instance', placeholder: 'mastodon.social' }],
     async verify(creds) {
-      const res = await request(`${base(creds.instance)}/api/v1/accounts/verify_credentials`, {
+      const root = base(creds.instance);
+      if (!creds.accessToken) {
+        // Register otso on this instance once; the id and secret are kept for next time.
+        if (!creds.clientId || !creds.clientSecret) {
+          const app = await getJson<any>(`${root}/api/v1/apps`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ client_name: 'otso', redirect_uris: redirectUri(), scopes: SCOPES, website: 'https://otso.run' }).toString(),
+          });
+          if (!app?.client_id) throw new Error(`${creds.instance} did not register the app`);
+          creds.clientId = app.client_id;
+          creds.clientSecret = app.client_secret;
+        }
+        const authorize = new URL(`${root}/oauth/authorize`);
+        authorize.search = new URLSearchParams({ client_id: creds.clientId, response_type: 'code', redirect_uri: redirectUri(), scope: SCOPES }).toString();
+        const code = await waitForAuthorizationCode({ authorizeUrl: authorize.toString(), log: console.log });
+        const token = await getJson<any>(`${root}/oauth/token`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            grant_type: 'authorization_code',
+            code,
+            client_id: creds.clientId,
+            client_secret: creds.clientSecret,
+            redirect_uri: redirectUri(),
+            scope: SCOPES,
+          }).toString(),
+        });
+        if (!token?.access_token) throw new Error(`${creds.instance} did not return an access token`);
+        creds.accessToken = token.access_token;
+      }
+      const res = await request(`${root}/api/v1/accounts/verify_credentials`, {
         headers: { Authorization: `Bearer ${creds.accessToken}` },
       });
-      if (!res.ok) throw new Error(`${creds.instance} did not accept the token (HTTP ${res.status})`);
+      if (!res.ok) throw new Error(`${creds.instance} did not accept the sign-in (HTTP ${res.status})`);
       const me = (await res.json()) as any;
       creds.accountId = String(me.id);
-      return `@${me.acct}@${base(creds.instance).slice(8)}`;
+      return `@${me.acct}@${root.slice(8)}`;
     },
   },
 

@@ -2,29 +2,21 @@
 title: Set Up POSSE to Mastodon
 description: Connect and syndicate posts to Mastodon.
 sidebar:
-  order: 3
+  order: 12
+  badge:
+    text: In progress
+    variant: default
+banner:
+  content: |
+    <strong>In progress.</strong> These plugins are built and tested, and run from a checkout of the repository. They aren't on npm yet and haven't been run on a live site from this repository. <a href="/overview/key-capabilities/">See what works today</a>.
 ---
 
-## Connect account
+POSSE means Publish (on your) Own Site, Syndicate Elsewhere. With Otso's publishing plugins your site keeps the original and Mastodon gets a copy that links home.
 
-Run:
+1. Set up a [publishing server](/guides/publishing-server/) with the Micropub, IndieAuth and delivery plugins, and sign in to `/account` with a passkey.
+2. Add `@otso/plugin-syndicate-mastodon` with your instance's address, and deploy.
+3. On `/account`, press **Connect** beside Mastodon and approve on your instance.
+4. In the Otso app, write a note, choose Mastodon as a place to send a copy, and post.
+5. Once your site serves the note, open Mastodon and check that the copy links back to it. The copy's link is saved on your post as `syndication`.
 
-```bash
-otso login mastodon https://mastodon.social
-```
-
-Follow the OAuth flow and store the token.
-
-## Choose kinds
-
-Edit `otsorc.yml`:
-
-```yaml
-posse:
-  mastodon:
-    kinds: [note, photo]
-```
-
-## Test a post
-
-Publish a note and confirm the Mastodon copy links back to your site.
+[Publish to Mastodon](/guides/publish-mastodon/) has the details, including using an access token instead of signing in.

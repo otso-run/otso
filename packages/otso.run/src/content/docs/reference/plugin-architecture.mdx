@@ -1,40 +1,95 @@
 ---
 title: Plugin Architecture
-description: Plugin manifest, lifecycle, and examples.
+description: The plugin kinds, the manifest every plugin declares, and how the apps use plugins without loading code.
 sidebar:
   order: 3
+  badge:
+    text: In progress
+    variant: caution
+banner:
+  content: |
+    <strong>In progress.</strong> The plugin host and the first publishing plugins are built and tested, but nothing here is packaged for install yet. The table below says which kinds exist. <a href="/overview/key-capabilities/">See what works today</a>.
 ---
 
-Otso plugins extend imports, publishers, and enrichers. A plugin is a Node module exporting a manifest and hooks.
+Otso's parts talk to each other over documented protocols, and a plugin is anything that implements one. The core stays in the Otso repository; plugins can live anywhere. The full plan is in [`specs/007-apps-and-plugins`](https://github.com/otso-run/otso/tree/main/specs/007-apps-and-plugins/plan.md).
 
-## Discovery and manifest
+## Three contracts
 
-Plugins are discovered via `package.json` using the `"otso"` field or by loading from the local `plugins/` directory.
+1. **Micropub and IndieAuth, plus extensions**, between the apps and a website. Extensions are written up in [`specs/protocols`](https://github.com/otso-run/otso/tree/main/specs/protocols), starting with syndication threads.
+2. **The Otso API**, between the apps and an Otso server, versioned as [`/api/v1`](/reference/apis-endpoints/): search, timeline, documents, the same day in earlier years, sources and archiving, and capture. Sync status and settings come later.
+3. **The plugin manifest**, one JSON shape for every plugin in any language.
 
-Example manifest:
+## Manifest
 
-```ts
-export const manifest = {
-  name: 'example',
-  version: '1.0.0',
-  hooks: ['import', 'publish']
-};
+```json
+{
+  "id": "syndicate-bluesky",
+  "kind": "syndicator",
+  "version": "1.0.0",
+  "capabilities": ["net:bsky.social", "secrets:read", "posts:read"],
+  "settings": {
+    "handle": { "type": "string", "title": "Bluesky handle" }
+  },
+  "provides": { "syndicateTo": ["bluesky"] }
+}
 ```
 
-## Minimal plugin interface
+The command line, the servers and the apps read the same manifest, so each can show a plugin's settings without knowing the plugin. `capabilities` lists what the plugin may touch, so a host can refuse a plugin that asks for more than it needs.
+
+A TypeScript plugin exports `definePlugin({ manifest, ... })` and is loaded by name from your config. Contract tests ship as `@otso/testkit`, so a plugin outside the repo can prove it behaves like a built-in one.
+
+## Plugin kinds
+
+| Kind | What it does | Built so far |
+| --- | --- | --- |
+| Source | Pulls one service into its own SQLite database. | Today's connectors, not yet as plugins |
+| Projection | Turns source rows into events and search documents. | Today's `sources.toml` queries, not yet as plugins |
+| Store | Reads and writes posts and files: GitHub, a folder, R2, S3. | `@otso/plugin-store-github`, `@otso/plugin-store-files` |
+| Platform | Gives other plugins storage, state, locks and cron on one host: Cloudflare, Vercel, Netlify, Node. | Node and in-memory, in `@otso/core`; Cloudflare Workers (R2, Images, cron) in `@otso/plugin-platform-cloudflare` |
+| Preset | Maps a Microformats post to files for a site generator. | `@otso/plugin-preset-markdown` |
+| Endpoint | Serves a protocol over HTTP. | `@otso/plugin-micropub` (Micropub and its media endpoint), `@otso/plugin-mentions` (your Webmentions, and replies, likes and reposts from Mastodon and Bluesky), `@otso/plugin-newsletter-buttondown` (email signups for a Buttondown newsletter), `@otso/plugin-mcp` (an MCP server for the tools other plugins offer, such as writing posts), `@otso/plugin-chat` (an assistant that answers with a model you choose and can use those same tools) |
+| Syndicator | Sends posts to a network with a link back, and reads replies back. | `@otso/plugin-syndicate-mastodon` and `@otso/plugin-syndicate-bluesky` send posts, photos and threads; both connect by signing in from the account page; `@otso/plugin-mentions` reads replies back |
+| Importer | Brings posts from a network back to your site (PESOS). | `@otso/plugin-import-social` brings in Mastodon and Bluesky posts, likes and reposts; importing from account exports is planned |
+| Notifier | Acts on events: send Webmentions, ping WebSub. | `@otso/plugin-delivery` (Webmentions and the delivery queue), `@otso/plugin-websub` |
+| Auth | Issues or checks tokens. | `@otso/plugin-indieauth` is an IndieAuth server you sign in to with a passkey; `@otso/plugin-auth-introspection` checks tokens with a server you run elsewhere |
+| App feature | A module built into the apps. | Publishing, and the archive and capture screens for a paired Otso server, in the apps |
+
+## Putting plugins together
+
+A kit is a function, not a server. You give it your site's address, a platform and a list of plugins, and mount it in whatever serves your site:
 
 ```ts
-import type { ImportHook } from 'otso';
+import { createKit } from '@otso/core';
+import { nodePlatform } from '@otso/core/node';
+import micropub from '@otso/plugin-micropub';
+import markdownPreset from '@otso/plugin-preset-markdown';
+import filesStore from '@otso/plugin-store-files';
+import introspectionAuth from '@otso/plugin-auth-introspection';
 
-export const importHook: ImportHook = async (ctx) => {
-  // fetch data and yield events
-};
+const kit = await createKit({
+  me: 'https://example.com/',
+  timeZone: 'Europe/Helsinki',
+  platform: nodePlatform({ dataDir: '/var/lib/otso' }),
+  plugins: [
+    markdownPreset(),
+    introspectionAuth({ endpoint: 'https://auth.example.com/introspect' }),
+    filesStore({ dir: '/srv/site/content' }),
+    micropub(),
+  ],
+});
+
+const response = await kit.fetch(request); // undefined when no plugin serves the path
+await kit.scheduled();                     // run from cron, for plugins with tasks
 ```
 
-Hook functions receive a context with logging, storage, and config helpers.
+On Cloudflare Workers, `cloudflareWorker` from `@otso/plugin-platform-cloudflare` wraps the same configuration as a Worker's `fetch` and `scheduled` handlers, with an R2 bucket for storage.
 
-## Examples and testing
+Plugins find each other through named slots (the content store, the token check, the media store), so the Micropub plugin works with any store or auth plugin. The packages aren't on npm yet; they run from a checkout of the repository.
 
-- Use `pnpm link` during development.
-- Provide fixtures for APIs and run `pnpm test` inside your plugin repo.
-- See `@otso/import-github` for a real world example.
+## Plugins in the apps
+
+App stores don't allow apps to download and run code, so the apps have no plugins to install. Each app feature is built in, and turns on when the website or Otso server you connect advertises it: Micropub `q=config` for publishing features, and the Otso API for search and archive features.
+
+## What stays out of plugins
+
+Your domain, handles, time zone, accounts and client IDs are settings in your own config, never code in a plugin or in the repo.

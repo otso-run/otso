@@ -1,29 +1,40 @@
 ---
 title: Publish via Micropub
-description: Configure Micropub and publish to your site.
+description: Post to your own website from the Otso app, and what's planned for publishing from the command line.
 sidebar:
-  order: 1
+  order: 20
+  badge:
+    text: In progress
+    variant: default
+banner:
+  content: |
+    <strong>In progress.</strong> The Otso app can post to your site when you build it from source. Publishing from the command line is planned. <a href="/overview/key-capabilities/">See what works today</a>.
 ---
 
-## IndieAuth
+import Planned from '../../../components/Planned.astro';
 
-1. Ensure your site advertises IndieAuth endpoints.
-2. Run `otso login <micropub-endpoint>` to obtain a token.
+Micropub is the standard way for an app to post to your own website, and IndieAuth is how you sign in with your domain. Many site setups support both, including WordPress with the IndieWeb plugins, Micro.blog and Known.
 
-## Configure endpoint
+## Check your site
 
-Set the token and endpoint in `otsorc.yml`:
+Your site's home page needs to advertise its endpoints:
 
-```yaml
-micropub:
-  endpoint: https://example.com/micropub
-  token: $INDIEAUTH_TOKEN
+```html
+<link rel="authorization_endpoint" href="https://example.com/auth">
+<link rel="token_endpoint" href="https://example.com/token">
+<link rel="micropub" href="https://example.com/micropub">
 ```
 
-## Publish
+A site whose server answers `q=config` with a `media-endpoint` can take photos and voice notes too.
 
-```bash
-otso publish note.md
-```
+## Post from the app
 
-Otso sends a Micropub create request with content and media. Responses include the canonical URL which becomes the event’s permalink.
+1. Build and run the [iPhone app](/reference/apps/ios/) or the [Android app](/reference/apps/android/).
+2. Enter your domain and tap **Sign In**. The app finds your endpoints and signs in through the system browser. Your IndieAuth server will show the app as [Otso](/app/).
+3. Write a note and tap **Post**. The app sends a Micropub create request and opens the new post's URL.
+
+If your site only issues tokens by hand, choose **Use an Access Token** instead.
+
+<Planned title="Publish from the command line">
+	`otso publish note.md` to send a post from a file, with the token stored in `~/.otso/config` like other credentials, and the new post's URL recorded in your archive.
+</Planned>

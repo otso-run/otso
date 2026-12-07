@@ -58,7 +58,7 @@ test.describe('Phone layout', () => {
   test('opens a result in a bottom sheet', async ({ page }) => {
     await page.locator('.row').first().tap();
     const dialog = page.getByRole('dialog');
-    await expect(dialog.locator('.summary h2')).toBeVisible();
+    await expect(dialog.locator('h2')).toBeVisible();
     await dialog.getByRole('button', { name: 'Close' }).tap();
     await expect(dialog).toBeHidden();
   });
@@ -96,6 +96,7 @@ test.describe('Coverage on a phone', () => {
   });
 
   test('a tap on a lane name opens its gaps', async ({ page }) => {
+    await page.getByRole('button', { name: 'Expand all' }).tap();
     await page.locator('.lanes > .lane:not(.group) .lane-label').first().tap();
     await expect(page.locator('.details')).toHaveCount(1);
   });

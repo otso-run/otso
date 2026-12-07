@@ -16,6 +16,8 @@ export interface Lane {
   gaps: Gap[];
   /** For a category lane: the sources merged into it */
   members?: string[];
+  /** A few records dated long before the rest, left off the timeline */
+  strays?: { count: number; firstDay: number; lastDay: number };
 }
 
 export interface Gap {
@@ -66,6 +68,37 @@ function findGaps(days: Int32Array): Gap[] {
   }
   sortGaps(gaps);
   return gaps;
+}
+
+const STRAY_GAP_DAYS = 3 * 365;
+
+/**
+ * Leaves out a handful of records dated years before everything else: a note
+ * with a broken timestamp, a birthday that repeats from the year you were
+ * born. Otherwise one record from 1970 makes a source look fifty years old
+ * and mostly empty. They are counted in `strays` so the page can say so.
+ */
+export function trimStrays(lane: Lane): Lane {
+  const few = Math.max(3, lane.total * 0.01);
+  let cut = -1;
+  let seen = 0;
+  for (let i = 0; i < lane.days.length - 1; i++) {
+    seen += lane.counts[i];
+    if (seen > few || seen * 4 >= lane.total) break;
+    if (lane.days[i + 1] - lane.days[i] > STRAY_GAP_DAYS) cut = i;
+  }
+  if (cut < 0) return lane;
+  let count = 0;
+  for (let i = 0; i <= cut; i++) count += lane.counts[i];
+  const days = lane.days.slice(cut + 1);
+  return {
+    ...lane,
+    firstDay: days[0],
+    days,
+    counts: lane.counts.slice(cut + 1),
+    gaps: findGaps(days),
+    strays: { count, firstDay: lane.days[0], lastDay: lane.days[cut] }
+  };
 }
 
 /**

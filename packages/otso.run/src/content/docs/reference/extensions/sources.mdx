@@ -1,76 +1,68 @@
 ---
 title: Sources
-description: Import, sync, and syndication coverage for common services.
+description: Every source Otso can bring in today, and the ones that are planned.
 sidebar:
   order: 1
 ---
 
-Otso connects to many services. The table below summarizes which actions are possible for each source.
+import SourceGrid from '../../../../components/SourceGrid.astro';
+import { shipped, notYet, HOW } from '../../../../data/sources';
 
-- `✅` – supported
-- `🟡` – partial or limited support
-- `❌` – not available
+Otso brings in {shipped.length} sources today. Each one writes to its own SQLite database, and each has queries in [`sources.toml`](/reference/sources-toml/) that turn its rows into search entries.
 
-| Source | Category | Import | Sync (PESOS) | Syndication (POSSE) |
-| --- | --- | --- | --- | --- |
-| 23andMe | Health | ✅ | ❌ | ❌ |
-| Apple Health | Health | ✅ | ❌ | ❌ |
-| Apple Notes | Notes | ✅ | ❌ | ❌ |
-| Apple Photos | Photos | ✅ | ❌ | ❌ |
-| Apple Podcasts | Podcast | ✅ | ❌ | ❌ |
-| Bluesky (ATProto) | Social | 🟡 | ✅ | ✅ |
-| Browser History | Browser | ✅ | ❌ | ❌ |
-| Discord | Messaging | ✅ | 🟡 | ❌ |
-| Email (IMAP/mbox) | Email | ✅ | ❌ | ❌ |
-| Evernote | Notes | ✅ | ❌ | ❌ |
-| Fitbit | Fitness | ✅ | ❌ | ❌ |
-| Flickr | Photos | ✅ | 🟡 | ✅ |
-| Foursquare / Swarm | Location | ✅ | 🟡 | ❌ |
-| Ghost | Blog | ✅ | 🟡 | ✅ |
-| GitHub | Code | ✅ | ✅ | ✅ |
-| GitLab | Code | ✅ | 🟡 | 🟡 |
-| Gmail | Email | ✅ | ❌ | ❌ |
-| Google Calendar | Calendar | ✅ | ❌ | ❌ |
-| Google Drive | Files | ✅ | ❌ | ❌ |
-| Google Location History | Location | ✅ | ❌ | ❌ |
-| Google Photos | Photos | ✅ | ❌ | ❌ |
-| Google Takeout | Export | ✅ | ❌ | ❌ |
-| Goodreads | Books | ✅ | ❌ | ❌ |
-| Hacker News | Social | ✅ | ❌ | ❌ |
-| Hypothesis | Annotations | ✅ | ❌ | ❌ |
-| iCal / ICS | Calendar | ✅ | ✅ | ❌ |
-| iMessage | Messaging | ✅ | ❌ | ❌ |
-| iNaturalist | Science | ✅ | ❌ | ❌ |
-| Instapaper | Reading | ✅ | ❌ | ❌ |
-| Instagram | Social | ✅ | ❌ | 🟡 |
-| Kindle | Books | ✅ | ❌ | ❌ |
-| Kobo | Books | ✅ | ❌ | ❌ |
-| Last.fm | Music | ✅ | ❌ | ❌ |
-| Matrix | Messaging | 🟡 | ✅ | ✅ |
-| Mastodon / Fediverse | Social | 🟡 | ✅ | ✅ |
-| Medium | Blog | ✅ | ❌ | ✅ |
-| Micro.blog | Blog | ✅ | 🟡 | ✅ |
-| Notion | Notes | ✅ | 🟡 | ❌ |
-| Obsidian / Markdown | Notes | ✅ | ✅ | ✅ |
-| Overcast | Podcast | ✅ | ❌ | ❌ |
-| Pinboard | Bookmarks | ✅ | ✅ | ❌ |
-| Pocket | Bookmarks | ✅ | 🟡 | ❌ |
-| Polar | Fitness | ✅ | ❌ | ❌ |
-| Raindrop.io | Bookmarks | ✅ | ✅ | ❌ |
-| Readwise | Reading | ✅ | ✅ | ❌ |
-| Reddit | Social | ✅ | ❌ | ❌ |
-| Safari | Browser | ✅ | ❌ | ❌ |
-| Shell | System | ✅ | ❌ | ❌ |
-| Signal | Messaging | ✅ | ❌ | ❌ |
-| Slack | Messaging | ✅ | 🟡 | ❌ |
-| Spotify | Music | ✅ | ❌ | ❌ |
-| Stack Overflow | Q&A | ✅ | 🟡 | ❌ |
-| Strava | Fitness | ✅ | ✅ | ✅ |
-| Telegram | Messaging | ✅ | ❌ | ❌ |
-| Threads (Meta) | Social | ❌ | ❌ | 🟡 |
-| Twitter / X | Social | ✅ | ❌ | 🟡 |
-| Vimeo | Video | ✅ | 🟡 | ✅ |
-| WhatsApp | Messaging | ✅ | ❌ | ❌ |
-| WordPress | Blog | ✅ | ✅ | ✅ |
-| YouTube | Video | ✅ | 🟡 | ✅ |
-| Zulip | Messaging | ✅ | ❌ | ❌ |
+<SourceGrid />
+
+## Sources that work today
+
+<table>
+	<thead>
+		<tr><th>Source</th><th>Kind</th><th>What it brings in</th><th>Command</th></tr>
+	</thead>
+	<tbody>
+		{shipped.map((x) => (
+			<tr>
+				<td>{x.name}</td>
+				<td>{HOW[x.how].title}</td>
+				<td>{x.what}</td>
+				<td><code>{x.how === 'export' ? `otso ingest ${x.id}` : `otso sync ${x.id}`}</code></td>
+			</tr>
+		))}
+	</tbody>
+</table>
+
+Accounts need `otso auth <source>` once before the first sync. Spotify works both ways: `otso ingest spotify` reads the full listening-history export, and `otso sync spotify` keeps recent plays coming in afterwards.
+
+Safari, Messages, Notes, Photos, Calendar, Reminders and Contacts need Full Disk Access for the terminal you run `otso` from.
+
+Oura signs in through your own registered Oura app (personal tokens were retired in December 2025). Bandcamp and Audible have no public API, so they use the same private endpoints as Bandcamp's website and Audible's phone app; they can break without notice. Contacts and reMarkable also read files: `otso ingest contacts <file.vcf>` and `otso ingest remarkable <folder copied off the tablet>`.
+
+### Inside a Google Takeout
+
+`otso ingest google-takeout` turns each product into a source of its own: Search, Chrome, YouTube, Calendar, Chat, Voice, Maps, Gemini, NotebookLM, Keep, Contacts, Blogger, Groups, other My Activity products, Google Photos metadata and Location History points. My Activity can be HTML or JSON. See [Import a Google Takeout](/guides/google-takeout/).
+
+## Planned sources
+
+<div class="otso-planned">
+	<p>None of these work today. Apple Music is in progress; the rest are ideas.</p>
+	<table>
+		<thead>
+			<tr><th>Source</th><th>Kind</th><th>What it would bring in</th><th>Status</th></tr>
+		</thead>
+		<tbody>
+			{notYet.map((x) => (
+				<tr>
+					<td>{x.name}</td>
+					<td>{HOW[x.how].title}</td>
+					<td>{x.what}</td>
+					<td><span class="otso-pill" data-status={x.status}>{x.status}</span></td>
+				</tr>
+			))}
+		</tbody>
+	</table>
+</div>
+
+Publishing back to a service (POSSE) isn't built for any source yet.
+
+## Adding a source
+
+A source is a connector in `packages/otso-cli/src/connectors/`, registered in `index.ts`, plus queries for its tables in `sources.toml`. The tests run each connector's output through the real queries. A plugin interface for sources outside the repo is planned.

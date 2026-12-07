@@ -1,0 +1,9 @@
+---
+/** A small pill that says whether something works today. */
+interface Props {
+        is?: 'shipped' | 'planned' | 'in progress';
+}
+const { is = 'planned' } = Astro.props;
+---
+
+<span class="otso-pill" data-status={is}>{is}</span>

@@ -56,8 +56,22 @@ export interface Settings {
   sync?: Record<string, boolean>;
   /** Run `otso index` after `otso sync` (default true). */
   indexAfterSync?: boolean;
+  /**
+   * The device name of the Mac that holds the index. On every other Mac,
+   * indexing after a sync leaves a change marker on the share for that Mac
+   * instead of building a second index here (see core/changes.ts).
+   */
+  indexDevice?: string;
   /** Obsidian vault folders to sync; defaults to the vaults Obsidian has open. */
   obsidianVaults?: string[];
+  /** Folders searched for git repositories (default ~/GitHub, ~/Developer, ~/Projects, ~/Code, ~/src). */
+  gitRoots?: string[];
+  /** Author emails whose commits the git source keeps (default: your global git user.email). */
+  gitAuthors?: string[];
+  /** reMarkable desktop app data folder, if not the default. */
+  remarkableDir?: string;
+  /** The address phones use to reach Otso Search on this Mac, for `otso pair` (e.g. a tailnet URL). */
+  searchUrl?: string;
 }
 
 export function readSettings(): Settings {

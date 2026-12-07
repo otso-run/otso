@@ -1,0 +1,45 @@
+---
+// Hands the browser back to a reMarkable tablet after IndieAuth sign-in.
+// The tablet's sign-in page adds "~<its address>" to the IndieAuth state; this page sends the
+// browser, with the code and state, to http://<that address>/callback on the local network.
+// Only private network addresses and .local names are accepted, so this page can't be used to
+// send a sign-in code anywhere else. Nothing is stored or sent from here.
+---
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Back to your reMarkable · Otso</title>
+<style>
+  body { font: 18px/1.5 system-ui, sans-serif; max-width: 36em; margin: 4em auto; padding: 0 1em; color: #111; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<h1>Back to your reMarkable</h1>
+<p id="message">Sending you back to the tablet…</p>
+<p><a id="link" hidden>Continue to the tablet</a></p>
+<script is:inline>
+(function () {
+  var params = new URLSearchParams(location.search);
+  var state = params.get('state') || '';
+  var host = state.slice(state.lastIndexOf('~') + 1);
+  var privateHost = /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|[a-z0-9-]+\.local)(:\d{1,5})?$/i;
+  var message = document.getElementById('message');
+  if (state.indexOf('~') < 0 || !privateHost.test(host)) {
+    message.textContent = 'This page finishes signing in on a reMarkable tablet. Start again from the sign-in screen on the tablet.';
+    return;
+  }
+  var target = 'http://' + host + '/callback' + location.search;
+  var link = document.getElementById('link');
+  link.href = target;
+  link.hidden = false;
+  message.textContent = 'If nothing happens, make sure this device is on the same network as the tablet (or the tablet is plugged in by USB), then use the link below.';
+  location.replace(target);
+})();
+</script>
+</body>
+</html>

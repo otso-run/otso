@@ -29,7 +29,7 @@ On macOS, mount the SMB share in Finder with **Go → Connect to Server** and us
 ```sh
 otso_root="$PWD"
 chronicle_checkout="$HOME/GitHub/chronicle"
-share_data="/Volumes/Files/GitHub/chronicle/data"
+share_data="/Volumes/<share>/chronicle/data"
 run_dir="$(mktemp -d /tmp/otso-chronicle.XXXXXX)"
 mkdir -p "$run_dir/chronicle" "$run_dir/data/otso" "$run_dir/data/search"
 printf 'Snapshot directory: %s\n' "$run_dir"
@@ -130,6 +130,21 @@ SQL
 ```
 
 A browser reload reads the running snapshot. Repeat the reindex, conversion, and launch steps when newer normalized data is ready.
+
+## Photos
+
+Apple Photos and Google Photos records show the photo itself: a thumbnail in each result row and a bigger one in the preview. Pictures are made the first time they're shown and kept under `<data-dir>/photos`, so nothing is copied up front.
+
+- **Apple Photos** uses the small JPEGs Photos already keeps inside the library, as they are. Set `applePhotosLibrary` in `~/.otso/config/settings.json` if the library isn't the system one in `~/Pictures`. The library is protected by macOS, so the program that runs Otso Search (`node`) needs Full Disk Access in System Settings > Privacy & Security. Without it, Apple Photos records show no picture.
+- **Google Photos** reads the photos straight out of the Google Takeout zips, wherever they are kept, without unpacking them. Set `googlePhotosTakeout` to the folder holding the zips (or a list of folders):
+
+  ```json
+  { "googlePhotosTakeout": ["/Volumes/<share>/takeout-2026"] }
+  ```
+
+  The first Google photo asked for starts an index of the zips in the background: it reads each zip's table of contents and every photo's JSON sidecar, which takes a while over a network share, and photos appear as their zips are done. Later runs read only zips it hasn't seen. Videos show a still from their first second.
+
+Each picture is served at `/api/photo/<source>/<id>?size=thumb` (360 pixels on the long edge) or `?size=large` (1600). Records from Google Photos open in Google Photos.
 
 ## Coverage
 

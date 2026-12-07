@@ -1,21 +1,71 @@
 ---
-title: iOS
-description: Fast Micropub client for quick capture and offline posting.
+title: iPhone and iPad
+description: The Otso app posts to your own website over Micropub, and searches your Otso archive from the phone.
 sidebar:
   order: 4
+  badge:
+    text: In progress
+    variant: default
+banner:
+  content: |
+    <strong>In progress.</strong> Publishing works when you build the app from source. It isn't in the App Store yet. Searching your archive from the phone is new and early. <a href="/overview/key-capabilities/">See what works today</a>.
 ---
 
-The Otso iOS interface focuses on one-thumb publishing. It stores drafts locally, syncs in the background, and supports the full Micropub post kinds.
+import Planned from '../../../../components/Planned.astro';
+import Status from '../../../../components/Status.astro';
 
-- IndieAuth login with multi-account support.
-- Compose notes, articles, photos, replies, reposts, likes, bookmarks, check-ins, and RSVPs.
-- Local-first engine with SQLite drafts and an outbox queue for retryable sync.
-- Built with Swift and modern SwiftUI patterns.
+The Otso app has two halves, each a tab: **Vault** searches the archive Otso keeps on your Mac, and **Publish** posts to your own website over Micropub. Either works on its own: the first time you open the app, Welcome offers both, and the one you skip can be added later from its tab. On iPhone with iOS 26 a glass bar above the tabs holds the main action, Capture in Vault and New Post in Publish; on iPad and the Mac the tabs become a sidebar and those actions sit in the toolbar. It started as Quill Native, a native app based on the features of Aaron Parecki's [Quill](https://github.com/aaronpk/Quill), and moved into the Otso repository in November 2026. The code is in [`packages/otso-ios`](https://github.com/otso-run/otso/tree/main/packages/otso-ios).
 
-## Share Sheet extension
+## Publishing <Status is="in progress" />
 
-A Share Sheet extension lets any app hand content to Otso. From Safari, Photos, or a reader, choose Otso to queue a draft instantly.
+- Sign in with your domain over IndieAuth, or paste an access token.
+- Notes, photos, replies and RSVPs, articles, bookmarks, likes, reposts, events, reviews, itineraries, code, weight and exercise.
+- Drafts stay on the device. Closing a post keeps it as a draft.
+- **Posts** lists everything on your site with Micropub `q=source` and keeps it on the device for search, grouped into Today, Yesterday, This Week and then by month, with a chip for each kind of post to see only notes, articles or photos. Updates send only what changed.
+- A Markdown option that sends `p3k-content-type: text/markdown`, as Quill does.
+- A share extension that saves text, links and images as drafts, and Shortcuts actions for a new note, a new bookmark and opening a draft.
+- An optional backup of drafts to a GitHub repository you choose. Under Drafts, the app says when they were last backed up, or why the backup failed.
+- iOS 17 or later, and macOS 14 or later on the Mac.
 
-- Accepts text, URLs, images, or files.
-- Prompts for post kind before queuing the item.
-- Works with Shortcuts and App Intents for quick capture flows.
+### On the Mac
+
+The same app runs on the Mac, built with Mac Catalyst: posting, drafts, the archive, the share extension and the widget all work there. On the Mac and on a wide iPad, the Vault and Search show what you open beside the list. ⌘N starts a post, ⇧⌘N captures a thought, ⌘1 and ⌘2 switch between the Vault and Publish, and ⌘F opens Search. To build it, choose **My Mac** in Xcode, or run `scripts/run_on_mac.sh`. To pair it with Otso Search, run `otso pair --open` in Terminal, which opens the app to connect. If Otso Search runs on another Mac, run `otso pair` there and paste the link in **Settings → Otso Server**.
+
+To build it, open `packages/otso-ios/Otso.xcodeproj` in Xcode and run the `Otso` scheme. The [README](https://github.com/otso-run/otso/tree/main/packages/otso-ios#readme) covers signing, tests and the IndieAuth client page.
+
+## Your archive in the app <Status is="in progress" />
+
+The Vault tab connects to Otso Search on your Mac, alongside your website or on its own. Each feature turns on only when the server offers it.
+
+1. On the Mac that runs Otso Search, save the address your phone can reach it at, then pair:
+
+   ```sh
+   otso config set search-url https://my-mac.example.ts.net:5180
+   otso pair
+   ```
+
+2. In the app, choose **Pair with otso** (on Welcome, or in the Vault tab), then scan the code it shows or paste the link it prints, and confirm. You can also scan the code with the Camera app, or paste the link in **Settings → Otso Server**.
+
+`otso pair` makes a new token for the phone. Only a hash of it stays on the Mac, and the phone keeps it in the Keychain. Nothing goes through a cloud service: the phone talks straight to your Mac, so it needs to reach that address, for example over [Tailscale](https://tailscale.com/). `otso tokens` lists paired phones, and `otso tokens revoke <id>` removes one.
+
+- **Search** everything Otso has saved from the Search tab, with matches highlighted, and open any entry in full, with what else happened around the same time and a link to that day. Chips above the results narrow them to one source, a timeline of matches per month narrows them to a month, and Newest or Oldest lists them by day.
+- **Today** at the top of the Vault: what each of your busiest sources recorded so far today, and below On This Day, yesterday's last few records.
+- **On this day**: the same day in earlier years, across all your sources.
+- **A day** in full: open Today, See All under Yesterday, or See All under an earlier year to list everything from that day in the order it happened, and step to the day before or after with the arrows (⌘[ and ⌘] on a keyboard). This needs an Otso Search that offers `GET /api/v1/day`.
+- **Sources**: how much each source holds, its date range, when it last synced and whether that failed, grouped like the coverage page (Listening, Messages, Browsing and so on). Sources whose last sync failed or that have had nothing new for a month are listed first, under Needs Attention.
+- **Archive** a source you've stopped using, if the phone was paired with the archive scope (the default).
+- **Sync** your Mac from Sources: Sync Now runs `otso sync` on the Mac that runs Otso Search and shows how it went, and Sync Automatically sets how often that Mac syncs, from every 15 minutes to once a day. This needs the sync scope, which `otso pair` grants by default; pair again if the phone was paired before it existed.
+- **Capture** a note, a link, a photo or a voice note into your archive without posting it: tap Capture in the Vault, or Save to Vault in the share sheet from any app. Voice notes are kept with their transcript. Captures go to a `capture` source on your Mac and show up in search after the next index run, within about a minute when `otso schedule install-watch` is set up.
+- **Offline**: the app keeps today's earlier years, your recent searches and the entries you opened, and shows them with an Offline note when your Mac can't be reached. Unpairing deletes them.
+- **On This Day widget** for the Home Screen and Lock Screen: something from this day in an earlier year. Tap it to open the Vault.
+
+The app talks to the [Otso API](/reference/apis-endpoints/).
+
+<div class="otso-planned-grid">
+	<Planned title="Choose sources per Mac">
+		Pick which sources each Mac syncs from the phone, as `otso` does on the Mac.
+	</Planned>
+	<Planned title="Your phone as a source">
+		Health data, places you visited and photo metadata, each opted in separately.
+	</Planned>
+</div>

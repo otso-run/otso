@@ -12,9 +12,9 @@ A bare `otso` in a terminal opens the otso app. Its home screen leads to **Sourc
 
 | Kind | Sources | What you do |
 | --- | --- | --- |
-| API | Are.na, Readwise, Pinboard, Last.fm, GitHub | `otso auth <source>` once (the token is verified, then saved to `~/.otso/config`), then `otso sync <source>` whenever you like |
-| Export | Spotify, Apple Music, Claude, LinkedIn, Twitter/X, Google Takeout, Gmail (plus Pinboard JSON and Last.fm CSV) | `otso ingest <source>` shows how to request the archive and opens the page; when it arrives, `otso ingest <source> ~/Downloads/<file>` |
-| Local | Safari, Helium, Messages, Apple Notes, Apple Photos, Apple Podcasts, Things 3, Timing | `otso sync <source>` reads a temporary copy of the app's database. Safari, Messages, Notes and Photos need Full Disk Access for your terminal |
+| API | Are.na, Readwise, Pinboard, Last.fm, GitHub, Oura, Loomio, Lunch Money, RescueTime, Zulip, Micro.blog, Fastmail (JMAP); unofficial: Bandcamp, Audible | `otso auth <source>` once (the token is verified, then saved to `~/.otso/config`), then `otso sync <source>` whenever you like |
+| Export | Spotify, Apple Music, Claude, ChatGPT, LinkedIn, Twitter/X, Google Takeout, Gmail, Facebook, Facebook Messenger, Apple privacy export, 23andMe (plus Pinboard JSON, Last.fm CSV, vCard files and reMarkable folders) | `otso ingest <source>` shows how to request the archive and opens the page; when it arrives, `otso ingest <source> ~/Downloads/<file>` |
+| Local | Safari, Helium, Messages, Apple Notes, Apple Photos, Apple Podcasts, Things 3, Timing, Contacts, coding agents (Claude Code, Codex, Gemini CLI), Git, reMarkable | `otso sync <source>` reads a temporary copy of the app's database. Safari, Messages, Notes and Photos need Full Disk Access for your terminal |
 
 `otso import` opens the guided setup on its own; it's also the app's Import section.
 
@@ -51,8 +51,9 @@ otso ingest gmail ~/takeout-extracted            # Takeout/Mail/*.mbox, streamed
 | Blogger | `blogger` | posts, pages and comments, drafts included |
 | Groups | `google-groups` | messages from any `.mbox` under `Groups/` |
 | Google Photos | `googlephotos` | the JSON sidecars only: title, description, people, albums, place. Photos and videos are never read, so the media can be left out when unzipping |
+| Location History (Timeline) | `google-location` | raw points from `Records.json` or the phone's `Timeline.json`, kept one every two minutes unless you moved; one search entry per day |
 
-Choose JSON for My Activity under "Multiple formats"; the HTML version can't be read. Drive file contents aren't imported. Things without a date of their own (saved lists, labeled places, NotebookLM files, most contacts) are dated by their file time in the export.
+My Activity and YouTube history are read as JSON or HTML (Takeout's default); where both are there, JSON wins. Drive file contents aren't imported. Things without a date of their own (saved lists, labeled places, NotebookLM files, most contacts) are dated by their file time in the export.
 
 ## Where things go
 
@@ -150,9 +151,47 @@ pnpm otso schedule status
 pnpm otso schedule uninstall
 ```
 
-Without source names, each run reads the current choices, so changes in `otso config sources` apply from the next run without reinstalling. Runs are logged to `~/Library/Logs/otso/sync.log`. Indexing follows the index-after-sync setting; on a Mac that doesn't hold the index, turn it off there (or install with `--no-index`). Safari, Messages, Notes and Photos need Full Disk Access for the `bun` binary the agent runs (install prints its path).
+Without source names, each run reads the current choices, so changes in `otso config sources` apply from the next run without reinstalling. Runs are logged to `~/Library/Logs/otso/sync.log`. Indexing follows the index-after-sync setting; on a Mac that doesn't hold the index, set `index-device` (below) instead of turning it off. Safari, Messages, Notes and Photos need Full Disk Access for the `bun` binary the agent runs (install prints its path).
+
+### Several Macs, one index
+
+When several Macs sync into one shared sources folder and one of them holds the search index, the others can tell it when there's something new. By default every Mac indexes for itself, and nothing below happens until you set it up.
+
+1. On the Mac that holds the index, install the watch agent. Every minute it checks for changes from any Mac and indexes only when it finds some:
+
+   ```bash
+   pnpm otso schedule install-watch
+   ```
+
+   It prints this Mac's device name (also shown by `otso config`).
+
+2. On each other Mac, name that Mac as the index device:
+
+   ```bash
+   pnpm otso config set index-device <device name from step 1>
+   ```
+
+After that, a sync on any Mac that stores rows writes a small marker for its own device in `<sources-dir>/.otso/changes/`. On the other Macs, indexing after a sync leaves that marker instead of building a second index, and the indexing Mac re-indexes within about a minute. Only one index run happens at a time on the indexing Mac: when the watch agent, the hourly `sync --index` and a manual `otso index` overlap, the later one skips and its changes are picked up on the next check. `otso index --if-changed` is the check the agent runs, and `otso schedule status` shows whether the agent is loaded. Its log is `~/Library/Logs/otso/index-watch.log`. To stop, run `otso schedule uninstall-watch` and `otso config unset index-device`.
 
 For non-interactive auth, set the credential fields as environment variables, for example `OTSO_ARENA_ACCESS_TOKEN`, `OTSO_LASTFM_USERNAME` and `OTSO_LASTFM_API_KEY`.
+
+## Searching from the terminal and from AI clients
+
+With Otso Search running on this Mac, `otso search` and `otso day` read your archive from the terminal:
+
+```sh
+otso search sourdough --sources notes,safari --from 2020-01
+otso search '"bread machine"' --sort oldest
+otso day 2019-07-04
+```
+
+`otso mcp` is an [MCP](https://modelcontextprotocol.io/) server on stdin and stdout with the same tools, for AI clients that start a command. It passes each message to Otso Search's `/mcp`, so the tools, scopes and answers are the ones there (see `packages/plugin-archive`). On the Mac that runs Otso Search it uses a read-only token of its own, kept in `~/.otso/config/local-token` and listed by `otso tokens` as "This Mac (CLI)", so the client's config holds no secret:
+
+```json
+{ "mcpServers": { "otso": { "command": "/opt/homebrew/bin/bun", "args": ["/path/to/otso/packages/otso-cli/bin/otso.ts", "mcp"] } } }
+```
+
+For a client on another device, `otso mcp token` makes a token (read-only unless you pass `--scopes read,capture`) and prints the setup for Claude Code over HTTP and for Claude Desktop through `otso mcp --url <server>` with `OTSO_TOKEN` set. Revoke it with `otso tokens revoke <id>`.
 
 ## Adding a source
 

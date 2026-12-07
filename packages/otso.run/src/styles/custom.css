@@ -14,3 +14,216 @@
                 outline-offset: 0.125rem;
         }
 }
+
+/* ---- Shipped vs planned ------------------------------------------------ */
+
+:root {
+        --otso-planned-fg: var(--sl-color-gray-3);
+        --otso-planned-border: var(--sl-color-gray-5);
+        --otso-shipped: #34d399;
+}
+
+:root[data-theme='light'] {
+        --otso-shipped: #047857;
+}
+
+.otso-pill {
+        display: inline-block;
+        font-family: var(--sl-font-mono);
+        font-size: 0.6875rem;
+        line-height: 1;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        padding: 0.25rem 0.45rem;
+        border-radius: 999px;
+        border: 1px solid var(--otso-planned-border);
+        color: var(--otso-planned-fg);
+        white-space: nowrap;
+        vertical-align: middle;
+}
+
+.otso-pill[data-status='shipped'] {
+        color: var(--otso-shipped);
+        border-color: color-mix(in srgb, var(--otso-shipped) 50%, transparent);
+}
+
+.otso-pill[data-status='planned'],
+.otso-pill[data-status='in progress'] {
+        border-style: dashed;
+}
+
+/* A block describing something that doesn't exist yet. */
+.otso-planned {
+        position: relative;
+        border: 1px dashed var(--otso-planned-border);
+        border-radius: 0.5rem;
+        padding: 1rem 1.25rem;
+        color: var(--otso-planned-fg);
+        background: repeating-linear-gradient(
+                135deg,
+                transparent 0 10px,
+                color-mix(in srgb, var(--sl-color-gray-5) 22%, transparent) 10px 11px
+        );
+}
+
+.otso-planned :is(h2, h3, h4, strong, code, a) {
+        color: var(--otso-planned-fg);
+}
+
+.otso-planned > .otso-planned-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        margin-bottom: 0.5rem;
+}
+
+.otso-planned > .otso-planned-head .otso-planned-title {
+        font-weight: 600;
+        font-size: var(--sl-text-h5);
+        color: var(--sl-color-gray-2);
+}
+
+.otso-planned-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+        gap: 1rem;
+}
+
+.otso-planned-grid > .otso-planned {
+        margin-top: 0;
+}
+
+/* Pages about planned features carry a banner; mute the whole page so it
+   can't be mistaken for documentation of something that works. */
+.sl-banner {
+        background: var(--sl-color-gray-6);
+        color: var(--sl-color-gray-2);
+        border-bottom: 1px dashed var(--otso-planned-border);
+}
+
+.sl-banner a {
+        color: inherit;
+}
+
+body:has(.sl-banner) main :is(.sl-markdown-content, h1#_top) {
+        color: var(--otso-planned-fg);
+}
+
+body:has(.sl-banner) main .sl-markdown-content :is(h2, h3, h4, strong, th, a, code) {
+        color: var(--otso-planned-fg);
+}
+
+body:has(.sl-banner) main .sl-markdown-content :is(.expressive-code, pre, table, .mermaid, img) {
+        opacity: 0.55;
+        filter: grayscale(1);
+}
+
+/* Sidebar entries with a badge are planned pages. */
+.sidebar-content a:has(.sl-badge) {
+        color: var(--sl-color-gray-4);
+}
+
+.sidebar-content a .sl-badge {
+        background: transparent;
+        border: 1px dashed var(--otso-planned-border);
+        color: var(--sl-color-gray-3);
+        font-weight: 400;
+}
+
+/* ---- Homepage ---------------------------------------------------------- */
+
+.otso-kicker {
+        font-family: var(--sl-font-mono);
+        font-size: 0.75rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--sl-color-gray-3);
+        margin-bottom: -0.5rem;
+}
+
+.otso-split {
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        gap: 2rem;
+        align-items: center;
+}
+
+.otso-split > * {
+        margin-top: 0 !important;
+}
+
+.otso-split.flip {
+        grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+}
+
+.otso-split.flip > :first-child {
+        order: 2;
+}
+
+@media (max-width: 50rem) {
+        .otso-split,
+        .otso-split.flip {
+                grid-template-columns: minmax(0, 1fr);
+        }
+        .otso-split.flip > :first-child {
+                order: 0;
+        }
+}
+
+.otso-frame {
+        border: 1px solid var(--sl-color-gray-5);
+        border-radius: 0.6rem;
+        background: #141416;
+        color: #d4d4d8;
+        overflow: hidden;
+        font-family: var(--sl-font-mono);
+        font-size: 0.75rem;
+        line-height: 1.5;
+}
+
+.otso-frame-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding: 0.45rem 0.75rem;
+        border-bottom: 1px solid #27272a;
+        color: #a1a1aa;
+        font-size: 0.6875rem;
+}
+
+.otso-frame-bar .otso-sample {
+        border: 1px solid #3f3f46;
+        border-radius: 999px;
+        padding: 0.05rem 0.5rem;
+        color: #a1a1aa;
+        white-space: nowrap;
+}
+
+.otso-frame-body {
+        padding: 0.75rem;
+        overflow-x: auto;
+}
+
+.otso-planned.not-content p {
+        margin: 0;
+}
+
+.otso-planned.not-content code {
+        font-size: 0.85em;
+}
+
+.otso-planned-grid,
+.otso-split,
+.otso-kicker {
+        margin-top: 1.5rem;
+}
+
+.otso-kicker {
+        margin-top: 3rem;
+}
+
+.sl-markdown-content td code {
+        white-space: nowrap;
+}

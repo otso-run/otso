@@ -121,3 +121,17 @@ data/meilisearch/
 
 # Allow specific docs assets within package public folders
 !packages/otso.run/public/robots.txt
+
+# iOS and Android apps (packages/otso-ios, packages/otso-android)
+xcuserdata/
+.build/
+__pycache__/
+packages/otso-ios/Config/Signing.local.xcconfig
+*.p12
+*.mobileprovision
+*.provisionprofile
+*.ipa
+*.xcarchive/
+*.xcresult/
+*.jks
+*.keystore

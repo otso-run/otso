@@ -1,0 +1,10 @@
+// Device signing is machine-local. See Signing.local.example.xcconfig.
+CODE_SIGN_STYLE = Automatic
+REGISTER_APP_GROUPS = YES
+// The public page that identifies this app to IndieAuth servers (/app/ on the otso.run site, packages/otso.run).
+// A fork should point this at a page it hosts. "/$()/" keeps "//" from starting a comment.
+OTSO_CLIENT_ID = https:/$()/www.otso.run/app/
+// The public client ID of Otso's GitHub OAuth app (otso-run org, Device Flow enabled), for Settings → Drafts on GitHub.
+// A fork should set its own in Signing.local.xcconfig. Empty means people sign in with a token instead. Client IDs are not secret; no client secret is used.
+OTSO_GITHUB_CLIENT_ID = Ov23liFMoaYNJoaP3dUF
+#include? "Signing.local.xcconfig"

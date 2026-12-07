@@ -1,0 +1,54 @@
+---
+title: Import a Google Takeout
+description: Bring Search, Chrome, YouTube, Maps, Chat, Keep, Gmail and more into Otso from a Google Takeout.
+sidebar:
+  order: 5
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+<Steps>
+
+1. **Request the export** at [takeout.google.com](https://takeout.google.com). My Activity and YouTube history can be HTML (the default) or JSON; both work. Tick Location History (Timeline) too if you want the raw points.
+
+2. **Unzip every part into one folder.** A Takeout arrives as many zips, and they merge into a single `Takeout/` tree. You can leave out Drive, YouTube videos and the photos themselves.
+
+3. **Import it.**
+
+   ```bash
+   otso ingest google-takeout ~/takeout-extracted
+   otso ingest gmail ~/takeout-extracted
+   otso index
+   ```
+
+</Steps>
+
+Passing the folder, not the zips, means Otso doesn't keep a second copy of a very large archive.
+
+## What becomes searchable
+
+| Takeout product | Source in Otso | What's indexed |
+| --- | --- | --- |
+| My Activity, Search | `google-search` | Searches |
+| Chrome | `chrome` | Browser history |
+| YouTube and YouTube Music | `youtube` | Watch history |
+| Calendar | `gcal` | Events |
+| Mail | `gmail` | Subject, people, text, attachment names, labels. Spam is left out |
+| Google Chat | `google-chat` | One entry per message |
+| Voice | `google-voice` | Texts, calls, voicemail transcripts |
+| Maps, Saved, Timeline | `google-maps` | Starred places, reviews, saved lists, Timeline visits |
+| My Activity, Gemini | `gemini` | Prompts and replies |
+| NotebookLM | `notebooklm` | Notes, chats and text sources per notebook |
+| My Activity, other products | `google-activity` | Maps, Discover, Image Search, Play, News and so on |
+| Keep | `google-keep` | Notes and checklists |
+| Contacts | `google-contacts` | One entry per person |
+| Blogger | `blogger` | Posts, pages and comments |
+| Groups | `google-groups` | Messages |
+| Google Photos | `googlephotos` | Titles, descriptions, people, albums and places. Never the photos |
+| Location History (`Records.json`, or the phone's `Timeline.json`) | `google-location` | One entry per day; points are kept one every two minutes unless you moved |
+
+## Limits
+
+- Drive file contents aren't imported.
+- Mail is streamed, so a mailbox of tens of GB is fine. Message text is capped at 32 KB per message.
+- Things without a date of their own, such as saved lists and most contacts, are dated by their file time in the export.

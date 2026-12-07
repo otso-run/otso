@@ -93,4 +93,31 @@ describe('apple calendar', () => {
       restore.close();
     }
   });
+  test('with several Macs, one Mac never removes events only another Mac has', async () => {
+    const { sources } = sandbox();
+    const prev = process.env.OTSO_DEVICE;
+    const titles = () => runTomlQueries('apple-calendar', sources).map((r: any) => r.title).sort();
+    try {
+      process.env.OTSO_DEVICE = 'mac-a';
+      await runSync('apple-calendar');
+      const db = new Database(dbPath);
+      db.exec('DELETE FROM CalendarItem WHERE ROWID = 1');
+      db.close();
+      // A second Mac whose Calendar never had Coffee leaves it alone.
+      process.env.OTSO_DEVICE = 'mac-b';
+      await runSync('apple-calendar');
+      expect(titles()).toEqual(['Coffee', 'Standup', 'Standup', 'Standup']);
+      // The Mac that had it removes it once its own Calendar loses it.
+      process.env.OTSO_DEVICE = 'mac-a';
+      await runSync('apple-calendar');
+      expect(titles()).toEqual(['Standup', 'Standup', 'Standup']);
+    } finally {
+      if (prev === undefined) delete process.env.OTSO_DEVICE;
+      else process.env.OTSO_DEVICE = prev;
+      const restore = new Database(dbPath);
+      const t = apple('2024-01-03T18:40:00Z');
+      restore.prepare('INSERT INTO CalendarItem VALUES (1, ?, 1, ?, ?, ?, 0, 2, 1, NULL, ?, 0, 0, 2)').run('Coffee', 'catch up', t, t + 3600, 'UID-1');
+      restore.close();
+    }
+  });
 });
