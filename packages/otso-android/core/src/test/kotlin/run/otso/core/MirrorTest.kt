@@ -110,6 +110,11 @@ class MirrorTest {
         assertEquals(PostKind.NOTE, DraftExport.parse("---\ntype: checklist\n---\n")!!.draft.kind)
     }
 
+    @Test fun parseTakesEmptyFrontMatter() {
+        assertEquals("Body", DraftExport.parse("---\n---\nBody")!!.draft.content)
+        assertEquals("", DraftExport.parse("---\n---")!!.draft.content)
+    }
+
     @Test fun reconcileFindsNewChangedConflictingAndDeletedFiles() {
         val a = note("A", "Alpha").copy(id = "AAAAAAAA-0000-0000-0000-000000000000")
         val b = note("B", "Beta").copy(id = "BBBBBBBB-0000-0000-0000-000000000000")

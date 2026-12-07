@@ -126,6 +126,11 @@ final class DraftMirrorTests: XCTestCase {
         XCTAssertEqual(DraftExport.parse("---\ntype: checklist\n---\n")?.draft.kind, .note)
     }
 
+    func testParseTakesEmptyFrontMatter() {
+        XCTAssertEqual(DraftExport.parse("---\n---\nBody")?.draft.content, "Body")
+        XCTAssertEqual(DraftExport.parse("---\n---")?.draft.content, "")
+    }
+
     func testReconcileFindsNewChangedConflictingAndDeletedFiles() {
         let a = titled("Alpha", "AAAAAAAA"), b = titled("Beta", "BBBBBBBB"), c = titled("Gamma", "CCCCCCCC"), d = titled("Delta", "DDDDDDDD")
         let mirror = pushed(DraftMirror(repository: "me/drafts", folder: "drafts"), [a, b, c, d])

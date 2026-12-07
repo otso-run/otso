@@ -432,7 +432,8 @@ object DraftExport {
         if (!text.startsWith("---\n")) return null
         val end = text.indexOf("\n---", 3)
         if (end < 0) return null
-        val lines = text.substring(4, end).split('\n')
+        // Empty front matter ("---\n---") ends before the header would start.
+        val lines = if (end <= 4) emptyList() else text.substring(4, end).split('\n')
         val body = text.substring(end + 4).substringAfter('\n', "").trim('\n')
 
         val values = mutableMapOf<String, JsonElement>()

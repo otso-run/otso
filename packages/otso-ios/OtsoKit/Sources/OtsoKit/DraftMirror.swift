@@ -262,7 +262,9 @@ public enum DraftExport {
     public static func parse(_ source: String, id: UUID = UUID()) -> (draft: Draft, files: [String])? {
         let text = source.replacingOccurrences(of: "\r\n", with: "\n")
         guard text.hasPrefix("---\n"), let end = text.range(of: "\n---", range: text.index(text.startIndex, offsetBy: 3)..<text.endIndex) else { return nil }
-        let header = text[text.index(text.startIndex, offsetBy: 4)..<end.lowerBound]
+        // Empty front matter ("---\n---") ends before the header would start.
+        let start = max(text.index(text.startIndex, offsetBy: 3), min(text.index(text.startIndex, offsetBy: 4), end.lowerBound))
+        let header = text[start..<end.lowerBound]
         var body = String(text[end.upperBound...])
         if let newline = body.firstIndex(of: "\n") { body = String(body[body.index(after: newline)...]) } else { body = "" }
         body = body.trimmingCharacters(in: CharacterSet(charactersIn: "\n"))
