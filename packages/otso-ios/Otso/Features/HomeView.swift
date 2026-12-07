@@ -140,10 +140,10 @@ struct HomeView: View {
         let github = store.github
         if github.isOn {
             Group {
-                if github.syncing { Label("Backing up to GitHub…", systemImage: "arrow.triangle.2.circlepath") }
-                else if let problem = github.problem { Label("Not backed up: \(problem)", systemImage: "exclamationmark.icloud").foregroundStyle(.orange) }
-                else if let synced = github.synced { Label("Backed up to GitHub \(synced.formatted(.relative(presentation: .named)))", systemImage: "checkmark.icloud") }
-                else { Label("Backed up to GitHub", systemImage: "checkmark.icloud") }
+                if github.syncing { Label("Syncing with GitHub…", systemImage: "arrow.triangle.2.circlepath") }
+                else if let problem = github.problem { Label("Not synced: \(problem)", systemImage: "exclamationmark.icloud").foregroundStyle(.orange) }
+                else if let synced = github.synced { Label("Synced with GitHub \(synced.formatted(.relative(presentation: .named)))", systemImage: "checkmark.icloud") }
+                else { Label("Synced with GitHub", systemImage: "checkmark.icloud") }
             }
             .accessibilityIdentifier("drafts.backup")
         } else {

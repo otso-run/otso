@@ -195,7 +195,7 @@ class GitHubBackup(
         val media = if (items.any { !it.isFile && it.path == prefix + "media" }) {
             client.list(prefix + "media", mirror.repository).orEmpty().filter { it.isFile }.associate { it.path to it.sha }
         } else emptyMap()
-        val pull = mirror.reconcile(remote, storage.drafts.load())
+        val pull = mirror.reconcile(remote, storage.drafts.load(), complete = items.size < GitHubClient.LIST_LIMIT)
         val open = openDraft()
         var count = 0
         // Drafts already saved are shown even if a later file can't be read.
@@ -215,7 +215,7 @@ class GitHubBackup(
 
             for (path in pull.imports) {
                 stillWriting(mirror)
-                val (draft, files) = read(path, newId()) ?: continue
+                val (draft, files) = read(path, DraftExport.idImporting(path)) ?: continue
                 stillWriting(mirror)
                 storage.drafts.save(draft)
                 mirror = mirror.read(draft, path, remote.getValue(path), files, media); store(mirror)

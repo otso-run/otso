@@ -124,11 +124,12 @@ public enum Payload {
         if d.attachments.contains(where: { !$0.isAudio && $0.remoteURL == nil }) {
             throw OtsoError("Your site has no media endpoint, so photos can’t be added to a post that’s already published.")
         }
-        let original = d.original ?? [:]
+        // Without a baseline (a draft from another device), every value is sent and every empty one removed.
+        let known = d.original != nil, original = d.original ?? [:]
         var replace: [String: JSONValue] = [:], removed: [String] = []
-        for (key, value) in d.editableValues.sorted(by: { $0.key < $1.key }) where value != (original[key] ?? "") {
+        for (key, value) in d.editableValues.sorted(by: { $0.key < $1.key }) where !known || value != (original[key] ?? "") {
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.isEmpty { if !(original[key] ?? "").isEmpty { removed.append(key) }; continue }
+            if trimmed.isEmpty { if !known || !(original[key] ?? "").isEmpty { removed.append(key) }; continue }
             switch key {
             case "photo": replace[key] = .array(d.photoProperty)
             case "category":
