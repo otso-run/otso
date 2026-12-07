@@ -177,7 +177,8 @@ public struct DraftMirror: Codable, Equatable, Sendable {
         var known: [String: String] = [path: sha]
         for file in attachments.values { if let blob = media[file] { known[file] = blob } }
         drafts[draft.id.uuidString] = Entry(files: known, markdown: path, attachments: attachments, synced: now)
-        drafts[draft.id.uuidString]?.digest = DraftExport.digest(markdown(for: draft))
+        let digest = DraftExport.digest(markdown(for: draft))
+        drafts[draft.id.uuidString]?.digest = digest
     }
 
     /// True when the draft's Markdown is what was last written or read, so a newer copy from elsewhere can replace it.
