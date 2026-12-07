@@ -265,7 +265,7 @@ fun GitHubScreen(store: AppStore, push: (Screen) -> Unit, pop: () -> Unit) {
         Column(modifier.verticalScroll(rememberScrollState())) {
             val connection = github.connection
             if (connection == null) {
-                Group(footer = listOfNotNull("Saving a draft writes it to a repository you choose, as Markdown. Posting still goes to your site.", failure).joinToString("\n\n")) {
+                Group(footer = listOfNotNull("Drafts are kept as Markdown in a repository you choose, and drafts saved there from your other devices appear here. Posting still goes to your site.", failure).joinToString("\n\n")) {
                     if (GitHubBackup.clientId != null) {
                         Column(Modifier.testTag("github.signin")) {
                             ActionRow("Sign In with GitHub", color = MaterialTheme.colorScheme.primary, enabled = !starting,
