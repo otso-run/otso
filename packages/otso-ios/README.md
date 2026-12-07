@@ -33,6 +33,16 @@ For a device, copy `Config/Signing.local.example.xcconfig` to `Config/Signing.lo
 ./scripts/install_on_device.sh YOUR_DEVICE_ID
 ```
 
+### TestFlight
+
+`scripts/testflight.sh` archives a Release build and uploads it to App Store Connect, where it shows up in TestFlight. It needs your team in `Config/Signing.local.xcconfig`, an app record for your bundle ID in App Store Connect, and an App Store Connect API key (App Store Connect → Users and Access → Integrations) saved as `~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8`:
+
+```sh
+ASC_KEY_ID=YOUR_KEY_ID ASC_ISSUER_ID=YOUR_ISSUER_ID ./scripts/testflight.sh
+```
+
+Each upload's build number is the date and time it was made (`20261205.1830`), so it is always higher than the last. The version shown in the App Store is `MARKETING_VERSION` in `scripts/generate_project.py`.
+
 ### Mac
 
 The same target runs on the Mac through Mac Catalyst (macOS 14 or later), with the share extension and the widget. Set your team in `Config/Signing.local.xcconfig` as above, then choose **My Mac** in Xcode, or:

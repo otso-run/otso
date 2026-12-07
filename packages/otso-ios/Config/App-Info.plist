@@ -9,6 +9,7 @@
 <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string><key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 <key>OtsoIndieAuthClientID</key><string>$(OTSO_CLIENT_ID)</string>
 <key>OtsoGitHubClientID</key><string>$(OTSO_GITHUB_CLIENT_ID)</string>
+<key>ITSAppUsesNonExemptEncryption</key><false/>
 <key>LSRequiresIPhoneOS</key><true/>
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
 <key>UILaunchScreen</key><dict/>
