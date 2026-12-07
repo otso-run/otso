@@ -18,6 +18,7 @@ import { configuredSourcesDir } from '../core/sources-config.js';
 import { ask } from './prompt.js';
 import { isNetworkPath } from '../core/storage.js';
 import { NotOnThisMacError } from '../connectors/util.js';
+import { avoidOtherAppsData, fullDiskAccessHint, readsOnlyOtherAppsData } from '../core/macos-access.js';
 import { SourceBusyError } from '../core/lock.js';
 import { getDeviceName, ShareNotMountedError, slugDevice } from '../core/device.js';
 import { appendRun, summarizeRun, type SourceRun } from '../core/runlog.js';
@@ -135,8 +136,18 @@ export async function syncCommand(ids: string[], opts: { full?: boolean; index?:
       ok: runs.every((r) => r.ok),
       sources: runs,
     });
+  let hinted = false;
   for (const id of targets) {
-    console.log(`\n${requireConnector(id).displayName}`);
+    const connector = requireConnector(id);
+    console.log(`\n${connector.displayName}`);
+    // Without Full Disk Access, reading another app's container makes macOS
+    // ask on every scheduled run, so skip it rather than leave an alert up.
+    if (avoidOtherAppsData() && readsOnlyOtherAppsData(connector.localPaths)) {
+      console.log(`  – skipped: macOS would ask for access to another app's data on every scheduled run`);
+      if (!hinted) console.log(`    ${fullDiskAccessHint()} to sync it on schedule`);
+      hinted = true;
+      continue;
+    }
     const t0 = Date.now();
     try {
       const r = await runSync(id, { full: opts.full, log });
