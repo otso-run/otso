@@ -29,3 +29,7 @@ import { Steps } from '@astrojs/starlight/components';
 Tweets and likes become searchable. Importing the same archive again, or a newer one later, adds only what's new. Otso keeps a copy of the zip alongside the source database.
 
 There's no live sync for X. To stay current, request a new archive from time to time.
+
+## Older archives
+
+If you deleted tweets at some point, an archive you downloaded before that still has them. Import it the same way: tweets are matched by their id, so older and newer archives combine without duplicates, and a like that's in both is stored once.

@@ -25,6 +25,7 @@ import { claude } from './claude.js';
 import { chatgpt } from './chatgpt.js';
 import { linkedin } from './linkedin.js';
 import { twitter } from './twitter.js';
+import { tumblr } from './tumblr.js';
 import { googleTakeout } from './google-takeout.js';
 import { appleCalendar } from './calendar.js';
 import { gmail } from './gmail.js';
@@ -75,6 +76,7 @@ export const CONNECTORS: Connector[] = [
   chatgpt,
   linkedin,
   twitter,
+  tumblr,
   googleTakeout,
   gmail,
   facebook,

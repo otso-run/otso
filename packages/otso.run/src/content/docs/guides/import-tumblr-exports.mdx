@@ -1,0 +1,31 @@
+---
+title: Import a Tumblr blog
+description: Bring a Tumblr blog's posts into Otso from Tumblr's blog export.
+sidebar:
+  order: 10
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+<Steps>
+
+1. **Request the export.**
+
+   ```bash
+   otso ingest tumblr
+   ```
+
+   This explains the steps and opens Tumblr's settings. Each blog is exported on its own, from that blog's settings, and Tumblr emails you when the zip is ready.
+
+2. **Import the zip when it arrives.**
+
+   ```bash
+   otso ingest tumblr ~/Downloads/<export>.zip
+   otso index
+   ```
+
+</Steps>
+
+Every post becomes searchable with its text, tags and the blog it was reblogged from, and links to the post on Tumblr. The export doesn't say which time zone its dates are in, so Otso reads them in your Mac's time zone.
+
+Importing a newer export of the same blog updates the posts you already have, so if you've renamed the blog, import the older export first and the newest last, and links use the blog's current name.
