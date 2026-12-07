@@ -6,6 +6,7 @@ import { execa } from 'execa';
 import { runIngest } from '../src/core/runner.js';
 import { parseActivityHtml, parseTakeoutTime } from '../src/connectors/takeout/activity-html.js';
 import { fixText, messengerRows } from '../src/connectors/facebook.js';
+import { gameCenterRows, signInRows } from '../src/connectors/apple-privacy.js';
 import { runTomlQueries, sandbox, writeFiles } from './helpers.js';
 
 // Every export below is synthetic: made-up names, messages and values.
@@ -144,6 +145,16 @@ describe('apple privacy export', () => {
     expect(rows.map((r: any) => r.title).sort()).toEqual(['Example App', 'Puzzle Example', 'Puzzle Example: First win', 'Signed in: iCloud']);
     expect(rows.find((r: any) => r.title === 'Example App').content).toBe('Purchase App $2.99');
     expect(rows.find((r: any) => r.title === 'Signed in: iCloud').content).toBe('Sign-in Exampleville, US');
+  });
+
+  test('the late-2026 layout: game_state, US-style UTC dates and Logged In Date', () => {
+    const games = gameCenterRows({ game_state: [{ game_name: 'Flight Example', last_played_utc: '09/25/2010 00:16:27', achievements: [{ achievements_title: 'Split it!', percentage_complete: 100, last_update_utc: '06/13/2011 03:39:04' }] }] });
+    expect(games.map((g) => [g.name, g.startTime])).toEqual([
+      ['Flight Example', '2010-09-25T00:16:27Z'],
+      ['Flight Example: Split it!', '2011-06-13T03:39:04Z'],
+    ]);
+    const [signIn] = signInRows([{ 'Apple Account Number': '1', Application: 'FaceTime', 'IP Address': '192.0.2.1', 'Logged In Date': '2025-06-08T12:05:25.000Z', 'StoreFront Name': '' }], 'x.csv') as any[];
+    expect([signIn.name, signIn.startTime]).toEqual(['Signed in: FaceTime', '2025-06-08T12:05:25Z']);
   });
 });
 
