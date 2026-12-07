@@ -28,6 +28,7 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string;
   // Listen (Music/Podcasts/Audiobooks)
   'spotify': { label: 'Spotify', cat: 'listen', icon: '●' },
   'lastfm': { label: 'Last.fm', cat: 'listen', icon: '♪' },
+  'apple-music': { label: 'Apple Music', cat: 'listen', icon: '♫' },
   'bandcamp': { label: 'Bandcamp', cat: 'listen', icon: '◗' },
   'applemusic': { label: 'Apple Music', cat: 'listen', icon: '♫' },
 

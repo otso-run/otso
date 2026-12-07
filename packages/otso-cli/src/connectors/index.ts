@@ -21,6 +21,7 @@ import { fastmail } from './fastmail.js';
 import { bandcamp } from './bandcamp.js';
 import { audible } from './audible.js';
 import { spotify } from './spotify.js';
+import { appleMusic } from './apple-music.js';
 import { claude } from './claude.js';
 import { chatgpt } from './chatgpt.js';
 import { linkedin } from './linkedin.js';
@@ -72,6 +73,7 @@ export const CONNECTORS: Connector[] = [
   audible,
   // Archive exports
   spotify,
+  appleMusic,
   claude,
   chatgpt,
   linkedin,
