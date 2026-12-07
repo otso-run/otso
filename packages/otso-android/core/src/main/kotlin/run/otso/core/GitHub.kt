@@ -145,11 +145,42 @@ class GitHubClient(val token: String, private val transport: Transport = Network
         }
     }
 
+    /** One item of a folder listing. */
+    data class Item(val path: String, val sha: String, val isFile: Boolean)
+
+    companion object {
+        /** The most items GitHub returns for one folder; a listing this long may be missing some. */
+        const val LIST_LIMIT = 1000
+    }
+
+    /** A folder's files and folders, or null when there is no such folder (or no such repository). */
+    suspend fun list(path: String, repository: String): List<Item>? = try {
+        call("GET", contents(path, repository)).arr.orEmpty().mapNotNull { value ->
+            val o = value.obj ?: return@mapNotNull null
+            val itemPath = o["path"].str ?: return@mapNotNull null
+            Item(itemPath, o["sha"].str.orEmpty(), o["type"].str == "file")
+        }
+    } catch (e: OtsoException) {
+        if (e.status == 404) null else throw e
+    }
+
+    /** A file's bytes, or null when there is none. */
+    suspend fun read(path: String, repository: String): ByteArray? = try {
+        send("GET", contents(path, repository), null, "application/vnd.github.raw").body
+    } catch (e: OtsoException) {
+        if (e.status == 404) null else throw e
+    }
+
     private fun contents(path: String, repository: String) =
         "/repos/$repository/contents/" + path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
 
     private suspend fun call(method: String, path: String, body: JsonElement? = null): JsonElement {
-        val headers = mutableMapOf("Authorization" to "Bearer $token", "Accept" to "application/vnd.github+json", "X-GitHub-Api-Version" to "2022-11-28")
+        val response = send(method, path, body)
+        return if (response.body.isEmpty()) JsonNull else parseJson(response.text) ?: JsonNull
+    }
+
+    private suspend fun send(method: String, path: String, body: JsonElement?, accept: String = "application/vnd.github+json"): HttpResponse {
+        val headers = mutableMapOf("Authorization" to "Bearer $token", "Accept" to accept, "X-GitHub-Api-Version" to "2022-11-28")
         if (body != null) headers["Content-Type"] = "application/json"
         val response = transport.send(HttpRequest("https://api.github.com$path", method, headers, body?.toString()?.toByteArray()))
         if (response.status !in 200..299) {
@@ -160,11 +191,14 @@ class GitHubClient(val token: String, private val transport: Transport = Network
                 else -> OtsoException("GitHub returned HTTP ${response.status}" + (message?.let { ": $it" } ?: "."), response.status)
             }
         }
-        return if (response.body.isEmpty()) JsonNull else parseJson(response.text) ?: JsonNull
+        return response
     }
 }
 
-/** What has been written to a repository for each draft, so that saving a draft sends only what changed. */
+/**
+ * What has been written to (or read from) a repository for each draft, so that saving a draft sends only what changed,
+ * and so that drafts changed there by other devices can be told apart from drafts changed here.
+ */
 @Serializable
 data class DraftMirror(
     val repository: String,
@@ -174,10 +208,16 @@ data class DraftMirror(
 ) {
     @Serializable
     data class Entry(
-        /** The SHA-256 of the Markdown file last written. */
+        /** The SHA-256 of the Markdown last written or read. */
         val digest: String = "",
-        /** Path to blob SHA for each file written for the draft. */
+        /** Path to blob SHA for each file written or read for the draft. */
         val files: Map<String, String> = emptyMap(),
+        /** For a draft read from the repository: its file, which keeps its name. */
+        val markdown: String? = null,
+        /** For a draft read from the repository: attachment ID to the attachment's file. */
+        val attachments: Map<String, String> = emptyMap(),
+        /** When the draft was last written or read, in milliseconds since 1970. */
+        val synced: Long? = null,
     )
 
     /** One draft's changes: files to write, files to remove, and the digest to record once they are done. */
@@ -193,14 +233,48 @@ data class DraftMirror(
         val removesDraft: Boolean get() = digest == null
     }
 
+    /** What reading the folder found, compared with the drafts on this device. */
+    data class Pull(
+        /** Files no draft here has: drafts started on other devices. */
+        val imports: List<String> = emptyList(),
+        /** Draft ID to file, for files changed elsewhere while the draft is unchanged here. */
+        val updates: Map<String, String> = emptyMap(),
+        /** Files changed both here and elsewhere. The other version comes in as a draft of its own. */
+        val conflicts: List<String> = emptyList(),
+        /** Drafts whose file was removed elsewhere while unchanged here. */
+        val deletions: List<String> = emptyList(),
+        /** Drafts whose file was removed elsewhere but which changed here, so they are written again. */
+        val forget: List<String> = emptyList(),
+        /**
+         * Draft ID to file, for drafts here with no record that already have a file where they would be written,
+         * as after signing out and in again. The draft takes the file over instead of arriving twice.
+         */
+        val matches: Map<String, String> = emptyMap(),
+    )
+
+    private val prefix: String get() = if (folder.isEmpty()) "" else "$folder/"
+
+    /** A draft's files, keeping the names of drafts that came from the repository. */
+    fun pathsFor(draft: Draft): DraftExport.Paths {
+        val paths = DraftExport.paths(draft, folder)
+        val entry = drafts[draft.id] ?: return paths
+        return DraftExport.Paths(
+            entry.markdown ?: paths.markdown,
+            draft.attachments.zip(paths.attachments).map { (attachment, path) -> entry.attachments[attachment.id] ?: path },
+        )
+    }
+
+    fun markdownFor(draft: Draft): String =
+        DraftExport.markdown(draft, pathsFor(draft).attachments.map { it.removePrefix(prefix) })
+
     /** The writes and removals that make the repository match these drafts. */
     fun plan(drafts: List<Draft>): List<Step> {
         val steps = mutableListOf<Step>()
         for (draft in drafts) {
             val entry = this.drafts[draft.id] ?: Entry()
-            val markdown = DraftExport.markdown(draft)
+            val markdown = markdownFor(draft)
             val digest = DraftExport.digest(markdown)
-            val paths = DraftExport.paths(draft, folder)
+            val paths = pathsFor(draft)
             // Attachments never change once added, so only new ones are sent.
             val writes = paths.attachments.zip(draft.attachments).filter { entry.files[it.first] == null }.map { it.first to it.second.data }.toMutableList()
             if (digest != entry.digest || entry.files[paths.markdown] == null) writes += paths.markdown to markdown.toByteArray()
@@ -210,7 +284,7 @@ data class DraftMirror(
         }
         val kept = drafts.map { it.id }.toSet()
         for ((key, entry) in this.drafts.toSortedMap()) {
-            if (key in kept) continue
+            if (key in kept || entry.files.isEmpty()) continue
             val title = entry.files.keys.firstOrNull { it.endsWith(".md") }?.substringAfterLast('/') ?: key
             steps += Step(key, title, emptyList(), entry.files.toSortedMap().map { it.key to it.value }, null)
         }
@@ -228,8 +302,63 @@ data class DraftMirror(
     }
 
     /** Records that every file of a step is done. */
-    fun finished(step: Step): DraftMirror =
-        if (step.digest != null) copy(drafts = drafts + (step.id to (drafts[step.id] ?: Entry()).copy(digest = step.digest))) else copy(drafts = drafts - step.id)
+    fun finished(step: Step, now: Long = System.currentTimeMillis()): DraftMirror =
+        if (step.digest != null) copy(drafts = drafts + (step.id to (drafts[step.id] ?: Entry()).copy(digest = step.digest, synced = now)))
+        else copy(drafts = drafts - step.id)
+
+    /**
+     * Compares the folder's Markdown files ([remote], path to blob SHA) with the drafts here.
+     * A draft counts as changed here when its Markdown differs from what was last written or read.
+     * When [complete] is false (GitHub lists at most 1,000 files in a folder), nothing missing from [remote] counts as removed.
+     */
+    fun reconcile(remote: Map<String, String>, drafts: List<Draft>, complete: Boolean = true, now: Long = System.currentTimeMillis()): Pull {
+        val owner = mutableMapOf<String, String>()
+        for ((id, entry) in this.drafts) for (path in entry.files.keys) if (path.endsWith(".md")) owner[path] = id
+        val byId = drafts.associateBy { it.id }
+        fun changedHere(id: String): Boolean = byId[id]?.let { DraftExport.digest(markdownFor(it)) != this.drafts[id]?.digest } ?: false
+        val imports = mutableListOf<String>(); val updates = mutableMapOf<String, String>(); val conflicts = mutableListOf<String>()
+        val matches = mutableMapOf<String, String>()
+        val unrecorded = drafts.filter { this.drafts[it.id]?.files.isNullOrEmpty() }.associateBy { pathsFor(it).markdown }
+        for ((path, sha) in remote.toSortedMap()) {
+            val id = owner[path]
+            if (id == null) {
+                val match = unrecorded[path]
+                if (match != null) matches[match.id] = path else imports += path
+                continue
+            }
+            if (this.drafts[id]?.files?.get(path) == sha) continue
+            if (id !in byId) continue // Deleted here: the push removes the file.
+            if (changedHere(id)) conflicts += path else updates[id] = path
+        }
+        val deletions = mutableListOf<String>(); val forget = mutableListOf<String>()
+        for ((path, id) in owner.toSortedMap()) {
+            if (!complete || path in remote || id !in byId) continue
+            // A file just written may not be listed yet, so recent ones are left alone.
+            val synced = this.drafts[id]?.synced
+            if (synced != null && now - synced < 180_000) continue
+            if (changedHere(id)) forget += id else deletions += id
+        }
+        return Pull(imports, updates, conflicts, deletions, forget, matches)
+    }
+
+    /**
+     * Records a draft read from [path] (blob [sha]), with its attachments' files relative to the folder
+     * and the blob SHAs of the media folder, so the draft keeps its files and isn't sent back unchanged.
+     */
+    fun read(draft: Draft, path: String, sha: String, files: List<String>, media: Map<String, String>, now: Long = System.currentTimeMillis()): DraftMirror {
+        val attachments = draft.attachments.zip(files).associate { (attachment, file) -> attachment.id to prefix + file }
+        val known = attachments.values.mapNotNull { file -> media[file]?.let { file to it } }.toMap()
+        val entry = Entry(files = known + (path to sha), markdown = path, attachments = attachments, synced = now)
+        val next = copy(drafts = drafts + (draft.id to entry))
+        return next.copy(drafts = next.drafts + (draft.id to entry.copy(digest = DraftExport.digest(next.markdownFor(draft)))))
+    }
+
+    /** True when the draft's Markdown is what was last written or read, so a newer copy from elsewhere can replace it. */
+    fun unchanged(draft: Draft): Boolean = DraftExport.digest(markdownFor(draft)) == drafts[draft.id]?.digest
+
+    /** Forgets what was written for these drafts, so they are written again. */
+    fun forgetting(ids: Collection<String>): DraftMirror =
+        copy(drafts = drafts + ids.map { it to (drafts[it] ?: Entry()).copy(digest = "", files = emptyMap()) })
 
     companion object {
         fun create(repository: String, folder: String) = DraftMirror(repository, normalize(folder))
@@ -243,6 +372,17 @@ data class DraftMirror(
 object DraftExport {
     data class Paths(val markdown: String, val attachments: List<String>)
 
+    /** An id for a draft read from [path]. When the name ends in the 8-character id the apps write, the id starts
+     *  with it, so the draft's own file name is [path] again and it is matched to that file after signing in anew. */
+    fun idImporting(path: String): String {
+        val random = java.util.UUID.randomUUID().toString().uppercase()
+        val name = path.substringAfterLast('/')
+        if (!name.endsWith(".md")) return random
+        val short = name.removeSuffix(".md").substringAfterLast('-')
+        if (short.length != 8 || !short.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) return random
+        return short.uppercase() + random.drop(8)
+    }
+
     fun paths(draft: Draft, folder: String): Paths {
         val prefix = if (folder.isEmpty()) "" else "$folder/"
         val short = draft.id.take(8).lowercase()
@@ -252,7 +392,8 @@ object DraftExport {
         return Paths("$prefix$name-$short.md", attachments)
     }
 
-    fun markdown(draft: Draft): String {
+    /** [attachmentFiles] are the attachments' files relative to the folder, when they differ from [paths]. */
+    fun markdown(draft: Draft, attachmentFiles: List<String>? = null): String {
         val lines = mutableListOf("---", "type: ${draft.kind.raw}")
         fun add(key: String, value: String) { if (value.isNotBlank()) lines += "$key: ${quote(value)}" }
         add("title", draft.title)
@@ -281,7 +422,8 @@ object DraftExport {
         }
         if (draft.attachments.isNotEmpty()) {
             lines += "attachments:"
-            for ((attachment, path) in draft.attachments.zip(paths(draft, "").attachments)) {
+            val files = attachmentFiles?.takeIf { it.size == draft.attachments.size } ?: paths(draft, "").attachments
+            for ((attachment, path) in draft.attachments.zip(files)) {
                 lines += "  - file: ${quote(path)}"
                 lines += "    type: ${quote(attachment.mimeType)}"
                 if (attachment.alt.isNotEmpty()) lines += "    alt: ${quote(attachment.alt)}"
@@ -293,6 +435,110 @@ object DraftExport {
         lines += "---"
         val body = draft.content.trim('\n', '\r')
         return lines.joinToString("\n") + "\n" + (if (body.isEmpty()) "" else "\n$body\n")
+    }
+
+    /** A draft read from a file written by [markdown], with its attachments' files relative to the folder. */
+    data class Parsed(val draft: Draft, val files: List<String>)
+
+    /**
+     * Reads a file written by [markdown] on any device. Attachments come back without their data, which the caller
+     * reads from [Parsed.files]. Returns null when the file has no front matter.
+     */
+    fun parse(source: String, id: String = java.util.UUID.randomUUID().toString().uppercase()): Parsed? {
+        val text = source.replace("\r\n", "\n")
+        if (!text.startsWith("---\n")) return null
+        val end = text.indexOf("\n---", 3)
+        if (end < 0) return null
+        // Empty front matter ("---\n---") ends before the header would start.
+        val lines = if (end <= 4) emptyList() else text.substring(4, end).split('\n')
+        val body = text.substring(end + 4).substringAfter('\n', "").trim('\n')
+
+        val values = mutableMapOf<String, JsonElement>()
+        val fields = sortedMapOf<String, String>()
+        val legs = mutableListOf<Leg>()
+        val attachments = mutableListOf<MutableMap<String, String>>()
+        var section = ""
+        val keyValue = Regex("^([A-Za-z0-9_-]+):\\s*(.*)$")
+        for (line in lines) {
+            if (line.isBlank()) continue
+            if (!line.startsWith(" ")) {
+                section = ""
+                val m = keyValue.find(line) ?: continue
+                val (key, raw) = m.destructured
+                if (raw.isEmpty()) { section = key; continue }
+                values[key] = scalar(raw)
+                continue
+            }
+            val item = line.trim()
+            when (section) {
+                "fields" -> parseJson("{$item}").obj?.forEach { (k, v) -> text(v)?.let { fields[k] = it } }
+                "legs" -> if (item.startsWith("- ")) scalar(item.substring(2)).obj?.let { o ->
+                    fun v(key: String) = text(o[key]).orEmpty()
+                    legs += Leg(transitType = v("transit-type").ifEmpty { "air" }, operatorName = v("operator"), number = v("number"),
+                        origin = v("origin"), destination = v("destination"), departure = v("departure"), arrival = v("arrival"))
+                }
+                "attachments" -> {
+                    var rest = item
+                    if (rest.startsWith("- ")) { attachments += mutableMapOf(); rest = rest.substring(2) }
+                    val m = keyValue.find(rest) ?: continue
+                    attachments.lastOrNull()?.put(m.groupValues[1], text(scalar(m.groupValues[2])).orEmpty())
+                }
+            }
+        }
+        fun value(key: String) = text(values[key]).orEmpty()
+        val withFiles = attachments.filter { !it["file"].isNullOrEmpty() }
+        val draft = Draft(
+            id = id,
+            kind = PostKind.fromRaw(value("type")) ?: PostKind.NOTE,
+            title = value("title"),
+            content = body,
+            isHTML = value("html") == "true",
+            target = value("target"),
+            tags = list(values["tags"]).joinToString(", "),
+            slug = value("slug"),
+            visibility = value("visibility"),
+            channel = value("channel"),
+            syndication = list(values["syndicate-to"]),
+            location = value("location"),
+            published = value("published"),
+            remoteDraft = value("post-status") == "draft",
+            fields = fields,
+            legs = legs,
+            attachments = withFiles.map { a ->
+                val file = a.getValue("file")
+                Attachment(data = ByteArray(0), filename = file.substringAfterLast('/'), mimeType = a["type"].orEmpty().ifEmpty { mimeType(file) },
+                    alt = a["alt"].orEmpty(), remoteURL = a["url"]?.ifEmpty { null })
+            },
+            editURL = value("edits").ifEmpty { null },
+            accountURL = value("site").ifEmpty { null },
+        )
+        return Parsed(draft, withFiles.map { it.getValue("file") })
+    }
+
+    /** A YAML scalar as [markdown] writes it: a JSON string, array or object, or a bare word. */
+    private fun scalar(raw: String): JsonElement {
+        val v = raw.trim()
+        if (v.startsWith("\"") || v.startsWith("[") || v.startsWith("{")) parseJson(v)?.let { return it }
+        if (v.length >= 2 && v.startsWith("'") && v.endsWith("'")) return JsonPrimitive(v.substring(1, v.length - 1).replace("''", "'"))
+        return JsonPrimitive(v)
+    }
+
+    private fun text(value: JsonElement?): String? = (value as? JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
+
+    private fun list(value: JsonElement?): List<String> = when (value) {
+        is kotlinx.serialization.json.JsonArray -> value.mapNotNull { text(it) }
+        null -> emptyList()
+        else -> text(value).orEmpty().split(',')
+    }.map { it.trim() }.filter { it.isNotEmpty() }
+
+    private fun mimeType(file: String): String = when (file.substringAfterLast('.', "").lowercase()) {
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "heic" -> "image/heic"
+        "gif" -> "image/gif"
+        "webp" -> "image/webp"
+        "m4a" -> "audio/mp4"
+        else -> "application/octet-stream"
     }
 
     fun digest(markdown: String): String =

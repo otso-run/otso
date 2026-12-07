@@ -101,7 +101,7 @@ private fun Main(store: AppStore, activity: MainActivity) {
             val draft = holder[0]
             if (draft != null) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    key(draft.id) { ComposerScreen(store, draft, onClose = { store.composer = null }) }
+                    key(draft.id) { ComposerScreen(store, draft, onClose = { store.closeComposer() }) }
                 }
             }
         }

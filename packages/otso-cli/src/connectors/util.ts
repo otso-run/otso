@@ -4,6 +4,7 @@ import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { Database } from 'bun:sqlite';
+import { avoidOtherAppsData, containerFolder, fullDiskAccessHint, isOtherAppsData, isScheduledRun } from '../core/macos-access.js';
 import { expandHome } from '../core/paths.js';
 import type { RunStats } from './types.js';
 
@@ -23,6 +24,12 @@ export function addStats(total: RunStats, table: string, s: { inserted: number; 
  */
 export function resolveLocalPath(pattern: string): string | null {
   const full = expandHome(pattern);
+  // In a scheduled run without Full Disk Access, looking inside another app's
+  // container would raise an alert; go by whether the container is there.
+  if (avoidOtherAppsData() && isOtherAppsData(full)) {
+    const folder = containerFolder(full);
+    return folder && !folder.includes('*') && existsSync(folder) ? full : null;
+  }
   if (!full.includes('*')) return existsSync(full) ? full : null;
   const parts = full.split('/');
   const i = parts.findIndex((p) => p.includes('*'));
@@ -51,8 +58,10 @@ export class NotOnThisMacError extends Error {
 export class PermissionError extends Error {
   constructor(path: string) {
     super(
-      `Can't read ${path.replace(/^\/Users\/[^/]+/, '~')}. Give your terminal app Full Disk Access in ` +
-        'System Settings > Privacy & Security > Full Disk Access, then restart the terminal.'
+      `Can't read ${path.replace(/^\/Users\/[^/]+/, '~')}. ` +
+        (isScheduledRun()
+          ? `${fullDiskAccessHint()} so the scheduled sync can read it.`
+          : 'Give your terminal app Full Disk Access in System Settings > Privacy & Security > Full Disk Access, then restart the terminal.')
     );
   }
 }
@@ -104,7 +113,7 @@ const NAMED_ENTITIES: Record<string, string> = {
   copy: '©', reg: '®', trade: '™', deg: '°', times: '×',
 };
 
-function decodeEntities(s: string): string {
+export function decodeEntities(s: string): string {
   return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
     if (e[0] === '#') {
       const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);

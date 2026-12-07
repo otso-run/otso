@@ -50,7 +50,7 @@ struct GitHubSettingsView: View {
                 .accessibilityIdentifier("github.token")
         } footer: {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Saving a draft writes it to a repository you choose, as Markdown. Posting still goes to your site.")
+                Text("Drafts are kept as Markdown in a repository you choose, and drafts saved there from your other devices appear here. Posting still goes to your site.")
                 if let failure { Text(failure).foregroundStyle(.red) }
             }
         }

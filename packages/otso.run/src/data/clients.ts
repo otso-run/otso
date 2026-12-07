@@ -133,7 +133,8 @@ export const FEATURES: FeatureGroup[] = [
 			},
 			{
 				name: 'Drafts on GitHub',
-				has: posting(['yes', 'backup'], ['yes', 'backup'], ['yes', 'backup'], ['next', 'both ways']),
+				note: 'Drafts saved on one device appear on the others',
+				has: posting(['yes', 'both ways'], ['yes', 'both ways'], ['yes', 'both ways'], ['next', 'both ways']),
 			},
 			{
 				name: 'Share from other apps',

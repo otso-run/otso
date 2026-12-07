@@ -148,17 +148,48 @@ public struct GitHubClient: Sendable {
         }
     }
 
+    /// One item of a folder listing.
+    public struct Item: Equatable, Sendable {
+        public var path: String
+        public var sha: String
+        public var isFile: Bool
+    }
+
+    /// The most items GitHub returns for one folder; a listing this long may be missing some.
+    public static let listLimit = 1000
+
+    /// A folder's files and folders, or nil when there is no such folder (or no such repository).
+    public func list(_ path: String, in repository: String) async throws -> [Item]? {
+        do {
+            return (try await call("GET", contents(path, repository)).array ?? []).compactMap { value in
+                guard let o = value.object, let itemPath = o["path"]?.string else { return nil }
+                return Item(path: itemPath, sha: o["sha"]?.string ?? "", isFile: o["type"]?.string == "file")
+            }
+        } catch let error as OtsoError where error.status == 404 { return nil }
+    }
+
+    /// A file's bytes, or nil when there is none.
+    public func read(_ path: String, in repository: String) async throws -> Data? {
+        do { return try await send("GET", contents(path, repository), accept: "application/vnd.github.raw") }
+        catch let error as OtsoError where error.status == 404 { return nil }
+    }
+
     private func contents(_ path: String, _ repository: String) -> String {
         let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
         return "/repos/\(repository)/contents/" + path.split(separator: "/").map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? String($0) }.joined(separator: "/")
     }
 
     private func call(_ method: String, _ path: String, body: JSONValue? = nil) async throws -> JSONValue {
+        let data = try await send(method, path, body: body)
+        return data.isEmpty ? .null : try JSONDecoder().decode(JSONValue.self, from: data)
+    }
+
+    private func send(_ method: String, _ path: String, body: JSONValue? = nil, accept: String = "application/vnd.github+json") async throws -> Data {
         var request = URLRequest(url: URL(string: "https://api.github.com" + path)!)
         request.httpMethod = method
         request.timeoutInterval = 60
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue(accept, forHTTPHeaderField: "Accept")
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -173,7 +204,7 @@ public struct GitHubClient: Sendable {
             default: throw OtsoError("GitHub returned HTTP \(response.statusCode)" + (message.map { ": \($0)" } ?? "."), status: response.statusCode)
             }
         }
-        return data.isEmpty ? .null : try JSONDecoder().decode(JSONValue.self, from: data)
+        return data
     }
 }
 

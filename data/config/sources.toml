@@ -1227,6 +1227,31 @@ SELECT
 FROM events WHERE type = 'BookmarkAction'
 """
 
+# Tumblr: posts from a blog export (otso ingest tumblr <zip>). Tags and
+# where a post was reblogged from are part of the searchable text.
+[[sources]]
+name = "tumblr"
+enabled = true
+db_path = "tumblr/chronicle/chronicle.db"
+category = "social"
+
+[[sources.queries]]
+table = "posts"
+entry_type = "post"
+action_type = "CreateAction"
+object_type = "SocialMediaPosting"
+sql = """
+SELECT
+    id as external_id,
+    COALESCE(NULLIF(title, ''), type || ' post') as title,
+    TRIM(COALESCE(text, '') || ' ' ||
+      COALESCE((SELECT group_concat('#' || t.value, ' ') FROM json_each(tags) t), '') || ' ' ||
+      COALESCE(reblogged_from, '')) as content,
+    created_at as occurred_at,
+    CASE WHEN blog IS NOT NULL THEN 'https://' || blog || '.tumblr.com/post/' || id END as url
+FROM posts
+"""
+
 [[sources]]
 name = "twitter-mockuser"
 enabled = true
