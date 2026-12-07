@@ -148,6 +148,11 @@ class GitHubClient(val token: String, private val transport: Transport = Network
     /** One item of a folder listing. */
     data class Item(val path: String, val sha: String, val isFile: Boolean)
 
+    companion object {
+        /** The most items GitHub returns for one folder; a listing this long may be missing some. */
+        const val LIST_LIMIT = 1000
+    }
+
     /** A folder's files and folders, or null when there is no such folder (or no such repository). */
     suspend fun list(path: String, repository: String): List<Item>? = try {
         call("GET", contents(path, repository)).arr.orEmpty().mapNotNull { value ->
@@ -304,8 +309,9 @@ data class DraftMirror(
     /**
      * Compares the folder's Markdown files ([remote], path to blob SHA) with the drafts here.
      * A draft counts as changed here when its Markdown differs from what was last written or read.
+     * When [complete] is false (GitHub lists at most 1,000 files in a folder), nothing missing from [remote] counts as removed.
      */
-    fun reconcile(remote: Map<String, String>, drafts: List<Draft>, now: Long = System.currentTimeMillis()): Pull {
+    fun reconcile(remote: Map<String, String>, drafts: List<Draft>, complete: Boolean = true, now: Long = System.currentTimeMillis()): Pull {
         val owner = mutableMapOf<String, String>()
         for ((id, entry) in this.drafts) for (path in entry.files.keys) if (path.endsWith(".md")) owner[path] = id
         val byId = drafts.associateBy { it.id }
@@ -326,7 +332,7 @@ data class DraftMirror(
         }
         val deletions = mutableListOf<String>(); val forget = mutableListOf<String>()
         for ((path, id) in owner.toSortedMap()) {
-            if (path in remote || id !in byId) continue
+            if (!complete || path in remote || id !in byId) continue
             // A file just written may not be listed yet, so recent ones are left alone.
             val synced = this.drafts[id]?.synced
             if (synced != null && now - synced < 180_000) continue
@@ -365,6 +371,17 @@ data class DraftMirror(
 /** How a draft looks in a repository: a Markdown file with YAML front matter, plus its photos and recordings beside it. */
 object DraftExport {
     data class Paths(val markdown: String, val attachments: List<String>)
+
+    /** An id for a draft read from [path]. When the name ends in the 8-character id the apps write, the id starts
+     *  with it, so the draft's own file name is [path] again and it is matched to that file after signing in anew. */
+    fun idImporting(path: String): String {
+        val random = java.util.UUID.randomUUID().toString().uppercase()
+        val name = path.substringAfterLast('/')
+        if (!name.endsWith(".md")) return random
+        val short = name.removeSuffix(".md").substringAfterLast('-')
+        if (short.length != 8 || !short.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) return random
+        return short.uppercase() + random.drop(8)
+    }
 
     fun paths(draft: Draft, folder: String): Paths {
         val prefix = if (folder.isEmpty()) "" else "$folder/"
@@ -432,7 +449,8 @@ object DraftExport {
         if (!text.startsWith("---\n")) return null
         val end = text.indexOf("\n---", 3)
         if (end < 0) return null
-        val lines = text.substring(4, end).split('\n')
+        // Empty front matter ("---\n---") ends before the header would start.
+        val lines = if (end <= 4) emptyList() else text.substring(4, end).split('\n')
         val body = text.substring(end + 4).substringAfter('\n', "").trim('\n')
 
         val values = mutableMapOf<String, JsonElement>()

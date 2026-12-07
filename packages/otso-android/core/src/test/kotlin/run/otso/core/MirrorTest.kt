@@ -1,6 +1,8 @@
 package run.otso.core
 
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -108,6 +110,33 @@ class MirrorTest {
         assertEquals("list", parsed.draft.tags)
         assertEquals("- eggs\n- milk", parsed.draft.content)
         assertEquals(PostKind.NOTE, DraftExport.parse("---\ntype: checklist\n---\n")!!.draft.kind)
+    }
+
+    @Test fun anIncompleteListingRemovesNothing() {
+        val a = note("A", "Alpha")
+        val mirror = pushed(DraftMirror.create("me/drafts", "drafts"), listOf(a))
+        val later = System.currentTimeMillis() + 600_000
+        assertEquals(listOf(a.id), mirror.reconcile(emptyMap(), listOf(a), now = later).deletions)
+        assertTrue(mirror.reconcile(emptyMap(), listOf(a), complete = false, now = later).deletions.isEmpty())
+    }
+
+    @Test fun importedDraftKeepsTheFilesName() {
+        val id = DraftExport.idImporting("drafts/groceries-1a2b3c4d.md")
+        assertTrue(id.startsWith("1A2B3C4D-"))
+        val draft = Draft(id = id, kind = PostKind.NOTE, title = "Groceries")
+        assertEquals("drafts/groceries-1a2b3c4d.md", DraftExport.paths(draft, "drafts").markdown)
+        assertEquals(36, DraftExport.idImporting("drafts/2026-12-06-from-tablet.md").length)
+    }
+
+    @Test fun anEditWithoutABaselineSendsEverything() {
+        val value = Payload.update(Draft(kind = PostKind.NOTE, content = "Hello", editURL = "https://example.com/1"))
+        assertEquals(setOf("content"), value["replace"].obj!!.keys)
+        assertEquals(listOf("category", "name"), value["delete"]!!.jsonArray.map { it.jsonPrimitive.content })
+    }
+
+    @Test fun parseTakesEmptyFrontMatter() {
+        assertEquals("Body", DraftExport.parse("---\n---\nBody")!!.draft.content)
+        assertEquals("", DraftExport.parse("---\n---")!!.draft.content)
     }
 
     @Test fun reconcileFindsNewChangedConflictingAndDeletedFiles() {

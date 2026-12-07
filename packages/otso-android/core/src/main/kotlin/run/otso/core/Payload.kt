@@ -164,12 +164,14 @@ object Payload {
         val url = d.editURL ?: throw OtsoException("No post URL to update.")
         if (!d.kind.isEditable) throw OtsoException("This post type does not support updating.")
         if (d.kind.targetProperty != null) WebUrl.parse(d.target)
+        // Without a baseline (a draft from another device), every value is sent and every empty one removed.
+        val known = d.original != null
         val original = d.original ?: emptyMap()
         val replace = linkedMapOf<String, JsonElement>()
         val removed = mutableListOf<String>()
         for ((key, value) in d.editableValues.toSortedMap()) {
-            if (value == original[key].orEmpty()) continue
-            if (value.isBlank()) { if (original[key].orEmpty().isNotEmpty()) removed += key; continue }
+            if (known && value == original[key].orEmpty()) continue
+            if (value.isBlank()) { if (!known || original[key].orEmpty().isNotEmpty()) removed += key; continue }
             when (key) {
                 "category" -> replace[key] = jsonStrings(value.split(',').map { it.trim() }.filter { it.isNotEmpty() })
                 "content" -> if (d.isHTML) replace[key] = JsonArray(listOf(JsonObject(mapOf("html" to JsonPrimitive(value))))) else {
