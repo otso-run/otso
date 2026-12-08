@@ -397,6 +397,22 @@ final class OtsoUITests: XCTestCase {
         app.buttons["Cancel"].tap()
     }
 
+    /// When GitHub turns the sign-in away, Settings says so and offers to sign in again without signing out.
+    func testGitHubOffersSignInAgainWhenRejected() {
+        let app = launch(["--github-expired-fixture"])
+        XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 5))
+        app.buttons["settings"].tap()
+        let github = app.buttons["settings.github"]
+        XCTAssertTrue(github.waitForExistence(timeout: 5))
+        XCTAssertTrue(github.label.contains("Sign In Again"))
+        github.tap()
+        XCTAssertTrue(app.buttons["github.tokenagain"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["github.repository"].exists)
+        app.buttons["github.tokenagain"].tap()
+        XCTAssertTrue(app.secureTextFields["github.tokenfield"].waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
+    }
+
     func testShareExtensionSavesURLDraft() {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.terminate()

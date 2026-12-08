@@ -48,6 +48,13 @@ class GitHubBackup(
     var problem by mutableStateOf<String?>(null)
         private set
 
+    /**
+     * GitHub turned the saved sign-in away, or it can't be read. Settings then offers to sign in again, which keeps the
+     * repository, the folder and what has already been synced.
+     */
+    var needsSignIn by mutableStateOf(false)
+        private set
+
     private var pending: Job? = null
     /** Drafts with a newer version on GitHub, held back while open in the composer. */
     private var waiting = emptySet<String>()
@@ -58,10 +65,17 @@ class GitHubBackup(
 
     val isOn: Boolean get() = connection?.repository != null
     private val client: GitHubClient? get() = storage.secrets.token(tokenAccount)?.let(::GitHubClient)
+    /** No token is saved. One that can't be read right now isn't missing and mustn't ask for a new sign-in. */
+    private val tokenMissing: Boolean get() = !storage.secrets.has(tokenAccount)
+
+    init {
+        if (connection != null && tokenMissing) rejected()
+    }
 
     companion object {
         /** The OAuth app's public client ID. Without one, only a token can be used. */
         val clientId: String? = BuildConfig.OTSO_GITHUB_CLIENT_ID.trim().ifEmpty { null }
+        const val SIGN_IN_AGAIN = "GitHub no longer accepts this sign-in. Sign in again to keep syncing."
     }
 
     // Signing in
@@ -81,8 +95,12 @@ class GitHubBackup(
         if (value.isEmpty()) throw OtsoException("Enter a token.")
         val login = GitHubClient(value).login()
         storage.secrets.save(value, tokenAccount)
-        save(Connection(login))
+        // Signing in again as the same account keeps the repository, the folder and what was synced. Another account
+        // picks its repository again.
+        if (!connection?.login.equals(login, ignoreCase = true)) save(Connection(login))
+        needsSignIn = false
         problem = null
+        schedule(0)
     }
 
     /** Forgets the sign-in and the repository. Files already in the repository stay there. */
@@ -92,14 +110,36 @@ class GitHubBackup(
         storage.write(Connection.serializer(), "github", null)
         storage.write(DraftMirror.serializer(), "githubMirror", null)
         storage.setLong("githubSynced", null)
-        connection = null; synced = null; problem = null
+        connection = null; synced = null; problem = null; needsSignIn = false
     }
 
     // Repository
 
-    suspend fun repositories(): List<GitHubRepository> = (client ?: throw OtsoException("Sign in to GitHub first.")).repositories()
+    suspend fun repositories(): List<GitHubRepository> = signedIn { it.repositories() }
 
-    suspend fun createRepository(name: String): GitHubRepository = (client ?: throw OtsoException("Sign in to GitHub first.")).createPrivateRepository(name)
+    suspend fun createRepository(name: String): GitHubRepository = signedIn { it.createPrivateRepository(name) }
+
+    /** Runs a call with the saved sign-in, and asks for a new one when GitHub turns it away. */
+    private suspend fun <T> signedIn(work: suspend (GitHubClient) -> T): T {
+        val client = client ?: run {
+            if (!tokenMissing) throw OtsoException("Couldn’t read your GitHub sign-in. Try again.")
+            rejected(); throw OtsoException(SIGN_IN_AGAIN)
+        }
+        try { return work(client) }
+        catch (e: OtsoException) { if (e.status == 401) { rejected(client); throw OtsoException(SIGN_IN_AGAIN, 401) }; throw e }
+    }
+
+    /**
+     * The token was revoked, expired or lost. Drafts stay here and sync again once the person signs in. A 401 for a
+     * token that a new sign-in has since replaced says nothing about the new one, so it is ignored.
+     */
+    private fun rejected(used: GitHubClient? = null) {
+        if (connection == null) return
+        val current = client?.token
+        if (used != null && current != null && current != used.token) return
+        needsSignIn = true
+        problem = SIGN_IN_AGAIN
+    }
 
     /** Starts copying every draft to this repository. */
     fun choose(repository: GitHubRepository) {
@@ -135,8 +175,8 @@ class GitHubBackup(
     suspend fun sync() {
         val connection = connection ?: return
         val repository = connection.repository ?: return
-        val client = client ?: return
         if (syncing) return
+        val client = client ?: run { if (tokenMissing) rejected(); return }
         syncing = true
         try {
             var mirror = storage.read(DraftMirror.serializer(), "githubMirror") ?: DraftMirror.create(repository.fullName, connection.folder)
@@ -171,9 +211,12 @@ class GitHubBackup(
                 mirror = mirror.finished(step); store(mirror)
             }
             problem = null
+            needsSignIn = false
             synced = System.currentTimeMillis(); storage.setLong("githubSynced", synced)
         } catch (e: CancellationException) {
             // Disconnected or moved while writing.
+        } catch (e: OtsoException) {
+            if (e.status == 401) rejected(client) else problem = e.message
         } catch (e: Exception) {
             problem = e.message
         } finally {

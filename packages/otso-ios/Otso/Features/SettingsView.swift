@@ -43,7 +43,7 @@ struct SettingsView: View {
             }
             Section {
                 NavigationLink { GitHubSettingsView() } label: {
-                    LabeledContent("Drafts on GitHub", value: store.github.connection?.repository?.fullName ?? "Off")
+                    LabeledContent("Drafts on GitHub", value: store.github.needsSignIn ? "Sign In Again" : store.github.connection?.repository?.fullName ?? "Off")
                 }
                 .accessibilityIdentifier("settings.github")
             } footer: {

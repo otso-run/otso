@@ -67,6 +67,7 @@ final class AppStore {
             syncEnabled = !ProcessInfo.processInfo.arguments.contains("--sync-off")
         }
         if ProcessInfo.processInfo.arguments.contains("--otso-fixture") { otso.useFixture() }
+        if ProcessInfo.processInfo.arguments.contains("--github-expired-fixture") { github.useExpiredFixture() }
         #endif
         // Libraries downloaded before syncing was a choice stay on.
         if syncEnabled == nil, account != nil, libraryStore?.load().synced != nil { setSync(true, starting: false) }

@@ -130,7 +130,8 @@ fun SettingsScreen(store: AppStore, push: (Screen) -> Unit, pop: () -> Unit) {
                     Column(Modifier.testTag("settings.github")) {
                         ActionRow("Drafts on GitHub", trailing = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(repository?.fullName ?: "Off", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(if (store.github.needsSignIn) "Sign In Again" else repository?.fullName ?: "Off",
+                                    color = if (store.github.needsSignIn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                                 Chevron()
                             }
                         }) { push(Screen.GITHUB) }
@@ -261,30 +262,44 @@ fun GitHubScreen(store: AppStore, push: (Screen) -> Unit, pop: () -> Unit) {
     // Applied when typing pauses, so each keystroke doesn't move the drafts.
     LaunchedEffect(folder) { delay(1500); if (github.connection != null && folder != github.connection?.folder) github.setFolder(folder) }
 
+    /** Sign in with the device flow, or with a token. Also used to sign in again on an existing connection. */
+    val signInRows: @Composable (Boolean) -> Unit = { again ->
+        if (GitHubBackup.clientId != null) {
+            Column(Modifier.testTag(if (again) "github.signinagain" else "github.signin")) {
+                ActionRow(if (again) "Sign In Again with GitHub" else "Sign In with GitHub", color = MaterialTheme.colorScheme.primary, enabled = !starting,
+                    trailing = if (starting) ({ CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }) else null) {
+                    scope.launch {
+                        starting = true; failure = null
+                        try { code = github.startSignIn() } catch (e: CancellationException) { throw e } catch (e: Exception) { failure = e.message }
+                        finally { starting = false }
+                    }
+                }
+            }
+            RowDivider()
+        }
+        Column(Modifier.testTag(if (again) "github.tokenagain" else "github.token")) {
+            ActionRow(if (again) "Sign In Again with a Token" else "Use a Token", color = MaterialTheme.colorScheme.primary) { enteringToken = true }
+        }
+    }
+
     SubScreen("Drafts on GitHub", pop) { modifier ->
         Column(modifier.verticalScroll(rememberScrollState())) {
             val connection = github.connection
             if (connection == null) {
                 Group(footer = listOfNotNull("Drafts are kept as Markdown in a repository you choose, and drafts saved there from your other devices appear here. Posting still goes to your site.", failure).joinToString("\n\n")) {
-                    if (GitHubBackup.clientId != null) {
-                        Column(Modifier.testTag("github.signin")) {
-                            ActionRow("Sign In with GitHub", color = MaterialTheme.colorScheme.primary, enabled = !starting,
-                                trailing = if (starting) ({ CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }) else null) {
-                                scope.launch {
-                                    starting = true; failure = null
-                                    try { code = github.startSignIn() } catch (e: CancellationException) { throw e } catch (e: Exception) { failure = e.message }
-                                    finally { starting = false }
-                                }
-                            }
-                        }
-                        RowDivider()
-                    }
-                    Column(Modifier.testTag("github.token")) {
-                        ActionRow("Use a Token", color = MaterialTheme.colorScheme.primary) { enteringToken = true }
-                    }
+                    signInRows(false)
                 }
             } else {
                 val repository = connection.repository
+                if (github.needsSignIn) {
+                    Group(title = "Sign-in needed", footer = listOfNotNull(
+                        "GitHub no longer accepts this sign-in. Sign in again as ${connection.login} and syncing picks up where it stopped, with the same repository and folder. Drafts stay on this phone in the meantime.",
+                        "GitHub keeps ten sign-ins per account for Otso, and drops the least recently used one when another device or a reinstall signs in.",
+                        failure,
+                    ).joinToString("\n\n")) {
+                        signInRows(true)
+                    }
+                }
                 Group(footer = if (repository != null && !repository.isPrivate) "This repository is public. Anyone can read these drafts on GitHub." else null) {
                     InfoRow("Account", connection.login)
                     RowDivider()
@@ -320,6 +335,9 @@ fun GitHubScreen(store: AppStore, push: (Screen) -> Unit, pop: () -> Unit) {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${repository.fullName}")))
                         }
                     }
+                }
+                if (!github.needsSignIn) {
+                    Group(footer = failure ?: "Signing in again keeps the repository, the folder and what has synced.") { signInRows(true) }
                 }
                 Group { ActionRow("Sign Out of GitHub", color = MaterialTheme.colorScheme.error) { confirmingSignOut = true } }
             }

@@ -21,6 +21,9 @@ final class GitHubBackup {
     private(set) var synced: Date? = SharedStorage.defaults.object(forKey: "githubSynced") as? Date
     /// The last failure, shown in Settings. Drafts stay on the device and are tried again on the next save.
     private(set) var problem: String?
+    /// GitHub turned the saved sign-in away, or it is missing from Keychain. Settings then offers to sign in again, which
+    /// keeps the repository, the folder and what has already been synced.
+    private(set) var needsSignIn = false
     /// What has been written to the repository, so drafts can link to their files.
     private(set) var mirror: DraftMirror? = SharedStorage.read(DraftMirror.self, key: "githubMirror")
     @ObservationIgnored private var pending: Task<Void, Never>?
@@ -30,6 +33,12 @@ final class GitHubBackup {
 
     /// A newer version of a draft held back while it was open is read once the composer closes.
     func composerClosed() { if !waiting.isEmpty { schedule() } }
+
+    init() {
+        if connection != nil && tokenMissing { needsSignIn = true; problem = GitHubBackup.signInAgain }
+    }
+
+    static let signInAgain = "GitHub no longer accepts this sign-in. Sign in again to keep syncing."
 
     private static let keychainAccount = "github:token"
 
@@ -44,6 +53,14 @@ final class GitHubBackup {
     private var client: GitHubClient? {
         (try? Keychain.token(for: GitHubBackup.keychainAccount)).map(GitHubClient.init(token:))
     }
+
+    /// Keychain has no token at all. A token that can't be read yet, as when the app is woken in the background before the
+    /// phone's first unlock after a restart, isn't missing and mustn't ask the person to sign in again.
+    private var tokenMissing: Bool {
+        do { return try Keychain.token(for: GitHubBackup.keychainAccount) == nil } catch { return false }
+    }
+
+    private static let unreadable = "Couldn’t read your GitHub sign-in from Keychain. Unlock your device and try again."
 
     // MARK: Signing in
 
@@ -62,8 +79,12 @@ final class GitHubBackup {
         guard !token.isEmpty else { throw OtsoError("Enter a token.") }
         let login = try await GitHubClient(token: token).login()
         try Keychain.save(token, for: GitHubBackup.keychainAccount)
-        save(Connection(login: login))
+        // Signing in again as the same account keeps the repository, the folder and what was synced. Another account
+        // picks its repository again.
+        if connection?.login.caseInsensitiveCompare(login) != .orderedSame { save(Connection(login: login)) }
+        needsSignIn = false
         problem = nil
+        schedule(after: .zero)
     }
 
     /// Forgets the sign-in and the repository. Files already in the repository stay there.
@@ -73,7 +94,7 @@ final class GitHubBackup {
         SharedStorage.defaults.removeObject(forKey: "github")
         SharedStorage.defaults.removeObject(forKey: "githubMirror")
         SharedStorage.defaults.removeObject(forKey: "githubSynced")
-        connection = nil; synced = nil; problem = nil; mirror = nil
+        connection = nil; synced = nil; problem = nil; mirror = nil; needsSignIn = false
     }
 
     /// The draft's Markdown file on github.com, once it has been copied to the chosen repository.
@@ -86,13 +107,30 @@ final class GitHubBackup {
     // MARK: Repository
 
     func repositories() async throws -> [GitHubRepository] {
-        guard let client else { throw OtsoError("Sign in to GitHub first.") }
-        return try await client.repositories()
+        try await signedIn { try await $0.repositories() }
     }
 
     func createRepository(named name: String) async throws -> GitHubRepository {
-        guard let client else { throw OtsoError("Sign in to GitHub first.") }
-        return try await client.createPrivateRepository(named: name)
+        try await signedIn { try await $0.createPrivateRepository(named: name) }
+    }
+
+    /// Runs a call with the saved sign-in, and asks for a new one when GitHub turns it away.
+    private func signedIn<T>(_ work: (GitHubClient) async throws -> T) async throws -> T {
+        guard let client else {
+            guard tokenMissing else { throw OtsoError(GitHubBackup.unreadable) }
+            rejected(); throw OtsoError(GitHubBackup.signInAgain)
+        }
+        do { return try await work(client) }
+        catch let error as OtsoError where error.status == 401 { rejected(client); throw OtsoError(GitHubBackup.signInAgain) }
+    }
+
+    /// The token was revoked, expired or lost. Drafts stay here and sync again once the person signs in.
+    /// A 401 for a token that a new sign-in has since replaced says nothing about the new one, so it is ignored.
+    private func rejected(_ used: GitHubClient? = nil) {
+        guard connection != nil else { return }
+        if let used, let current = client?.token, current != used.token { return }
+        needsSignIn = true
+        problem = GitHubBackup.signInAgain
     }
 
     /// Starts copying every draft to this repository.
@@ -133,7 +171,8 @@ final class GitHubBackup {
     }
 
     func sync() async {
-        guard let connection, let repository = connection.repository, let client, !syncing else { return }
+        guard let connection, let repository = connection.repository, !syncing else { return }
+        guard let client else { if tokenMissing { rejected() }; return }
         syncing = true
         let background = UIApplication.shared.beginBackgroundTask(withName: "GitHub drafts")
         defer {
@@ -178,8 +217,11 @@ final class GitHubBackup {
                 store(mirror)
             }
             problem = nil
+            needsSignIn = false
             synced = Date(); SharedStorage.defaults.set(synced, forKey: "githubSynced")
         } catch is CancellationError {
+        } catch let error as OtsoError where error.status == 401 {
+            rejected(client)
         } catch {
             problem = error.localizedDescription
         }
@@ -298,6 +340,14 @@ final class GitHubBackup {
         try Task.checkCancellation()
         guard let connection, connection.repository?.fullName == mirror.repository, DraftMirror.normalize(connection.folder) == mirror.folder else { throw CancellationError() }
     }
+
+    #if DEBUG
+    /// For UI tests: a repository whose sign-in GitHub has turned away. Kept in memory only, so other tests start signed out.
+    func useExpiredFixture() {
+        connection = Connection(login: "octocat", repository: GitHubRepository(fullName: "octocat/drafts", isPrivate: true))
+        rejected()
+    }
+    #endif
 
     private func store(_ mirror: DraftMirror) {
         self.mirror = mirror

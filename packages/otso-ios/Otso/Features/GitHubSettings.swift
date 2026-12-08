@@ -32,22 +32,27 @@ struct GitHubSettingsView: View {
         .onAppear { folder = github.connection?.folder ?? "drafts" }
     }
 
+    /// Sign in with the device flow, or with a token. Also used to sign in again on an existing connection.
+    @ViewBuilder private func signInButtons(again: Bool = false) -> some View {
+        if GitHubBackup.clientID != nil {
+            Button {
+                Task { await startSignIn() }
+            } label: {
+                HStack {
+                    Text(again ? "Sign In Again with GitHub" : "Sign In with GitHub")
+                    if starting { Spacer(); ProgressView() }
+                }
+            }
+            .disabled(starting)
+            .accessibilityIdentifier(again ? "github.signinagain" : "github.signin")
+        }
+        Button(again ? "Sign In Again with a Token" : "Use a Token") { enteringToken = true }
+            .accessibilityIdentifier(again ? "github.tokenagain" : "github.token")
+    }
+
     @ViewBuilder private var signedOut: some View {
         Section {
-            if GitHubBackup.clientID != nil {
-                Button {
-                    Task { await startSignIn() }
-                } label: {
-                    HStack {
-                        Text("Sign In with GitHub")
-                        if starting { Spacer(); ProgressView() }
-                    }
-                }
-                .disabled(starting)
-                .accessibilityIdentifier("github.signin")
-            }
-            Button("Use a Token") { enteringToken = true }
-                .accessibilityIdentifier("github.token")
+            signInButtons()
         } footer: {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Drafts are kept as Markdown in a repository you choose, and drafts saved there from your other devices appear here. Posting still goes to your site.")
@@ -57,6 +62,20 @@ struct GitHubSettingsView: View {
     }
 
     @ViewBuilder private func connected(_ connection: GitHubBackup.Connection) -> some View {
+        if github.needsSignIn {
+            Section {
+                signInButtons(again: true)
+            } header: {
+                Label("Sign-in Needed", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+            } footer: {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("GitHub no longer accepts this sign-in. Sign in again as \(connection.login) and syncing picks up where it stopped, with the same repository and folder. Drafts stay on this \(Device.name) in the meantime.")
+                    Text("GitHub keeps ten sign-ins per account for Otso, and drops the least recently used one when another device or a reinstall signs in.")
+                    if let failure { Text(failure).foregroundStyle(.red) }
+                }
+            }
+        }
         Section {
             LabeledContent("Account", value: connection.login)
             if let repository = connection.repository {
@@ -99,6 +118,15 @@ struct GitHubSettingsView: View {
                 if github.syncing { Text("Syncing") }
                 else if let problem = github.problem { Text(problem).foregroundStyle(.red) }
                 else if let synced = github.synced { Text("Updated " + synced.formatted(.relative(presentation: .named))) }
+            }
+        }
+
+        if !github.needsSignIn {
+            Section {
+                signInButtons(again: true)
+            } footer: {
+                if let failure { Text(failure).foregroundStyle(.red) }
+                else { Text("Signing in again keeps the repository, the folder and what has synced.") }
             }
         }
 
