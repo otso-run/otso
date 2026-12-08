@@ -65,9 +65,11 @@ class GitHubBackup(
 
     val isOn: Boolean get() = connection?.repository != null
     private val client: GitHubClient? get() = storage.secrets.token(tokenAccount)?.let(::GitHubClient)
+    /** No token is saved. One that can't be read right now isn't missing and mustn't ask for a new sign-in. */
+    private val tokenMissing: Boolean get() = !storage.secrets.has(tokenAccount)
 
     init {
-        if (connection != null && client == null) rejected()
+        if (connection != null && tokenMissing) rejected()
     }
 
     companion object {
@@ -119,7 +121,10 @@ class GitHubBackup(
 
     /** Runs a call with the saved sign-in, and asks for a new one when GitHub turns it away. */
     private suspend fun <T> signedIn(work: suspend (GitHubClient) -> T): T {
-        val client = client ?: run { rejected(); throw OtsoException(SIGN_IN_AGAIN) }
+        val client = client ?: run {
+            if (!tokenMissing) throw OtsoException("Couldn’t read your GitHub sign-in. Try again.")
+            rejected(); throw OtsoException(SIGN_IN_AGAIN)
+        }
         try { return work(client) }
         catch (e: OtsoException) { if (e.status == 401) { rejected(client); throw OtsoException(SIGN_IN_AGAIN, 401) }; throw e }
     }
@@ -171,7 +176,7 @@ class GitHubBackup(
         val connection = connection ?: return
         val repository = connection.repository ?: return
         if (syncing) return
-        val client = client ?: run { rejected(); return }
+        val client = client ?: run { if (tokenMissing) rejected(); return }
         syncing = true
         try {
             var mirror = storage.read(DraftMirror.serializer(), "githubMirror") ?: DraftMirror.create(repository.fullName, connection.folder)

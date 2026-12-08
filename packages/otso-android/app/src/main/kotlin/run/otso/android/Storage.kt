@@ -80,4 +80,7 @@ class Secrets(private val prefs: SharedPreferences) {
     }
 
     fun delete(account: String) = prefs.edit().remove(account).apply()
+
+    /** Whether a token is saved, even one that can't be decrypted right now. */
+    fun has(account: String): Boolean = prefs.contains(account)
 }

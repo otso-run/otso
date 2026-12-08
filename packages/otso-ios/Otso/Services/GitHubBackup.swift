@@ -35,7 +35,7 @@ final class GitHubBackup {
     func composerClosed() { if !waiting.isEmpty { schedule() } }
 
     init() {
-        if connection != nil && client == nil { needsSignIn = true; problem = GitHubBackup.signInAgain }
+        if connection != nil && tokenMissing { needsSignIn = true; problem = GitHubBackup.signInAgain }
     }
 
     static let signInAgain = "GitHub no longer accepts this sign-in. Sign in again to keep syncing."
@@ -53,6 +53,14 @@ final class GitHubBackup {
     private var client: GitHubClient? {
         (try? Keychain.token(for: GitHubBackup.keychainAccount)).map(GitHubClient.init(token:))
     }
+
+    /// Keychain has no token at all. A token that can't be read yet, as when the app is woken in the background before the
+    /// phone's first unlock after a restart, isn't missing and mustn't ask the person to sign in again.
+    private var tokenMissing: Bool {
+        do { return try Keychain.token(for: GitHubBackup.keychainAccount) == nil } catch { return false }
+    }
+
+    private static let unreadable = "Couldn’t read your GitHub sign-in from Keychain. Unlock your device and try again."
 
     // MARK: Signing in
 
@@ -108,7 +116,10 @@ final class GitHubBackup {
 
     /// Runs a call with the saved sign-in, and asks for a new one when GitHub turns it away.
     private func signedIn<T>(_ work: (GitHubClient) async throws -> T) async throws -> T {
-        guard let client else { rejected(); throw OtsoError(GitHubBackup.signInAgain) }
+        guard let client else {
+            guard tokenMissing else { throw OtsoError(GitHubBackup.unreadable) }
+            rejected(); throw OtsoError(GitHubBackup.signInAgain)
+        }
         do { return try await work(client) }
         catch let error as OtsoError where error.status == 401 { rejected(client); throw OtsoError(GitHubBackup.signInAgain) }
     }
@@ -161,7 +172,7 @@ final class GitHubBackup {
 
     func sync() async {
         guard let connection, let repository = connection.repository, !syncing else { return }
-        guard let client else { rejected(); return }
+        guard let client else { if tokenMissing { rejected() }; return }
         syncing = true
         let background = UIApplication.shared.beginBackgroundTask(withName: "GitHub drafts")
         defer {
