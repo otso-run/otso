@@ -110,12 +110,14 @@ final class GitHubBackup {
     private func signedIn<T>(_ work: (GitHubClient) async throws -> T) async throws -> T {
         guard let client else { rejected(); throw OtsoError(GitHubBackup.signInAgain) }
         do { return try await work(client) }
-        catch let error as OtsoError where error.status == 401 { rejected(); throw OtsoError(GitHubBackup.signInAgain) }
+        catch let error as OtsoError where error.status == 401 { rejected(client); throw OtsoError(GitHubBackup.signInAgain) }
     }
 
     /// The token was revoked, expired or lost. Drafts stay here and sync again once the person signs in.
-    private func rejected() {
+    /// A 401 for a token that a new sign-in has since replaced says nothing about the new one, so it is ignored.
+    private func rejected(_ used: GitHubClient? = nil) {
         guard connection != nil else { return }
+        if let used, let current = client?.token, current != used.token { return }
         needsSignIn = true
         problem = GitHubBackup.signInAgain
     }
@@ -204,10 +206,11 @@ final class GitHubBackup {
                 store(mirror)
             }
             problem = nil
+            needsSignIn = false
             synced = Date(); SharedStorage.defaults.set(synced, forKey: "githubSynced")
         } catch is CancellationError {
         } catch let error as OtsoError where error.status == 401 {
-            rejected()
+            rejected(client)
         } catch {
             problem = error.localizedDescription
         }

@@ -121,12 +121,17 @@ class GitHubBackup(
     private suspend fun <T> signedIn(work: suspend (GitHubClient) -> T): T {
         val client = client ?: run { rejected(); throw OtsoException(SIGN_IN_AGAIN) }
         try { return work(client) }
-        catch (e: OtsoException) { if (e.status == 401) { rejected(); throw OtsoException(SIGN_IN_AGAIN, 401) }; throw e }
+        catch (e: OtsoException) { if (e.status == 401) { rejected(client); throw OtsoException(SIGN_IN_AGAIN, 401) }; throw e }
     }
 
-    /** The token was revoked, expired or lost. Drafts stay here and sync again once the person signs in. */
-    private fun rejected() {
+    /**
+     * The token was revoked, expired or lost. Drafts stay here and sync again once the person signs in. A 401 for a
+     * token that a new sign-in has since replaced says nothing about the new one, so it is ignored.
+     */
+    private fun rejected(used: GitHubClient? = null) {
         if (connection == null) return
+        val current = client?.token
+        if (used != null && current != null && current != used.token) return
         needsSignIn = true
         problem = SIGN_IN_AGAIN
     }
@@ -201,11 +206,12 @@ class GitHubBackup(
                 mirror = mirror.finished(step); store(mirror)
             }
             problem = null
+            needsSignIn = false
             synced = System.currentTimeMillis(); storage.setLong("githubSynced", synced)
         } catch (e: CancellationException) {
             // Disconnected or moved while writing.
         } catch (e: OtsoException) {
-            if (e.status == 401) rejected() else problem = e.message
+            if (e.status == 401) rejected(client) else problem = e.message
         } catch (e: Exception) {
             problem = e.message
         } finally {
