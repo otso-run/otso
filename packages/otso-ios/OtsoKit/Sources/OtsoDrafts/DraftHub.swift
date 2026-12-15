@@ -402,28 +402,35 @@ public final class DraftHubSync {
                 let changed = DraftDocs.modified(document(other))
                 return changed > keptChanged ? (copy, changed) : nil
             }.max(by: { $0.changed < $1.changed })
+            var wrote = false
+            var local = kept
             if let newer = newest, DraftDocs.fingerprint(newer.copy) != DraftDocs.fingerprint(kept) {
                 try DraftDocs.write(keeperDoc, newer.copy, now: now)
                 try await merge(keeper, keeperDoc)
                 keepDocument(keeper, keeperDoc)
-                // Photos and recordings added on this device live only in the copies' files here, which go below:
-                // each file takes the bytes any copy has for it.
-                var local = newer.copy
-                for source in [kept] + others.compactMap({ latest[$0] }) {
-                    var mine = source
-                    mine.id = keeper
-                    for (file, attachment) in zip(DraftDocs.files(mine), mine.attachments) where !attachment.data.isEmpty {
-                        if let at = DraftDocs.files(local).firstIndex(of: file) {
-                            if local.attachments[at].data.isEmpty { local.attachments[at].data = attachment.data }
-                        } else {
-                            local.attachments.append(attachment)
-                        }
+                wrote = true
+                local = newer.copy
+            }
+            // Photos and recordings live only in each copy's file here, and the copies go below: each file of the one
+            // that stays takes the bytes any copy has for it, even when the copies' words already match.
+            for source in [kept] + others.compactMap({ latest[$0] }) {
+                var mine = source
+                mine.id = keeper
+                for (file, attachment) in zip(DraftDocs.files(mine), mine.attachments) where !attachment.data.isEmpty {
+                    if let at = DraftDocs.files(local).firstIndex(of: file) {
+                        if local.attachments[at].data.isEmpty { local.attachments[at].data = attachment.data }
+                    } else {
+                        local.attachments.append(attachment)
                     }
                 }
-                // The copies only go once the one that stays holds the newest version.
-                guard let next = DraftDocs.read(keeperDoc, id: keeper, local: local), apply(.save(next, previous: kept)) else { continue }
+            }
+            guard let next = DraftDocs.read(keeperDoc, id: keeper, local: local) else { continue }
+            if wrote || !same(next, kept) {
+                // The copies only go once the one that stays holds the newest version and every photo's bytes.
+                guard apply(.save(next, previous: kept)) else { continue }
                 changes.saved.append(next)
-                store.setBase(keeper, keeperDoc.save())
+                if wrote { store.setBase(keeper, keeperDoc.save()) }
+                settled[keeper] = nil
                 kept = next
             }
             for other in others {

@@ -390,6 +390,19 @@ final class DraftHubTests: XCTestCase {
         XCTAssertEqual(kept.attachments.map(\.data), [Data([1, 2, 3])])
     }
 
+    func testMatchingCopiesKeepTheBytesOnlyTheRemovedCopyHas() async throws {
+        let hub = FakeHub()
+        let phone = device(hub)
+        // The kept copy came from another device without the photo's bytes; the other copy has them.
+        let first = importedCopy(copy(full) { $0.attachments[0].data = Data() }, "-1111-4111-8111-111111111111")
+        let second = importedCopy(full, "-2222-4222-8222-222222222222")
+        _ = try await phone.sync([first, second], now: Date(timeIntervalSince1970: 10))
+        let changes = try await phone.sync([first, second], now: Date(timeIntervalSince1970: 20))
+        XCTAssertEqual(changes.removed, [second.id])
+        let kept = try XCTUnwrap(changes.saved.last { $0.id == first.id })
+        XCTAssertEqual(kept.attachments.map(\.data), [Data([1, 2, 3])])
+    }
+
     func testAPhotoOnlyOnTheNewerCopyKeepsItsBytesWhenCopiesBecomeOne() async throws {
         let hub = FakeHub()
         let phone = device(hub)
