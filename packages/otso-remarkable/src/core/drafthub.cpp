@@ -326,6 +326,11 @@ void DraftHubSync::step(std::shared_ptr<Round> round) {
             // Deleted on another device, and not changed here since: delete it here too. Files the copy that stays
             // took over (above) are kept.
             Change c{true, id, {}, draft};
+            // The copy that stays (every device picks the same one) takes over this one's file in the GitHub folder.
+            for (const auto &s : round->remote) {
+                const QString other = s.id.toUpper();
+                if (!s.deleted && other != id && keyOf(other) == keyOf(id) && (c.into.isEmpty() || other < c.into)) c.into = other;
+            }
             for (const QString &other : round->localIds)
                 if (other != id && keyOf(other) == keyOf(id))
                     for (const Attachment &a : round->local[other].attachments)

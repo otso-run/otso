@@ -93,6 +93,7 @@ struct Device {
     QMap<QString, Draft> drafts;
     QString open;
     QSet<QString> refuse;   // drafts the app can't take changes to right now
+    QList<DraftHubSync::Change> changes;   // every change the app took
     explicit Device(FakeHub &hub, const QString &token = "fixture-token")
         : client(&http, hub.url(), [token] { return token; }), store(dir.filePath("automerge")), sync(&client, &store) {}
 
@@ -100,6 +101,7 @@ struct Device {
         std::optional<DraftHubSync::Result> result;
         sync.sync(drafts.values(), open, [this](const DraftHubSync::Change &c) {
             if (c.id == open.toUpper() || refuse.contains(c.id)) return false;
+            changes << c;
             if (c.remove) drafts.remove(c.id);
             else if (c.replace) { drafts.remove(c.id); drafts[c.draft.id] = c.draft; }
             else drafts[c.id] = c.draft;
@@ -431,6 +433,10 @@ private slots:
         QVERIFY(hub.docs[newer.id]->isDeleted());
         for (int i = 0; i < 3; ++i) tablet.round();
         QCOMPARE(tablet.drafts.keys(), QStringList{older.id});
+        // The copy that stays takes over the removed copy's file in the GitHub folder.
+        bool handedOver = false;
+        for (const auto &c : tablet.changes) if (c.remove && c.id == newer.id) handedOver = c.into == older.id;
+        QVERIFY(handedOver);
         QCOMPARE(tablet.drafts[older.id].content, QString("New words"));
         QCOMPARE(tablet.drafts[older.id].attachments.size(), 1);
         QCOMPARE(tablet.drafts[older.id].attachments[0].path, pic.path);
