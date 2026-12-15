@@ -347,6 +347,22 @@ class DraftHubTest {
         assertTrue(DraftDocs.isDeleted(hub.docs[newer.id]!!))
     }
 
+    @Test fun aCopyWhoseSaveWasRefusedIsNotMerged() = blocking {
+        val hub = FakeHub()
+        val older = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Old words", attachments = emptyList())
+        val newer = older.copy(id = "ABCDEF12-0000-4000-8000-000000000002", content = "New words")
+        hub.docs[older.id] = Document().also { DraftDocs.write(it, older, now = 1000) }
+        hub.docs[newer.id] = Document().also { DraftDocs.write(it, newer, now = 2000) }
+        val tablet = device(hub)
+        val both = tablet.sync(emptyList(), now = 3000).saved
+        DraftDocs.write(hub.docs[newer.id]!!, newer.copy(content = "Newest words"), now = 3500)
+        // The app can't take the newer copy's change yet (it is open, say).
+        tablet.sync(both, now = 4000) { !(it is DraftHubSync.Change.Save && it.draft.id == newer.id) }
+        assertFalse(DraftDocs.isDeleted(hub.docs[newer.id]!!))
+        assertEquals("Newest words", DraftDocs.read(hub.docs[newer.id]!!, newer.id)!!.content)
+        assertEquals("Old words", DraftDocs.read(hub.docs[older.id]!!, older.id)!!.content)
+    }
+
     @Test fun aCopyEditedElsewhereDuringTheRoundIsNotDeleted() = blocking {
         val hub = FakeHub()
         val older = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Old words", attachments = emptyList())

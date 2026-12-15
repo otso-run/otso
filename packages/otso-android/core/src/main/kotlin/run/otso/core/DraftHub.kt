@@ -240,7 +240,8 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
                 synchronized(doc) { store.setBase(id, doc.save()) }
                 latest[id] = next
                 settled[id] = next
-            } else latest[id] = draft
+            }
+            // A draft whose save was refused is left out of finding copies until this device has what the hub has.
         }
 
         mergeCopies(latest, remote, open?.uppercase(), now, saved, removed, apply)
