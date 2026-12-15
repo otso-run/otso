@@ -271,6 +271,24 @@ class DraftHubTest {
         assertEquals("Oh, Hello there", DraftDocs.read(Document.load(live.snapshot(shown!!)), full.id)!!.content)
     }
 
+    @Test fun anUntouchedOpenComposerKeepsAnotherDevicesDeletion() {
+        val doc = Document()
+        DraftDocs.write(doc, full.copy(content = "Hello"))
+        val live = LiveDraft(full.id, doc) {}
+        // Another device publishes it, and the deletion reaches this document.
+        val other = doc.fork()
+        DraftDocs.delete(other)
+        doc.merge(other)
+        // The composer shows what arrived and saves it unchanged, as it does on its own.
+        val shown = live.edit(full.copy(content = "Hello")) ?: full.copy(content = "Hello")
+        live.edit(shown)
+        assertTrue(DraftDocs.isDeleted(doc))
+        assertTrue(DraftDocs.isDeleted(Document.load(live.snapshot(shown))))
+        // Typing something new brings it back.
+        live.edit(shown.copy(content = "Hello again"))
+        assertFalse(DraftDocs.isDeleted(doc))
+    }
+
     @Test fun theOpenDraftIsLeftToTheLiveSession() = blocking {
         val hub = FakeHub()
         val phone = device(hub)
