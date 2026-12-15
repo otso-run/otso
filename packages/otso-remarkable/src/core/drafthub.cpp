@@ -313,10 +313,12 @@ void DraftHubSync::step(std::shared_ptr<Round> round) {
                     for (const Attachment &mine : draft.attachments) {
                         if (mine.path.isEmpty() || !mine.remoteUrl.isEmpty()) continue;
                         bool kept = false;
-                        for (const QString &other : round->localIds) {
-                            const auto s = round->remote.find(other);
-                            if (other == id || keyOf(other) != keyOf(id) || s == round->remote.end() || s->deleted) continue;
-                            for (const Attachment &a : round->local[other].attachments) if (a.path == mine.path) kept = true;
+                        // As this round accepted the copy that stays (after the hub's version of it came in, which
+                        // may have dropped a drawing): one not settled yet this round doesn't count.
+                        for (auto other = round->latest.cbegin(); other != round->latest.cend(); ++other) {
+                            const auto s = round->remote.find(other.key());
+                            if (other.key() == id || keyOf(other.key()) != keyOf(id) || s == round->remote.end() || s->deleted) continue;
+                            for (const Attachment &a : other->attachments) if (a.path == mine.path) kept = true;
                         }
                         if (!kept) { next(); return; }
                     }
@@ -327,6 +329,11 @@ void DraftHubSync::step(std::shared_ptr<Round> round) {
             for (const QString &other : round->localIds)
                 if (other != id && keyOf(other) == keyOf(id))
                     for (const Attachment &a : round->local[other].attachments)
+                        for (const Attachment &mine : draft.attachments)
+                            if (!mine.path.isEmpty() && a.path == mine.path) c.keepMedia = true;
+            for (auto other = round->latest.cbegin(); other != round->latest.cend(); ++other)
+                if (other.key() != id && keyOf(other.key()) == keyOf(id))
+                    for (const Attachment &a : other->attachments)
                         for (const Attachment &mine : draft.attachments)
                             if (!mine.path.isEmpty() && a.path == mine.path) c.keepMedia = true;
             if (round->apply(c)) { round->result.removed << id; forget(id); }

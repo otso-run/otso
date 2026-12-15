@@ -473,6 +473,43 @@ private slots:
         QCOMPARE(tablet.drafts[older.id].attachments[0].path, pic.path);
     }
 
+    // The copy that stays lists the drawing here without its file, and a newer version of it on the hub doesn't list
+    // the drawing at all. The copy that went keeps the drawing until the copy that stays, as accepted, has it.
+    void aDrawingIsKeptWhenTheHubsVersionOfTheCopyThatStaysDropsIt() {
+        FakeHub hub;
+        Device tablet(hub);
+        tablet.sync.key = [](const QString &id) { return id.left(8).toUpper(); };
+        Attachment pic = Attachment::make("/tmp/otso-test-drawing.png", "image/png");
+        Draft newer = article("New words");
+        newer.id = "ABCDEF12-0000-4000-8000-000000000002";
+        newer.attachments << pic;
+        tablet.drafts[newer.id] = newer;
+        tablet.round();
+        Draft older = article("Old words");
+        older.id = "ABCDEF12-0000-4000-8000-000000000001";
+        Attachment listed = pic;
+        listed.path.clear();
+        older.attachments << listed;
+        auto doc = std::make_unique<DraftDoc>();
+        doc->write(older, 1000);
+        hub.docs[older.id] = std::move(doc);
+        tablet.open = newer.id;
+        tablet.round();
+        tablet.open.clear();
+        QVERIFY(tablet.drafts.contains(older.id));
+        QVERIFY(tablet.drafts[older.id].attachments.value(0).path.isEmpty());
+        // Another device drops the drawing from the older copy, and deletes the newer one.
+        Draft dropped = older;
+        dropped.content = "New words";
+        dropped.attachments.clear();
+        hub.docs[older.id]->write(dropped, 3000);
+        hub.docs[newer.id]->markDeleted(3000);
+        for (int i = 0; i < 3; ++i) tablet.round();
+        QCOMPARE(tablet.drafts.keys(), QStringList{older.id});
+        QCOMPARE(tablet.drafts[older.id].attachments.size(), 1);
+        QCOMPARE(tablet.drafts[older.id].attachments[0].path, pic.path);
+    }
+
     void aCopyEditedElsewhereDuringTheRoundIsNotDeleted() {
         FakeHub hub;
         Device tablet(hub);
