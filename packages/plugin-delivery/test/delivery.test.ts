@@ -164,3 +164,13 @@ test('a network sends the text written for it, else the shared text', async () =
 	expect(social.sent[0]).toMatchObject({ thread: ['Own one', 'Own two'] });
 	expect(other.sent[0]).toMatchObject({ draft: 'Shared' }); expect(other.sent[0].thread).toBeUndefined();
 });
+
+test('a like hands the liked address to the network, so it can like it natively', async () => {
+	const liked = '---\ndate: 2026-11-06T12:00:00-05:00\nlike-of:\n  - https://bsky.app/profile/friend.example.org/post/3abc\n---\n';
+	const publication = await publicationForPost(parsePost(liked, 'likes', '2026-11-06-like.md'), me);
+	expect(publication.activity).toEqual({ kind: 'like', url: 'https://bsky.app/profile/friend.example.org/post/3abc' });
+	const { syndicator, sent } = network();
+	const { config } = setup({ store: files({ [publication.sourcePath!]: liked }), syndicators: [syndicator] });
+	await deliverPublication(config, job({ ...event, source: publication.url, revision: publication.revision, sourcePath: publication.sourcePath, targets: [], syndicateTo: ['social'], activity: publication.activity }), none, { publicFetch: async () => page(publication.revision), now: () => 1 });
+	expect(sent[0].activity).toEqual({ kind: 'like', url: 'https://bsky.app/profile/friend.example.org/post/3abc' });
+});

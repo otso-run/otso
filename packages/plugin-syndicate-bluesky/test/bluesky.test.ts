@@ -80,3 +80,51 @@ test('a bad session answer is retried, and the plugin lists Bluesky with its lim
 	expect(kit.all(SYNDICATORS)[0].retryWindowMs).toBeUndefined();
 	expect(JSON.stringify(kit.describe())).not.toContain('hunter2token');
 });
+
+test('a like of a Bluesky post is a like record on the account, and a retry rewrites the same one', async () => {
+	const records: any[] = []; let url = '';
+	const like = { ...post, text: '', activity: { kind: 'like' as const, url: 'https://bsky.app/profile/Friend.example.org/post/3abc' } };
+	for (let i = 0; i < 2; i++) url = await sendToBluesky(account, like, async (target, init) => {
+		if (target.endsWith('createSession')) return session();
+		if (target.includes('resolveHandle')) { expect(target).toBe('https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=friend.example.org'); return Response.json({ did: 'did:plc:friend' }); }
+		if (target.includes('getPosts')) { expect(new URL(target).searchParams.get('uris')).toBe('at://did:plc:friend/app.bsky.feed.post/3abc'); return Response.json({ posts: [{ uri: 'at://did:plc:friend/app.bsky.feed.post/3abc', cid: 'bafyliked' }] }); }
+		expect(target).toBe('https://bsky.social/xrpc/com.atproto.repo.putRecord');
+		records.push(JSON.parse(String(init?.body))); return Response.json({});
+	});
+	expect(records).toHaveLength(2);
+	expect(records[0].rkey).toBe(records[1].rkey);
+	expect(records[0]).toMatchObject({ repo: 'did:plc:abc', collection: 'app.bsky.feed.like', record: { $type: 'app.bsky.feed.like', subject: { uri: 'at://did:plc:friend/app.bsky.feed.post/3abc', cid: 'bafyliked' }, createdAt: post.published } });
+	expect(records[0].record.text).toBeUndefined();
+	expect(url).toBe('https://bsky.app/profile/did:plc:friend/post/3abc');
+});
+
+test('a repost by DID skips handle lookup, and a post Bluesky cannot find is not retried', async () => {
+	let record: any;
+	const repost = { ...post, activity: { kind: 'repost' as const, url: 'https://bsky.app/profile/did:plc:friend/post/3abc' } };
+	await sendToBluesky(account, repost, async (target, init) => {
+		if (target.endsWith('createSession')) return session();
+		expect(target).not.toContain('resolveHandle');
+		if (target.includes('getPosts')) return Response.json({ posts: [{ uri: 'at://did:plc:friend/app.bsky.feed.post/3abc', cid: 'bafy' }] });
+		record = JSON.parse(String(init?.body)); return Response.json({});
+	});
+	expect(record).toMatchObject({ collection: 'app.bsky.feed.repost', record: { $type: 'app.bsky.feed.repost', subject: { cid: 'bafy' } } });
+	await expect(sendToBluesky(account, repost, async target => target.endsWith('createSession') ? session() : Response.json({ posts: [] }))).rejects.toMatchObject({ retryable: false });
+});
+
+test('a like of something that is not a Bluesky post is posted as text, as before', async () => {
+	let record: any;
+	await sendToBluesky(account, { ...post, activity: { kind: 'like', url: 'https://blog.example.org/post' } }, async (target, init) => {
+		if (target.endsWith('createSession')) return session();
+		record = JSON.parse(String(init?.body)); return Response.json({});
+	});
+	expect(record.collection).toBe('app.bsky.feed.post');
+});
+
+test('Bluesky post addresses', async () => {
+	const { blueskyPostAddress } = await import('../src/index');
+	expect(blueskyPostAddress('https://bsky.app/profile/someone.example.com/post/3abc')).toEqual({ actor: 'someone.example.com', rkey: '3abc' });
+	expect(blueskyPostAddress('at://did:plc:abc/app.bsky.feed.post/3abc')).toEqual({ actor: 'did:plc:abc', rkey: '3abc' });
+	expect(blueskyPostAddress('https://bsky.app/profile/someone.example.com')).toBeUndefined();
+	expect(blueskyPostAddress('https://evil.example/profile/a.example.com/post/3abc')).toBeUndefined();
+	expect(blueskyPostAddress('http://bsky.app/profile/a.example.com/post/3abc')).toBeUndefined();
+});

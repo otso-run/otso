@@ -109,12 +109,76 @@ async function sendBlueskyPost(agent:BlueskyAgent,post:SyndicationPost,texts:str
  return {url:`https://bsky.app/profile/${agent.handle}/post/${rkey}`,id:`at://${agent.did}/app.bsky.feed.post/${rkey}`,...(typeof result.cid==='string'?{cid:result.cid}:{})};
 }
 
+/** The public AppView, which finds any post's current CID and resolves handles. */
+export const BLUESKY_APPVIEW = 'https://public.api.bsky.app';
+const RKEY = /^[a-zA-Z0-9._:~-]{1,512}$/;
+/** The author and record key of a Bluesky post link (bsky.app) or AT URI, or nothing for any other address. */
+export function blueskyPostAddress(value: string): { actor: string; rkey: string } | undefined {
+	const at = value.match(/^at:\/\/([^/]+)\/app\.bsky\.feed\.post\/([^/?#]+)$/);
+	if (at) return RKEY.test(at[2]) ? { actor: decodeURIComponent(at[1]).toLowerCase(), rkey: at[2] } : undefined;
+	let url: URL; try { url = new URL(value); } catch { return undefined; }
+	if (url.protocol !== 'https:' || !['bsky.app', 'www.bsky.app'].includes(url.hostname)) return undefined;
+	const match = url.pathname.match(/^\/profile\/([^/]+)\/post\/([^/]+)\/?$/);
+	if (!match || !RKEY.test(match[2])) return undefined;
+	const actor = decodeURIComponent(match[1]).toLowerCase();
+	return actor.startsWith('did:') ? (blueskyDid.test(actor) ? { actor, rkey: match[2] } : undefined) : HANDLE.test(actor) ? { actor, rkey: match[2] } : undefined;
+}
+
+/** The record a like or repost points at: the post's AT URI under its DID, and its current CID. */
+export async function blueskySubject(address: { actor: string; rkey: string }, fetcher: PublicFetcher, appview = BLUESKY_APPVIEW): Promise<{ uri: string; cid: string }> {
+	let did = address.actor;
+	if (!did.startsWith('did:')) {
+		const response = await fetcher(`${appview}/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(did)}`, { redirect: 'manual' });
+		if (response.status === 400) throw new DeliveryError('Bluesky has no account with that handle', false);
+		checkDeliveryResponse(response);
+		const result = await response.json().catch(() => ({})) as { did?: unknown };
+		if (typeof result.did !== 'string' || !blueskyDid.test(result.did)) throw new DeliveryError('Could not resolve the Bluesky handle', true);
+		did = result.did;
+	}
+	const uri = `at://${did}/app.bsky.feed.post/${address.rkey}`;
+	const response = await fetcher(`${appview}/xrpc/app.bsky.feed.getPosts?uris=${encodeURIComponent(uri)}`, { redirect: 'manual' });
+	checkDeliveryResponse(response);
+	const result = await response.json().catch(() => ({})) as { posts?: { uri?: unknown; cid?: unknown }[] };
+	const found = result.posts?.find(item => item.uri === uri);
+	// A deleted post, or one only signed-in people can see, is not there.
+	if (!found || typeof found.cid !== 'string') throw new DeliveryError('Bluesky could not find that post', false);
+	return { uri, cid: found.cid };
+}
+
+/** Like or repost a Bluesky post as a record on the account, under a key worked out from the post so a retry rewrites it. */
+async function sendBlueskyActivity(agent: BlueskyAgent, post: SyndicationPost, subject: { uri: string; cid: string }): Promise<string> {
+	const base = origin(agent.service);
+	const collection = post.activity!.kind === 'like' ? 'app.bsky.feed.like' : 'app.bsky.feed.repost';
+	const rkey = await blueskyRecordKey(post.idempotencyKey, Date.parse(post.published));
+	const response = await agent.fetch(base + '/xrpc/com.atproto.repo.putRecord', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repo: agent.did, collection, rkey, validate: true, record: { $type: collection, subject, createdAt: post.published } }) });
+	checkDeliveryResponse(response);
+	await response.body?.cancel().catch(() => undefined);
+	// A like has no page of its own: the copy is the post it likes.
+	const [, did, , key] = subject.uri.slice('at://'.length).match(/^([^/]+)\/([^/]+)\/(.+)$/) ?? [];
+	return `https://bsky.app/profile/${did}/post/${key}`;
+}
+
 /**
  * Send a post, or a thread as one reply chain. With progress, every sent post is saved before
  * the next goes out, and a retry continues after the last saved one.
  */
 export async function sendToBluesky(account: BlueskyAccount, post: SyndicationPost, fetcher: PublicFetcher, progress?: ThreadProgress): Promise<string> {
 	if (!post.idempotencyKey || !Number.isFinite(Date.parse(post.published))) throw new DeliveryError('Invalid publication metadata', false);
+	const address = post.activity ? blueskyPostAddress(post.activity.url) : undefined;
+	if (address) {
+		// A like or repost of a Bluesky post is made there, not written out as text.
+		const subject = await blueskySubject(address, fetcher);
+		let agent: BlueskyAgent = await blueskyAgent(account, fetcher);
+		let url: string;
+		try { url = await sendBlueskyActivity(agent, post, subject); }
+		catch (error) {
+			if (!(error instanceof OAuthUnavailable) || agent.auth !== 'oauth') throw error;
+			agent = await fallbackAgent(account, fetcher, error.message);
+			url = await sendBlueskyActivity(agent, post, subject);
+		}
+		await notePosted(account, agent).catch(() => undefined);
+		return url;
+	}
 	const texts = syndicationThread(post, BLUESKY_LIMITS);
 	const parts: SentPart[] = [...(progress?.parts ?? [])].slice(0, texts.length);
 	let agent: BlueskyAgent = await blueskyAgent(account, fetcher);
@@ -139,7 +203,7 @@ export interface BlueskySettings { service: string; identifier: string; password
 export const blueskySyndicator = definePlugin<BlueskySettings>({
 	manifest: {
 		id: 'syndicate-bluesky', kind: 'syndicator', version: '0.2.0', name: 'Bluesky',
-		description: 'Posts to a Bluesky account with a link back, links and mentions, photos with alt text, and threads.',
+		description: 'Posts to a Bluesky account with a link back, links and mentions, photos with alt text, and threads. Likes and reposts of Bluesky posts are made as real likes and reposts.',
 		// The account's server comes from settings, and may be self-hosted.
 		capabilities: ['blob:state', 'net:*', 'secrets:read'],
 		settings: {
