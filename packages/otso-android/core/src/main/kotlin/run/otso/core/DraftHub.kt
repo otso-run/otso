@@ -288,15 +288,19 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             if (synchronized(doc) { DraftDocs.isDeleted(doc) }) continue
             val mine = draft.copy(id = targetId)
             val theirs = synchronized(doc) { DraftDocs.read(doc, targetId, mine) } ?: continue
-            if (DraftDocs.fingerprint(mine) != DraftDocs.fingerprint(theirs) && id !in remote) {
+            if (DraftDocs.fingerprint(mine) != DraftDocs.fingerprint(theirs)) {
                 // This device's version is kept on the hub under its own id, as a deleted draft whose history stays.
                 // The hub's draft itself isn't written to, so two devices adopting at once can't double its words.
                 // It is sent already deleted, in one request, so a live second copy of old words is never left behind.
-                val archive = Document()
+                // An earlier round that stopped part way may have sent it already: sent again only if changed here since.
+                val archive = (if (id in remote) hub.document(id)?.let { runCatching { Document.load(it) }.getOrNull() } else null) ?: Document()
                 try {
-                    DraftDocs.write(archive, draft, now)
-                    DraftDocs.delete(archive, now)
-                    hub.merge(id, archive.save())
+                    val sent = DraftDocs.read(archive, id)
+                    if (sent == null || DraftDocs.fingerprint(sent) != DraftDocs.fingerprint(draft)) {
+                        DraftDocs.write(archive, draft, now)
+                        DraftDocs.delete(archive, now)
+                        hub.merge(id, archive.save())
+                    }
                 } finally { archive.free() }
             }
             keepDocument(targetId, doc)
@@ -368,7 +372,8 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
                 // change was these words, the copies are left for the next round, which compares their times again.
                 if (keeperMoved && DraftDocs.fingerprint(asKept) != DraftDocs.fingerprint(kept)) continue
                 if (DraftDocs.fingerprint(asKept) != DraftDocs.fingerprint(kept)) {
-                    synchronized(keeperDoc) { DraftDocs.write(keeperDoc, asKept, now) }
+                    // Written with the newest copy's own change time, so a copy edited elsewhere meanwhile still ranks above it.
+                    synchronized(keeperDoc) { DraftDocs.write(keeperDoc, asKept, version(newest)) }
                     merge(keeper, keeperDoc)
                     keepDocument(keeper, keeperDoc)
                     // Pictures not uploaded yet live only in this device's copies: the one that stays keeps their bytes.

@@ -218,6 +218,20 @@ class DraftHubTest {
         assertEquals(DraftHubSync.Changes(emptyList(), emptyList()), android.sync(listOf(replace.draft)))
     }
 
+    @Test fun anAdoptionRetriedAfterAnEditKeepsTheEditInHistory() = blocking {
+        val hub = FakeHub()
+        val theirs = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Day one", attachments = emptyList())
+        device(hub).sync(listOf(theirs))
+        val mine = theirs.copy(id = "ABCDEF12-0000-4000-8000-0000000000AA", content = "Day one\nDay two")
+        hub.docs[mine.id] = Document().also { DraftDocs.write(it, mine, now = 2000); DraftDocs.delete(it, now = 2000) }
+        // Edited here after the stopped round had sent the earlier words.
+        val edited = mine.copy(content = "Day one\nDay two\nDay three")
+        val changes = device(hub).sync(listOf(edited))
+        assertEquals(listOf(mine.id), changes.removed)
+        assertTrue(DraftDocs.isDeleted(hub.docs[mine.id]!!))
+        assertEquals("Day one\nDay two\nDay three", DraftDocs.read(hub.docs[mine.id]!!, mine.id)!!.content)
+    }
+
     @Test fun anAdoptionCutShortFinishesOnTheNextRound() = blocking {
         val hub = FakeHub()
         val theirs = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Day one", attachments = emptyList())
@@ -307,6 +321,29 @@ class DraftHubTest {
         val here = (both.filter { b -> first.saved.none { it.id == b.id } } + first.saved).filter { it.id !in first.removed }
         tablet.sync(here, now = 5000)
         assertEquals("Latest words", DraftDocs.read(hub.docs[older.id]!!, older.id)!!.content)
+        assertTrue(DraftDocs.isDeleted(hub.docs[newer.id]!!))
+    }
+
+    @Test fun aCopyEditedDuringTheRoundStillWinsTheNextRound() = blocking {
+        val hub = FakeHub()
+        val older = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Old words", attachments = emptyList())
+        val newer = older.copy(id = "ABCDEF12-0000-4000-8000-000000000002", content = "New words")
+        hub.docs[older.id] = Document().also { DraftDocs.write(it, older, now = 1000) }
+        hub.docs[newer.id] = Document().also { DraftDocs.write(it, newer, now = 2000) }
+        val tablet = device(hub)
+        val both = tablet.sync(emptyList(), now = 3000).saved
+        // An offline device's edit to the newer copy, made at 2500, arrives as this device is about to delete it.
+        var reads = 0
+        hub.meanwhile = { id ->
+            (id == newer.id && ++reads == 1).also { hit ->
+                if (hit) DraftDocs.write(hub.docs[newer.id]!!, newer.copy(content = "New words, and more"), now = 2500)
+            }
+        }
+        val first = tablet.sync(both, now = 4000)
+        assertFalse(DraftDocs.isDeleted(hub.docs[newer.id]!!))
+        val here = (both.filter { b -> first.saved.none { it.id == b.id } } + first.saved).filter { it.id !in first.removed }
+        tablet.sync(here, now = 5000)
+        assertEquals("New words, and more", DraftDocs.read(hub.docs[older.id]!!, older.id)!!.content)
         assertTrue(DraftDocs.isDeleted(hub.docs[newer.id]!!))
     }
 
