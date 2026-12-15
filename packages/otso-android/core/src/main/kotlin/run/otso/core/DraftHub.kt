@@ -220,7 +220,7 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
                 // Made one with a copy that stays: it waits until that copy here holds every picture only this device
                 // has, which keepMediaOfMergedCopies does once the copy has arrived, isn't open and saves.
                 if (hasMediaOnlyHere(draft) && remote.values.any { !it.deleted && it.id.uppercase() != id && short(it.id) == short(id) } &&
-                    !mediaKeptElsewhere(id, draft, local, remote)) continue
+                    !mediaKeptElsewhere(id, draft, latest, remote)) continue
                 // Deleted on another device, and not changed here since: delete it here too.
                 if (apply(Change.Remove(id, draft))) { removed += id; forget(id) }
                 continue
@@ -338,9 +338,13 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
      */
     private fun hasMediaOnlyHere(draft: Draft) = draft.attachments.any { it.data.isNotEmpty() && it.remoteURL == null }
 
-    /** Whether a copy of [id] that stays on the hub holds, here, the bytes of every picture only this device has. */
-    private fun mediaKeptElsewhere(id: String, draft: Draft, local: Map<String, Draft>, remote: Map<String, DraftHub.Summary>): Boolean {
-        val keepers = local.filter { (other, _) -> other != id && short(other) == short(id) && remote[other]?.deleted == false }.values
+    /**
+     * Whether a copy of [id] that stays on the hub holds the bytes of every picture only this device has, as this round
+     * accepted it ([latest]: after the hub's version of it came in, which may have dropped a picture). A copy not
+     * settled yet this round (later in the order, open, or refused) doesn't count; the next round looks again.
+     */
+    private fun mediaKeptElsewhere(id: String, draft: Draft, latest: Map<String, Draft>, remote: Map<String, DraftHub.Summary>): Boolean {
+        val keepers = latest.filter { (other, _) -> other != id && short(other) == short(id) && remote[other]?.deleted == false }.values
         return DraftDocs.files(draft).zip(draft.attachments).filter { (_, a) -> a.data.isNotEmpty() && a.remoteURL == null }.all { (file, _) ->
             keepers.any { k -> DraftDocs.files(k).zip(k.attachments).any { (f, a) -> f == file && a.data.isNotEmpty() } }
         }

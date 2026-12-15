@@ -415,6 +415,30 @@ class DraftHubTest {
         assertEquals(listOf(9.toByte()), mine.single().attachments.single().data.toList())
     }
 
+    // The copy that stays lists the picture here without its bytes, and a newer version of it on the hub doesn't list
+    // the picture at all. Filling in the bytes before that version comes in isn't enough: the copy that went keeps the
+    // picture until the copy that stays, as accepted, has it.
+    @Test fun aPictureIsKeptWhenTheHubsVersionOfTheCopyThatStaysDropsIt() = blocking {
+        val hub = FakeHub()
+        val picture = Attachment(id = "CCCCCCCC-0000-4000-8000-000000000000", data = byteArrayOf(9), filename = "c.png", mimeType = "image/png")
+        val newer = full.copy(id = "ABCDEF12-0000-4000-8000-000000000002", content = "New words", attachments = listOf(picture))
+        val phone = device(hub)
+        phone.sync(listOf(newer), now = 2000)
+        val older = newer.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Old words", attachments = listOf(picture.copy(data = byteArrayOf())))
+        hub.docs[older.id] = Document().also { DraftDocs.write(it, older, now = 1000) }
+        var mine = listOf(newer) + phone.sync(listOf(newer), open = newer.id, now = 2500).saved
+        assertTrue(mine.single { it.id == older.id }.attachments.single().data.isEmpty())
+        // Another device drops the picture from the older copy, and deletes the newer one.
+        DraftDocs.write(hub.docs[older.id]!!, older.copy(content = "New words", attachments = emptyList()), now = 3000)
+        DraftDocs.delete(hub.docs[newer.id]!!, now = 3000)
+        repeat(3) {
+            val r = phone.sync(mine, now = 5000L + it)
+            mine = (mine.filter { d -> r.saved.none { it.id == d.id } } + r.saved.associateBy { it.id }.values).filter { it.id !in r.removed }
+        }
+        assertEquals(listOf(older.id), mine.map { it.id })
+        assertEquals(listOf(9.toByte()), mine.single().attachments.single().data.toList())
+    }
+
     @Test fun aCopyEditedElsewhereDuringTheRoundIsNotDeleted() = blocking {
         val hub = FakeHub()
         val older = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Old words", attachments = emptyList())
