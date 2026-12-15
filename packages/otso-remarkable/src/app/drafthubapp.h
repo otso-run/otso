@@ -3,6 +3,7 @@
 #include "store.h"
 #include <QObject>
 #include <QTimer>
+#include <list>
 #include <memory>
 
 #ifdef OTSO_WEBSOCKETS
@@ -73,6 +74,10 @@ private:
     std::unique_ptr<DraftDocStore> m_docs;
     std::unique_ptr<DraftHubClient> m_client;
     std::unique_ptr<DraftHubSync> m_sync;
+    // Engines for an old address whose round is still waiting on the network: their requests call back into
+    // them, so each is kept until its round ends.
+    struct Retired { std::unique_ptr<DraftHubClient> client; std::unique_ptr<DraftHubSync> sync; };
+    std::list<Retired> m_retired;
 
     // The open draft's live session.
     std::optional<Draft> m_open, m_initial;

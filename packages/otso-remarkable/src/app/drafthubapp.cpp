@@ -59,6 +59,7 @@ void DraftHubApp::setUrl(const QString &value) {
     m_store->writeJson("drafthub.json", {{"url", m_url}, {"synced", double(m_synced)}});
     // A round still running for the old address changes nothing here.
     m_generation++;
+    if (m_busy && m_sync) m_retired.push_back({std::move(m_client), std::move(m_sync)});
     m_busy = false;
     m_again = false;
     m_sync.reset();
@@ -101,8 +102,14 @@ void DraftHubApp::run() {
     const int round = m_generation;
     sync->sync(m_store->drafts(), openDraft ? openDraft() : QString(),
         [this, round](const DraftHubSync::Change &c) { return round == m_generation && apply(c); },
-        [this, round](DraftHubSync::Result result) {
-            if (round != m_generation) return;
+        [this, round, sync](DraftHubSync::Result result) {
+            if (round != m_generation) {
+                // A round for an old address: its engine can go once this callback has returned.
+                QTimer::singleShot(0, this, [this, sync] {
+                    m_retired.remove_if([sync](const Retired &r) { return r.sync.get() == sync; });
+                });
+                return;
+            }
             m_busy = false;
             if (result.problem) {
                 m_problem = result.problem->message;
