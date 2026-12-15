@@ -155,9 +155,10 @@ private slots:
         QVERIFY(!r.problem);
         QCOMPARE(r.removed, QStringList{mine.id});
         QCOMPARE(tablet.drafts.keys(), QStringList{theirs.id});
-        // One draft on the hub: its version stays, the tablet's went into its history first.
-        QCOMPARE(int(hub.docs.size()), 1);
-        QCOMPARE(hub.docs.begin()->second->read(theirs.id)->content, QString("Day one"));
+        // One draft on the hub: its version stays, untouched; the tablet's is kept there as a deleted draft.
+        QCOMPARE(hub.docs[theirs.id]->read(theirs.id)->content, QString("Day one"));
+        QVERIFY(hub.docs[mine.id.toUpper()]->isDeleted());
+        QCOMPARE(hub.docs[mine.id.toUpper()]->read(mine.id)->content, QString("Day one\n\nDay two"));
         // Nothing left to settle.
         const auto again = tablet.round();
         QVERIFY(again.saved.isEmpty() && again.removed.isEmpty());

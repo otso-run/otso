@@ -440,17 +440,19 @@ void DraftHubSync::adopt(std::shared_ptr<Round> round) {
             next();
         };
         if (DraftDocs::fingerprint(mine) == DraftDocs::fingerprint(*theirs)) { finish(headSet(*fetched)); return; }
-        // The hub's version goes back with its own change time: adopting it changes no words, so it mustn't look
-        // newer than other copies of the same draft.
-        const qint64 theirsModified = doc.modified();
-        doc.write(mine, round->now);
-        doc.write(*theirs, theirsModified);
-        m_hub->merge(target, doc.save(), [this, round, target, finish, fail](QByteArray reply, std::optional<HubProblem> problem) {
+        // The tablet's version is kept on the hub under its own id, as a deleted draft whose history stays. The hub's
+        // draft itself isn't written to, so two devices adopting at once can't double its words.
+        const QSet<QString> acked = headSet(*fetched);
+        DraftDoc archive;
+        archive.write(round->local[id], round->now);
+        m_hub->merge(id, archive.save(), [this, round, id, acked, finish, fail](QByteArray, std::optional<HubProblem> problem) {
             if (m_cancelled) { round->done(round->result); return; }
             if (problem) { fail(*problem); return; }
-            QSet<QString> acked = m_store->synced(target).value_or(QSet<QString>());
-            if (std::optional<DraftDoc> theirs = DraftDoc::load(reply)) { acked = headSet(*theirs); document(target).merge(*theirs); }
-            finish(acked);
+            m_hub->remove(id, [this, round, acked, finish, fail](std::optional<HubProblem> problem) {
+                if (m_cancelled) { round->done(round->result); return; }
+                if (problem) { fail(*problem); return; }
+                finish(acked);
+            });
         });
     });
 }
