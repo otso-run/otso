@@ -364,7 +364,9 @@ final class AppStore {
 
     func save(_ draft: Draft) throws {
         var draft = draft; draft.modified = Date()
-        try SharedStorage.drafts.save(draft); reloadDrafts()
+        // The composer saves its draft as it's typed: with a drafts hub its live session carries the change, so a
+        // round over every draft waits until the composer closes.
+        try SharedStorage.drafts.save(draft); reloadDrafts(sync: !(hub.isOn && draft.id == composer?.id))
     }
 
     func remove(_ draft: Draft) {

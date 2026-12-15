@@ -203,6 +203,9 @@ public final class DraftHubSync {
     public let hub: DraftHub
     private let store: DraftDocStore
     private var docs: [UUID: Document] = [:]
+    /// Each draft as the last round left it here. A draft that is still the same, on a hub that still holds the same
+    /// document, needs nothing from the next round: no files read or written, no document saved.
+    private var settled: [UUID: Draft] = [:]
     /// The round running now; the next one waits for it.
     private var running: Task<Void, Never>?
 
@@ -276,6 +279,11 @@ public final class DraftHubSync {
         for (id, draft) in local.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
             if id == open || handled.contains(id) { continue }
             let doc = document(id)
+            if let last = settled[id], same(last, draft), let there = remote[id], !there.deleted, there.heads == DraftDocs.heads(doc) {
+                latest[id] = draft
+                continue
+            }
+            settled[id] = nil
             let before = DraftDocs.heads(doc)
             let wrote = try absorb(id, doc, draft, now)
             let unpushed = wrote || store.synced(id) != before
@@ -304,6 +312,7 @@ public final class DraftHubSync {
                 if !same(next, draft) { changes.saved.append(next) }
                 store.setBase(id, doc.save())
                 latest[id] = next
+                settled[id] = next
             } else {
                 latest[id] = draft
             }
@@ -456,6 +465,7 @@ public final class DraftHubSync {
     private func forget(_ id: UUID) {
         store.remove(id)
         docs[id] = nil
+        settled[id] = nil
     }
 
     private func merge(_ id: UUID, _ doc: Document) async throws {

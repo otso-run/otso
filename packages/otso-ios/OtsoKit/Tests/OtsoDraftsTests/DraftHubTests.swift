@@ -406,6 +406,41 @@ final class DraftHubTests: XCTestCase {
         XCTAssertEqual(kept.attachments.map(\.data), [Data([1, 2, 3]), Data([4])])
     }
 
+    /// Counts the files a round reads and writes.
+    private final class CountingStore: DraftDocStore {
+        let inner: FileDraftDocStore
+        var touched = 0
+        init(_ folder: URL) { inner = FileDraftDocStore(folder: folder) }
+        func load(_ id: UUID) -> Data? { touched += 1; return inner.load(id) }
+        func save(_ id: UUID, _ document: Data) { touched += 1; inner.save(id, document) }
+        func synced(_ id: UUID) -> Set<String>? { touched += 1; return inner.synced(id) }
+        func setSynced(_ id: UUID, _ heads: Set<String>) { touched += 1; inner.setSynced(id, heads) }
+        func base(_ id: UUID) -> Data? { touched += 1; return inner.base(id) }
+        func setBase(_ id: UUID, _ document: Data) { touched += 1; inner.setBase(id, document) }
+        func pendingDeletes() -> Set<UUID> { inner.pendingDeletes() }
+        func setPendingDelete(_ id: UUID, _ pending: Bool) { inner.setPendingDelete(id, pending) }
+        func remove(_ id: UUID) { inner.remove(id) }
+    }
+
+    func testARoundWithNothingNewTouchesNoFiles() async throws {
+        let hub = FakeHub()
+        let store = CountingStore(folder())
+        let client = DraftHub(url: "https://hub.example/v1/drafts/", token: { "t" }, transport: { try hub.handle($0) })
+        let phone = DraftHubSync(hub: client, store: store)
+        let other = copy(full) { $0.id = UUID(uuidString: "99999999-0000-4000-8000-000000000009")!; $0.title = "Other" }
+        _ = try await phone.sync([full, other])
+        _ = try await phone.sync([full, other])
+        store.touched = 0
+        hub.requests = []
+        let changes = try await phone.sync([full, other])
+        XCTAssertEqual(changes, DraftHubSync.Changes())
+        XCTAssertEqual(store.touched, 0)
+        XCTAssertEqual(hub.requests, ["GET /v1/drafts"])
+        // A change here still goes.
+        _ = try await phone.sync([copy(full) { $0.content = "Changed" }, other])
+        XCTAssertEqual(DraftDocs.read(hub.docs[full.id]!, id: full.id)?.content, "Changed")
+    }
+
     func testTheOpenDraftIsLeftToTheLiveSession() async throws {
         let hub = FakeHub()
         _ = try await device(hub).sync([full], open: full.id)

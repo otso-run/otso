@@ -145,8 +145,10 @@ final class DraftHubState {
         let hub = client(url)
         guard let address = hub.eventsURL(), let protocols = hub.socketProtocols else { return }
         var handlers = HubSocket.Events()
-        handlers.text = { [weak self] socket, _ in
+        handlers.text = { [weak self] socket, text in
             guard let self, self.events === socket else { return }
+            // The draft open in the composer comes over its own socket; its typing needs no round.
+            if let open = self.openDraft(), DraftHubState.changedDraft(text) == open { return }
             self.schedule(after: .milliseconds(300))
         }
         handlers.closed = { [weak self] socket, _ in
@@ -159,6 +161,13 @@ final class DraftHubState {
             }
         }
         events = HubSocket(url: address, protocols: protocols, events: handlers)
+    }
+
+    /// The draft an events message names: `{"type":"changed","draft":{"id":…}}`.
+    static func changedDraft(_ text: String) -> UUID? {
+        guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+              let draft = object["draft"] as? [String: Any], let id = draft["id"] as? String else { return nil }
+        return UUID(uuidString: id)
     }
 
     func stopListening() {
