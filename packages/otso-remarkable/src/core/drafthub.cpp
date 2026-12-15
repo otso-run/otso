@@ -191,9 +191,9 @@ bool DraftHubSync::absorb(const QString &id, DraftDoc &doc, const Draft &draft, 
     return true;
 }
 
-void DraftHubSync::keepDocument(const QString &id, DraftDoc &doc) {
+void DraftHubSync::keepDocument(const QString &id, DraftDoc &doc, const QSet<QString> &acked) {
     m_store->save(id, doc.save());
-    m_store->setSynced(id, headSet(doc));
+    m_store->setSynced(id, acked);
 }
 
 void DraftHubSync::forget(const QString &id) {
@@ -276,27 +276,30 @@ void DraftHubSync::step(std::shared_ptr<Round> round) {
             next();
             return;
         }
-        if (there != round->remote.end() && there->heads == headSet(doc)) { finishLocal(round, id, draft, unpushed); return; }
+        if (there != round->remote.end() && there->heads == headSet(doc)) { finishLocal(round, id, draft, there->heads); return; }
         m_hub->merge(id, doc.save(), [this, round, id, draft, unpushed, fail, next](QByteArray reply, std::optional<HubProblem> problem) {
             if (m_cancelled) { round->done(round->result); return; }
             if (problem) { fail(*problem); return; }
             DraftDoc &doc = document(id);
-            if (std::optional<DraftDoc> theirs = DraftDoc::load(reply)) doc.merge(*theirs);
-            if (!doc.isDeleted()) { finishLocal(round, id, draft, unpushed); return; }
+            // What the hub answered with is what it has; edits made here meanwhile (the composer) aren't in it.
+            QSet<QString> acked = m_store->synced(id).value_or(QSet<QString>());
+            if (std::optional<DraftDoc> theirs = DraftDoc::load(reply)) { acked = headSet(*theirs); doc.merge(*theirs); }
+            if (!doc.isDeleted()) { finishLocal(round, id, draft, acked); return; }
             if (!unpushed) {
-                keepDocument(id, doc);
+                keepDocument(id, doc, acked);
                 if (round->apply(Change{true, id, {}, draft})) { round->result.removed << id; forget(id); }
                 next();
                 return;
             }
             // Changed here after another device deleted it: keep it, everywhere, with both sides' edits.
             doc.revive(round->now);
-            m_hub->merge(id, doc.save(), [this, round, id, draft, unpushed, fail](QByteArray reply, std::optional<HubProblem> problem) {
+            m_hub->merge(id, doc.save(), [this, round, id, draft, fail](QByteArray reply, std::optional<HubProblem> problem) {
                 if (m_cancelled) { round->done(round->result); return; }
                 if (problem) { fail(*problem); return; }
                 DraftDoc &doc = document(id);
-                if (std::optional<DraftDoc> theirs = DraftDoc::load(reply)) doc.merge(*theirs);
-                finishLocal(round, id, draft, unpushed);
+                QSet<QString> acked = m_store->synced(id).value_or(QSet<QString>());
+                if (std::optional<DraftDoc> theirs = DraftDoc::load(reply)) { acked = headSet(*theirs); doc.merge(*theirs); }
+                finishLocal(round, id, draft, acked);
             });
         });
         return;
@@ -317,7 +320,7 @@ void DraftHubSync::step(std::shared_ptr<Round> round) {
                 doc.merge(*fetched);
                 std::optional<Draft> draft = doc.isDeleted() ? std::nullopt : doc.read(id);
                 if (!draft) { next(); return; }
-                keepDocument(id, doc);
+                keepDocument(id, doc, headSet(*fetched));
                 if (round->apply(Change{false, id, *draft, std::nullopt})) { round->result.saved << *draft; m_store->setBase(id, doc.save()); }
                 next();
             });
@@ -327,9 +330,9 @@ void DraftHubSync::step(std::shared_ptr<Round> round) {
     }
 }
 
-void DraftHubSync::finishLocal(std::shared_ptr<Round> round, const QString &id, const Draft &draft, bool) {
+void DraftHubSync::finishLocal(std::shared_ptr<Round> round, const QString &id, const Draft &draft, const QSet<QString> &acked) {
     DraftDoc &doc = document(id);
-    keepDocument(id, doc);
+    keepDocument(id, doc, acked);
     std::optional<Draft> next = doc.read(id, &draft);
     if (next) {
         const bool same = DraftDocs::same(*next, draft);

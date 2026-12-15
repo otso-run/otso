@@ -62,3 +62,17 @@ fn two_peers_sync_to_the_same_draft() {
     assert!(in_sync(&mut a, &sa));
     assert_eq!(heads(&mut a), heads(&mut b));
 }
+
+#[test]
+fn different_fields_edited_on_two_devices_both_stay() {
+    let mut a = AutoCommit::new();
+    let base = json!({"id": "D1", "type": "event", "title": "", "body": "", "meta": {"fields": {"start": "9", "end": "10"}}});
+    write(&mut a, &base, 1).unwrap();
+    let mut b = a.fork();
+    write(&mut a, &json!({"id": "D1", "type": "event", "title": "", "body": "", "meta": {"fields": {"start": "8", "end": "10"}}}), 2).unwrap();
+    write(&mut b, &json!({"id": "D1", "type": "event", "title": "", "body": "", "meta": {"fields": {"start": "9", "end": "11"}}}), 3).unwrap();
+    a.merge(&mut b).unwrap();
+    let read = read(&mut a).unwrap();
+    assert_eq!(read["meta"]["fields"]["start"], "8");
+    assert_eq!(read["meta"]["fields"]["end"], "11");
+}

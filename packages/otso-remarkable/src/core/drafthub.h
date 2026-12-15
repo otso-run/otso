@@ -91,9 +91,10 @@ public:
 private:
     struct Round;
     void step(std::shared_ptr<Round> round);
-    void finishLocal(std::shared_ptr<Round> round, const QString &id, const Draft &draft, bool unpushed);
+    void finishLocal(std::shared_ptr<Round> round, const QString &id, const Draft &draft, const QSet<QString> &acked);
     bool absorb(const QString &id, DraftDoc &doc, const Draft &draft, qint64 now);
-    void keepDocument(const QString &id, DraftDoc &doc);
+    // Saves the document, and `acked` as the heads the hub is known to have: only those count as sent.
+    void keepDocument(const QString &id, DraftDoc &doc, const QSet<QString> &acked);
     void forget(const QString &id);
     DraftHubClient *m_hub;
     DraftDocStore *m_store;

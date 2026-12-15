@@ -39,19 +39,7 @@ pub fn write(doc: &mut AutoCommit, draft: &Json, now: i64) -> Result<bool, autom
             doc.put_object(ROOT, "meta", ObjType::Map)?
         }
     };
-    let current = match to_json(doc, &meta) { Json::Object(map) => map, _ => Map::new() };
-    for key in current.keys() {
-        if !wanted.contains_key(key) {
-            doc.delete(&meta, key.as_str())?;
-            changed = true;
-        }
-    }
-    for (key, value) in &wanted {
-        if current.get(key) != Some(value) {
-            put(doc, &meta, Place::Key(key), value)?;
-            changed = true;
-        }
-    }
+    changed |= update_map(doc, &meta, &wanted)?;
 
     if changed && is_deleted(doc) {
         doc.put(ROOT, "deleted", false)?;
@@ -212,6 +200,33 @@ fn write_text(doc: &mut AutoCommit, key: &str, wanted: &str) -> Result<bool, aut
     let inserted: String = b[start..b.len() - end].iter().collect();
     doc.splice_text(&id, width(encoding, &prefix), width(encoding, &removed) as isize, &inserted)?;
     Ok(true)
+}
+
+/// Makes the map at `obj` hold `wanted`, changing only keys whose values differ. A nested map is updated
+/// key by key rather than replaced, so two devices changing different keys of `fields` both keep theirs.
+fn update_map(doc: &mut AutoCommit, obj: &ObjId, wanted: &Map<String, Json>) -> Result<bool, automerge::AutomergeError> {
+    let mut changed = false;
+    let current = match to_json(doc, obj) { Json::Object(map) => map, _ => Map::new() };
+    for key in current.keys() {
+        if !wanted.contains_key(key) {
+            doc.delete(obj, key.as_str())?;
+            changed = true;
+        }
+    }
+    for (key, value) in wanted {
+        if current.get(key) == Some(value) {
+            continue;
+        }
+        if let Json::Object(entries) = value {
+            if let Some((Value::Object(ObjType::Map), child)) = doc.get(obj, key.as_str())? {
+                changed |= update_map(doc, &child, entries)?;
+                continue;
+            }
+        }
+        put(doc, obj, Place::Key(key), value)?;
+        changed = true;
+    }
+    Ok(changed)
 }
 
 enum Place<'a> {
