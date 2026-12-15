@@ -33,7 +33,17 @@ object Otso {
     private val _signIn = MutableStateFlow<HubSignIn?>(null)
     val signIn: StateFlow<HubSignIn?> = _signIn
     private val _drafts = MutableStateFlow<List<DraftSummary>>(emptyList())
+    /** The drafts in the list's order ([sort]). */
     val drafts: StateFlow<List<DraftSummary>> = _drafts
+    private var all: List<DraftSummary> = emptyList()
+
+    /** How the list is ordered. Custom is this phone's own order, set by moving drafts. */
+    enum class Sort(val label: String) { Updated("UPDATED"), Alphabetical("A–Z"), Custom("CUSTOM") }
+    private val _sort = MutableStateFlow(Sort.Updated)
+    val sort: StateFlow<Sort> = _sort
+    private lateinit var sortFile: File
+    private lateinit var orderFile: File
+    private var order: List<String> = emptyList()
     /** A line about syncing for the list, or null when all is well. */
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem
@@ -53,6 +63,10 @@ object Otso {
         signIns = SignInStore(File(filesDir, "hub.json"))
         share = fileShare
         store = DraftStore(File(filesDir, "drafts"))
+        sortFile = File(filesDir, "sort.txt")
+        orderFile = File(filesDir, "order.txt")
+        _sort.value = runCatching { Sort.valueOf(sortFile.readText().trim()) }.getOrDefault(Sort.Updated)
+        order = runCatching { orderFile.readLines().filter { it.isNotBlank() } }.getOrDefault(emptyList())
         _signIn.value = signIns.load()
         importSignIn()
         refresh()
@@ -87,7 +101,60 @@ object Otso {
 
     /** Reads the list again, off the main thread: the first time, every draft's document is loaded from storage. */
     fun refresh() {
-        scope.launch { _drafts.value = withContext(Dispatchers.IO) { store.drafts() } }
+        scope.launch {
+            all = withContext(Dispatchers.IO) { store.drafts() }
+            arrange()
+        }
+    }
+
+    private fun arrange() {
+        _drafts.value = when (_sort.value) {
+            Sort.Updated -> all
+            Sort.Alphabetical -> all.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.heading })
+            // Drafts not placed yet (new ones) go first, newest first; the rest keep their place.
+            Sort.Custom -> {
+                val at = order.withIndex().associate { (i, id) -> id to i }
+                all.filter { it.id !in at } + all.filter { it.id in at }.sortedBy { at[it.id] }
+            }
+        }
+    }
+
+    /** UPDATED, then A–Z, then CUSTOM. */
+    fun nextSort() = setSort(Sort.entries[(_sort.value.ordinal + 1) % Sort.entries.size])
+
+    private fun setSort(sort: Sort) {
+        _sort.value = sort
+        runCatching { sortFile.writeText(sort.name) }
+        arrange()
+    }
+
+    /**
+     * Moves a draft in the custom order ([by] places up or down, or to the top with [Int.MIN_VALUE]), starting from
+     * the order the list shows now, and switches the list to that order.
+     */
+    fun move(id: String, by: Int) {
+        val ids = _drafts.value.map { it.id }.toMutableList()
+        val from = ids.indexOf(id)
+        if (from < 0) return
+        ids.removeAt(from)
+        val to = if (by == Int.MIN_VALUE) 0 else (from + by).coerceIn(0, ids.size)
+        ids.add(to, id)
+        order = ids
+        runCatching { orderFile.writeText(ids.joinToString("\n")) }
+        setSort(Sort.Custom)
+    }
+
+    /** Deletes the draft everywhere: it is marked deleted, and the next sync tells the hub and the other devices. */
+    fun delete(id: String) {
+        store.change(id) { run.otso.core.DraftDocs.delete(it) }
+        refresh()
+        schedule(0)
+    }
+
+    fun setType(id: String, type: String) {
+        store.change(id) { DraftText.setType(it, type) }
+        refresh()
+        schedule(0)
     }
 
     /** Syncs soon; several changes in a row make one round. */

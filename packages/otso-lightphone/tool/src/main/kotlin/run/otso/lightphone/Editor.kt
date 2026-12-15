@@ -49,7 +49,6 @@ import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.rememberKeyboardOptions
 import com.thelightphone.sdk.textentry.LightTextEditResult
 import com.thelightphone.sdk.ui.LightBarButton
-import com.thelightphone.sdk.ui.LightBottomBar
 import com.thelightphone.sdk.ui.keyboard.LightEmbeddedLp3Keyboard
 import com.thelightphone.sdk.ui.LightIcons
 import com.thelightphone.sdk.ui.LightText
@@ -68,9 +67,18 @@ import com.thelightphone.sdk.shared.LightServiceMethod
 import com.thelightphone.sdk.shared.asKotlinResult
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import run.otso.core.TextDiff
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import com.thelightphone.sdk.ui.LocalHapticsEnabled
+import com.thelightphone.sdk.ui.defaultKeyboardOptions
+import run.otso.core.MarkdownSpan
+import run.otso.core.MarkdownStyle
 
 class EditorViewModel(id: String, audio: LightAudio, filesDir: File) : LightViewModel<Unit>() {
     val body = TextFieldState()
@@ -116,10 +124,17 @@ class EditorViewModel(id: String, audio: LightAudio, filesDir: File) : LightView
         dictation.stop()
     }
 
-    /** DONE: the keyboard goes away and the text can be read and scrolled. Everything typed is already kept. */
+    /** The keyboard goes away and the text can be read and scrolled. Everything typed is already kept. */
     fun stopEditing() {
         dictation.stop()
         editing.value = false
+    }
+
+    /** Back puts the keyboard away first, then leaves the draft. */
+    override fun onBackPressed(): Boolean {
+        if (!editing.value) return false
+        stopEditing()
+        return true
     }
 
     fun rename(value: String) {
@@ -155,12 +170,51 @@ class EditorViewModel(id: String, audio: LightAudio, filesDir: File) : LightView
  */
 private fun caretIn(layout: TextLayoutResult, caret: Int) = caret.coerceIn(0, layout.layoutInput.text.length)
 
-/** The text field's keyboard callback, with the keyboard's microphone key starting and stopping voice typing. */
-private class VoiceKeyCallback(private val inner: TextFieldKeyboardCallback, private val voice: () -> Unit) :
-    Lp3RepeatableKeyboardCallback by inner {
-    override fun onSpecialKeyPressed(key: SpecialKey) {
-        if (key == SpecialKey.Voice) voice() else inner.onSpecialKeyPressed(key)
+/**
+ * The text field's keyboard callback, with what this editor adds: the microphone key starts and stops voice typing,
+ * two spaces end a sentence, and return carries a list on to the next line ([Typing]).
+ */
+private class EditorKeys(
+    private val inner: TextFieldKeyboardCallback,
+    private val haptic: () -> Unit,
+    private val voice: () -> Unit,
+) : Lp3RepeatableKeyboardCallback by inner {
+    /** The last key was a space typed on its own, so another one ends the sentence. */
+    private var afterSpace = false
+
+    private fun apply(edit: DictationText.Edit) {
+        inner.state.edit {
+            replace(edit.start, edit.end, edit.text)
+            selection = TextRange(edit.caret)
+        }
+        inner.updateCapsMode()
     }
+
+    override fun onSpecialKeyPressed(key: SpecialKey) {
+        if (key == SpecialKey.Voice) { afterSpace = false; return voice() }
+        if (key == SpecialKey.Space && afterSpace) {
+            afterSpace = false
+            val state = inner.state
+            val edit = if (state.selection.collapsed) Typing.doubleSpace(state.text.toString(), state.selection.start) else null
+            if (edit != null) { haptic(); return apply(edit) }
+        } else {
+            afterSpace = key == SpecialKey.Space
+        }
+        inner.onSpecialKeyPressed(key)
+    }
+
+    override fun onSpecialKeyReleased(key: SpecialKey) {
+        if (key == SpecialKey.Return) {
+            val state = inner.state
+            val edit = if (state.selection.collapsed) Typing.newLine(state.text.toString(), state.selection.start) else null
+            if (edit != null) return apply(edit)
+        }
+        inner.onSpecialKeyReleased(key)
+    }
+
+    override fun onKeyReleased(code: Int) { afterSpace = false; inner.onKeyReleased(code) }
+    override fun onSubmitWord(word: CharSequence) { afterSpace = false; inner.onSubmitWord(word) }
+    override fun onSpecialKeyRepeated(specialKey: SpecialKey) { afterSpace = false; inner.onSpecialKeyRepeated(specialKey) }
 }
 
 /**
@@ -201,17 +255,24 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
         }
     }
 
-    private fun keyboardFor(options: StateFlow<KeyboardOptions>): Lp3KeyboardViewModel<*> {
+    /** Whether the person has key haptics on in Light's settings; read from the composition. */
+    private var haptics = false
+    /** The keyboard's settings: the person's, with the microphone key (voice typing is the tool's own) and no swipe. */
+    private val options = MutableStateFlow(forEditor(defaultKeyboardOptions()))
+
+    private fun haptic() { if (haptics) sealedActivity.vibrator.click() }
+
+    private fun keyboard(): Lp3KeyboardViewModel<*> {
         keyboard?.let { return it }
         val text = TextFieldKeyboardCallback(
             state = viewModel.body,
             singleLine = false,
             onReturn = {},
-            onHaptic = {},
+            onHaptic = ::haptic,
             onCapsModeChange = { caps -> keyboard?.setCapsMode(caps) },
         )
         typing = text
-        val callback = VoiceKeyCallback(text, ::dictate)
+        val callback = EditorKeys(text, ::haptic, ::dictate)
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = EnQwertyLp3KeyboardViewModel<Unit>(
@@ -221,6 +282,10 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
             ) as T
         }
         return ViewModelProvider(this, factory)["otso-keyboard", EnQwertyLp3KeyboardViewModel::class.java].also { keyboard = it }
+    }
+
+    private fun showOptions() {
+        navigateTo({ DraftOptionsScreen(it, id, inEditor = true) }) { deleted -> if (deleted == true) goBack() }
     }
 
     @Composable
@@ -235,15 +300,13 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
         val voiceProblem by viewModel.dictation.problem.collectAsState()
         val permission = rememberPermissionRequestLauncher(Manifest.permission.RECORD_AUDIO)
         askForMicrophone = permission?.let { launcher -> { launcher.launch() } }
-        // The user's keyboard settings, always with the microphone key: voice typing is the tool's own.
-        val system = rememberKeyboardOptions(allowDictationKey = true)
-        val options = remember { MutableStateFlow(system.value.copy(displayVoice = true)) }
-        LaunchedEffect(system) { system.collect { options.value = it.copy(displayVoice = true) } }
-        val keyboard = remember { keyboardFor(options) }
+        haptics = LocalHapticsEnabled.current
+        val keyboard = remember { keyboard() }
+        KeyboardSettings(options)
         val colors = LightThemeTokens.colors
         val editing by viewModel.editing.collectAsState()
         // Smaller than the SDK's paragraph style, as in Notes, so more of a draft fits on the small screen.
-        val style = LightThemeTokens.typography.paragraph.copy(color = colors.content, fontSize = 17.sp, lineHeight = 21.sp, letterSpacing = 0.sp)
+        val style = LightThemeTokens.typography.paragraph.copy(color = colors.content, fontSize = 15.sp, lineHeight = 19.sp, letterSpacing = 0.sp)
         val body = viewModel.body
         var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
         val scroll = rememberScrollState()
@@ -262,68 +325,123 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
             else if (rect.top < scroll.value) scroll.scrollTo(rect.top.toInt())
         }
 
-        run {
-            Column(Modifier.fillMaxSize().background(colors.background)) {
-                LightTopBar(
-                    leftButton = LightBarButton.LightIcon(LightIcons.BACK, onClick = { goBack() }),
-                    center = LightTopBarCenter.Text(title.ifBlank { "Add title" }, onClick = { editTitle() }),
-                )
-                val line = when (listening) {
-                    Dictation.State.Loading -> "Getting voice typing ready…"
-                    Dictation.State.Listening -> "Listening. Tap the mic to stop."
-                    else -> null
-                } ?: voiceProblem ?: notice ?: when (status) {
-                    LiveEditor.Status.Offline -> "Offline. Your typing is kept and syncs later."
-                    LiveEditor.Status.SignedOut -> "The hub didn’t accept the token. Sign in again."
-                    else -> null
-                }
-                line?.let { LightText(it, LightTextVariant.Detail, lighten = true, modifier = Modifier.padding(horizontal = 2f.gridUnitsAsDp())) }
-                LightScrollView(
-                    Modifier.weight(1f).fillMaxWidth().onSizeChanged { viewport = it.height },
-                    scrollState = scroll,
-                ) {
-                  Box(Modifier.fillMaxWidth().padding(start = 2f.gridUnitsAsDp(), end = 1f.gridUnitsAsDp(), top = 0.5f.gridUnitsAsDp(), bottom = 1f.gridUnitsAsDp())) {
-                    BasicText(
-                        text = body.text.toString().ifEmpty { " " },
-                        style = style,
-                        onTextLayout = { layout = it },
-                        // A tap puts the caret there, and brings the keyboard up if it was down.
-                        modifier = Modifier.fillMaxWidth().pointerInput(Unit) {
-                            detectTapGestures { position ->
-                                layout?.let { result ->
-                                    val offset = result.getOffsetForPosition(position).coerceIn(0, body.text.length)
-                                    body.edit { selection = TextRange(offset) }
-                                }
-                                viewModel.editing.value = true
-                            }
-                        },
-                    )
-                    if (body.text.isEmpty()) {
-                        BasicText("Start typing", style = style.copy(color = colors.contentSecondary))
-                    }
-                    if (editing) layout?.let { result ->
-                        val rect = result.getCursorRect(caretIn(result, body.selection.start))
-                        Box(
-                            Modifier.offset { IntOffset(rect.left.toInt(), rect.top.toInt()) }
-                                .width(2.dp)
-                                .height(with(LocalDensity.current) { rect.height.toDp() })
-                                .background(colors.content),
-                        )
-                    }
-                  }
-                }
-                if (editing)                 LightEmbeddedLp3Keyboard(
-                    viewModel = keyboard,
-                    additionalBottomHeight = 5f.gridUnitsAsDp(),
-                    bottomBar = {
-                        LightBottomBar(listOf(
-                            null,
-                            LightBarButton.Text("DONE", onClick = { viewModel.stopEditing() }),
-                            null,
-                        ))
-                    },
+        Column(Modifier.fillMaxSize().background(colors.background)) {
+            LightTopBar(
+                // Back puts the keyboard away first (see the view model), then leaves.
+                leftButton = LightBarButton.LightIcon(LightIcons.BACK, onClick = { goBack() }),
+                center = LightTopBarCenter.Text(title.ifBlank { "Add title" }, onClick = { editTitle() }),
+                rightButton = LightBarButton.LightIcon(LightIcons.SETTINGS, onClick = { showOptions() }),
+            )
+            // Voice typing gets a bar of its own, dark on light, so it's plain whether the phone is listening.
+            val voice = when (listening) {
+                Dictation.State.Loading -> "Getting voice typing ready…"
+                Dictation.State.Listening -> "● Listening. Tap the mic to stop."
+                else -> null
+            }
+            if (voice != null) {
+                LightText(
+                    voice, LightTextVariant.Detail, color = colors.background,
+                    modifier = Modifier.fillMaxWidth().background(colors.content)
+                        .padding(horizontal = 2f.gridUnitsAsDp(), vertical = 0.25f.gridUnitsAsDp()),
                 )
             }
+            val line = voiceProblem ?: notice ?: when (status) {
+                LiveEditor.Status.Offline -> "Offline. Your typing is kept and syncs later."
+                LiveEditor.Status.SignedOut -> "The hub didn’t accept the token. Sign in again."
+                else -> null
+            }
+            line?.let { LightText(it, LightTextVariant.Detail, lighten = true, modifier = Modifier.padding(horizontal = 2f.gridUnitsAsDp())) }
+            LightScrollView(
+                Modifier.weight(1f).fillMaxWidth().onSizeChanged { viewport = it.height },
+                scrollState = scroll,
+            ) {
+              Box(Modifier.fillMaxWidth().padding(start = 2f.gridUnitsAsDp(), end = 1f.gridUnitsAsDp(), top = 0.5f.gridUnitsAsDp(), bottom = 1f.gridUnitsAsDp())) {
+                val text = body.text.toString()
+                val styled = remember(text, colors) { markdown(text.ifEmpty { " " }, colors.contentSecondary) }
+                BasicText(
+                    text = styled,
+                    style = style,
+                    onTextLayout = { layout = it },
+                    // A tap puts the caret there, and brings the keyboard up if it was down.
+                    modifier = Modifier.fillMaxWidth().pointerInput(Unit) {
+                        detectTapGestures { position ->
+                            layout?.let { result ->
+                                val offset = result.getOffsetForPosition(position).coerceIn(0, body.text.length)
+                                body.edit { selection = TextRange(offset) }
+                            }
+                            viewModel.editing.value = true
+                        }
+                    },
+                )
+                if (body.text.isEmpty()) {
+                    BasicText("Start typing", style = style.copy(color = colors.contentSecondary))
+                }
+                if (editing) layout?.let { result ->
+                    val rect = result.getCursorRect(caretIn(result, body.selection.start))
+                    Box(
+                        Modifier.offset { IntOffset(rect.left.toInt(), rect.top.toInt()) }
+                            .width(2.dp)
+                            .height(with(LocalDensity.current) { rect.height.toDp() })
+                            .background(colors.content),
+                    )
+                }
+              }
+            }
+            if (editing) Keyboard(keyboard)
         }
     }
+}
+
+/**
+ * The keyboard on its own, so typing (which redraws the text) doesn't redraw it too: a keyboard redrawn mid-press can
+ * lose or repeat the key.
+ */
+@Composable
+private fun Keyboard(keyboard: Lp3KeyboardViewModel<*>) {
+    LightEmbeddedLp3Keyboard(viewModel = keyboard, additionalBottomHeight = 2f.gridUnitsAsDp())
+}
+
+/**
+ * Follows the person's keyboard settings. On its own for the same reason as [Keyboard]: the SDK asks the keyboard app
+ * for them again every time the composable around it redraws, which was every keystroke.
+ */
+@Composable
+private fun KeyboardSettings(options: MutableStateFlow<KeyboardOptions>) {
+    val system = rememberKeyboardOptions(allowDictationKey = true)
+    LaunchedEffect(system) { system.collect { options.value = forEditor(it) } }
+}
+
+/** Swipe typing is off: the embedded keyboard draws the swipe but has nothing to turn it into words. */
+private fun forEditor(options: KeyboardOptions) = options.copy(displayVoice = true, swipeEnabled = false)
+
+/**
+ * The text with its Markdown shown as formatting, the way the other apps' editors do: headings larger and bold,
+ * emphasis, code and quotes styled, and the marks themselves faded. The text itself is unchanged, so offsets match.
+ */
+private fun markdown(source: String, faded: androidx.compose.ui.graphics.Color): AnnotatedString {
+    val styled = AnnotatedString.Builder(source)
+    val order = listOf(
+        MarkdownSpan.Kind.HEADING1, MarkdownSpan.Kind.HEADING2, MarkdownSpan.Kind.HEADING3, MarkdownSpan.Kind.QUOTE, MarkdownSpan.Kind.CODE_BLOCK,
+        MarkdownSpan.Kind.STRONG, MarkdownSpan.Kind.EMPHASIS, MarkdownSpan.Kind.STRIKETHROUGH, MarkdownSpan.Kind.CODE, MarkdownSpan.Kind.LINK, MarkdownSpan.Kind.MARKER,
+    )
+    val spans = runCatching { MarkdownStyle.spans(source) }.getOrDefault(emptyList())
+    for (span in spans.sortedBy { order.indexOf(it.kind) }) {
+        if (span.start < 0 || span.end > source.length || span.start >= span.end) continue
+        styled.addStyle(
+            when (span.kind) {
+                MarkdownSpan.Kind.HEADING1 -> SpanStyle(fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                MarkdownSpan.Kind.HEADING2 -> SpanStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                MarkdownSpan.Kind.HEADING3 -> SpanStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                MarkdownSpan.Kind.QUOTE -> SpanStyle(color = faded, fontStyle = FontStyle.Italic)
+                MarkdownSpan.Kind.CODE_BLOCK, MarkdownSpan.Kind.CODE -> SpanStyle(fontFamily = FontFamily.Monospace)
+                MarkdownSpan.Kind.STRONG -> SpanStyle(fontWeight = FontWeight.Bold)
+                MarkdownSpan.Kind.EMPHASIS -> SpanStyle(fontStyle = FontStyle.Italic)
+                MarkdownSpan.Kind.STRIKETHROUGH -> SpanStyle(textDecoration = TextDecoration.LineThrough)
+                MarkdownSpan.Kind.LINK -> SpanStyle(textDecoration = TextDecoration.Underline)
+                MarkdownSpan.Kind.MARKER -> SpanStyle(color = faded)
+            },
+            span.start, span.end,
+        )
+    }
+    return styled.toAnnotatedString()
 }

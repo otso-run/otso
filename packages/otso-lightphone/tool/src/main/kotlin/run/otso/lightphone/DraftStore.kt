@@ -35,6 +35,13 @@ class DraftStore(folder: File) {
         synchronized(doc) { DraftText.summary(doc, id) }
     }.sortedByDescending { it.modified }
 
+    /** Changes the draft's document under its lock and keeps it. */
+    fun change(id: String, block: (Document) -> Unit) {
+        val doc = document(id)
+        synchronized(doc) { if (!DraftDocs.isEmpty(doc)) block(doc) }
+        save(id)
+    }
+
     fun newId(): String = UUID.randomUUID().toString().uppercase()
 
     /**

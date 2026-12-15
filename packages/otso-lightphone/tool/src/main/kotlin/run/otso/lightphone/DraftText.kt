@@ -52,6 +52,18 @@ object DraftText {
         return DraftSummary(id, title(doc), body(doc), kind, DraftDocs.modified(doc))
     }
 
+    /** The draft's kind of post (note, article, …), the one thing besides the text the phone changes. */
+    fun type(doc: Read): String = (doc.get(root, "type").orElse(null) as? AmValue.Str)?.value ?: "note"
+
+    fun setType(doc: Document, type: String, now: Long = System.currentTimeMillis()) {
+        if (type(doc) == type) return
+        doc.startTransaction().use { tx ->
+            tx.set(root, "type", type)
+            tx.set(root, "modified", NewValue.integer(now))
+            tx.commit()
+        }
+    }
+
     /** Makes the title read [wanted], splicing only what differs. Returns true when it changed anything. */
     fun setTitle(doc: Document, wanted: String, now: Long = System.currentTimeMillis()) = set(doc, "title", wanted, now)
 
