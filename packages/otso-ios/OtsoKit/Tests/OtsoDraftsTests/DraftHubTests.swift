@@ -417,6 +417,23 @@ final class DraftHubTests: XCTestCase {
         XCTAssertEqual(kept.attachments.map(\.data), [Data([1, 2, 3])])
     }
 
+    func testAPhotoOnlyOnTheOlderRemovedCopyIsKeptWhenCopiesBecomeOne() async throws {
+        let hub = FakeHub()
+        let phone = device(hub)
+        var photo = Attachment(data: Data([4]), filename: "b.png", mimeType: "image/png")
+        photo.id = UUID(uuidString: "BBBBBBBB-0000-4000-8000-000000000000")!
+        // The kept copy has a photo not uploaded anywhere; the other copy was edited later without it.
+        let first = importedCopy(copy(full) { $0.attachments.append(photo) }, "-1111-4111-8111-111111111111")
+        let second = importedCopy(full, "-2222-4222-8222-222222222222")
+        _ = try await phone.sync([first, second], now: Date(timeIntervalSince1970: 10))
+        let edited = copy(second) { $0.content = "Newer words" }
+        let changes = try await phone.sync([first, edited], now: Date(timeIntervalSince1970: 20))
+        XCTAssertEqual(changes.removed, [second.id])
+        let kept = try XCTUnwrap(changes.saved.last { $0.id == first.id })
+        XCTAssertEqual(kept.content, "Newer words")
+        XCTAssertEqual(kept.attachments.map(\.data), [Data([1, 2, 3]), Data([4])])
+    }
+
     func testAPhotoOnlyOnTheNewerCopyKeepsItsBytesWhenCopiesBecomeOne() async throws {
         let hub = FakeHub()
         let phone = device(hub)

@@ -407,27 +407,33 @@ public final class DraftHubSync {
                 let changed = DraftDocs.modified(document(other))
                 return changed > keptChanged ? (copy, changed) : nil
             }.max(by: { $0.changed < $1.changed })
-            var wrote = false
             var local = kept
+            var write = false
             if let newer = newest, DraftDocs.fingerprint(newer.copy) != DraftDocs.fingerprint(kept) {
-                try DraftDocs.write(keeperDoc, newer.copy, now: now)
-                try await merge(keeper, keeperDoc)
-                keepDocument(keeper, keeperDoc)
-                wrote = true
                 local = newer.copy
+                write = true
             }
             // Photos and recordings live only in each copy's file here, and the copies go below: each file of the one
-            // that stays takes the bytes any copy has for it, even when the copies' words already match.
+            // that stays takes the bytes any copy has for it, even when the copies' words already match. One that no
+            // other device has (no upload address) and the version that stays lacks is added to it, so it isn't lost.
             for source in [kept] + others.compactMap({ latest[$0] }) {
                 var mine = source
                 mine.id = keeper
                 for (file, attachment) in zip(DraftDocs.files(mine), mine.attachments) where !attachment.data.isEmpty {
                     if let at = DraftDocs.files(local).firstIndex(of: file) {
                         if local.attachments[at].data.isEmpty { local.attachments[at].data = attachment.data }
-                    } else {
+                    } else if attachment.remoteURL == nil {
                         local.attachments.append(attachment)
+                        write = true
                     }
                 }
+            }
+            var wrote = false
+            if write {
+                try DraftDocs.write(keeperDoc, local, now: now)
+                try await merge(keeper, keeperDoc)
+                keepDocument(keeper, keeperDoc)
+                wrote = true
             }
             guard let next = DraftDocs.read(keeperDoc, id: keeper, local: local) else { continue }
             if wrote || !same(next, kept) {
