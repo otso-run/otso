@@ -25,4 +25,15 @@ describe('meta written in place', () => {
 		expect(readDoc(doc, 'D1').meta.attachments).toEqual(wanted);
 		expect(applyFields(doc, 'D1', fields({ attachments: wanted }), 3)).toBe(doc);
 	});
+
+	test('the same move on two devices leaves one of each picture', () => {
+		const base = applyFields(empty(), 'D1', fields({ attachments: [pic('media/a.jpg'), pic('media/b.jpg')] }), 1);
+		const moved = [pic('media/b.jpg'), pic('media/a.jpg')];
+		const a = applyFields(Automerge.clone(base, { actor: 'aa' }), 'D1', fields({ attachments: moved }), 2);
+		const b = applyFields(Automerge.clone(base, { actor: 'bb' }), 'D1', fields({ attachments: moved }), 3);
+		let merged = Automerge.merge(a, b);
+		expect(readDoc(merged, 'D1').meta.attachments).toEqual(moved);
+		merged = applyFields(merged, 'D1', fields({ attachments: [...moved, pic('media/c.jpg')] }), 4);
+		expect((merged.meta as any).attachments.length).toBe(3);
+	});
 });

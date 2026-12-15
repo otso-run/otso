@@ -31,8 +31,23 @@ export function readDoc(doc: Doc, id: string): DraftFields {
 		type: str(doc.type) || 'note',
 		title: str(doc.title),
 		body: str(doc.body),
-		meta: (doc.meta ? JSON.parse(JSON.stringify(doc.meta)) : {}) as Record<string, JSONValue>
+		meta: onePerFile(rawMeta(doc))
 	};
+}
+
+const rawMeta = (doc: Doc) => (doc.meta ? JSON.parse(JSON.stringify(doc.meta)) : {}) as Record<string, JSONValue>;
+
+/**
+ * Keeps the first entry for each `file` in lists of pictures. Two devices moving the same picture at the same time
+ * each insert it anew, and Automerge keeps both; the next change from here removes the extra one from the document.
+ */
+function onePerFile(meta: Record<string, JSONValue>): Record<string, JSONValue> {
+	for (const [key, value] of Object.entries(meta)) {
+		if (!Array.isArray(value) || !value.every(item => isObject(item) && typeof item.file === 'string')) continue;
+		const seen = new Set<string>();
+		meta[key] = value.filter(item => { const file = (item as JSONObject).file as string; return !seen.has(file) && !!seen.add(file); });
+	}
+	return meta;
 }
 
 /** Strings as scalars, everything else as it is, the way the Android writer stores meta. */
@@ -100,6 +115,8 @@ export function applyFields(doc: Doc, id: string, fields: Omit<DraftFields, 'id'
 	const changedMeta = [...metaKeys].filter(key => !sameJSON(current.meta[key], fields.meta[key]));
 	const changed = fresh || current.type !== fields.type || current.title !== fields.title || current.body !== fields.body || changedMeta.length > 0;
 	if (!changed) return doc;
+	// Compared with the document as it is (duplicates included), so writing in place lines up with it.
+	const stored = rawMeta(doc);
 	return Automerge.change(doc, { message: 'Edit in Obsidian', time: Math.floor(now / 1000) }, draft => {
 		if (fresh) {
 			draft.id = new Automerge.ImmutableString(id);
@@ -115,7 +132,7 @@ export function applyFields(doc: Doc, id: string, fields: Omit<DraftFields, 'id'
 		for (const key of changedMeta) {
 			const value = fields.meta[key];
 			if (value === undefined) delete draft.meta[key];
-			else assign(draft.meta, key, current.meta[key], value);
+			else assign(draft.meta, key, stored[key], value);
 		}
 		if (doc.deleted === true) draft.deleted = false;
 		draft.modified = now;

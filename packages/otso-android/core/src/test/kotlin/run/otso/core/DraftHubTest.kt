@@ -127,6 +127,22 @@ class DraftHubTest {
         assertFalse(DraftDocs.write(a, reordered))
     }
 
+    @Test fun theSameMoveOnTwoDevicesLeavesOneOfEachPicture() {
+        fun picture(name: String) = Attachment(id = "${name.uppercase().repeat(8)}-0000-4000-8000-000000000000",
+            data = byteArrayOf(1), filename = "$name.jpg", mimeType = "image/jpeg")
+        val a = Document()
+        DraftDocs.write(a, full.copy(attachments = listOf(picture("a"), picture("b"))))
+        val b = a.fork()
+        val moved = full.copy(attachments = listOf(picture("b"), picture("a")))
+        DraftDocs.write(a, moved)
+        DraftDocs.write(b, moved)
+        a.merge(b)
+        assertEquals(listOf("b.jpg", "a.jpg"), DraftDocs.read(a, full.id, moved)!!.attachments.map { it.filename })
+        // The next write tidies the extra entry out of the document.
+        assertTrue(DraftDocs.write(a, moved))
+        assertFalse(DraftDocs.write(a, moved))
+    }
+
     @Test fun splicesNeverSplitAnEmoji() {
         val doc = Document()
         DraftDocs.write(doc, full.copy(content = "a😀b"))

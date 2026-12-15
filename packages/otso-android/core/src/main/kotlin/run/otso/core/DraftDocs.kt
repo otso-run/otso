@@ -127,7 +127,8 @@ object DraftDocs {
         val meta = (doc.get(root, "meta").orElse(null) as? AmValue.Map)?.let { json(doc, it) as? JsonObject } ?: JsonObject(emptyMap())
         fun value(key: String) = text(meta[key]).orEmpty()
         val localFiles = local?.let { files(it).zip(it.attachments).toMap() }.orEmpty()
-        val attachments = (meta["attachments"] as? JsonArray).orEmpty().mapNotNull { entry ->
+        // One entry per file: the same picture moved on two devices at once is inserted twice (the next write tidies it).
+        val attachments = (meta["attachments"] as? JsonArray).orEmpty().distinctBy { (it as? JsonObject)?.let { o -> text(o["file"]) } ?: it }.mapNotNull { entry ->
             val o = entry as? JsonObject ?: return@mapNotNull null
             val file = text(o["file"]) ?: return@mapNotNull null
             val type = text(o["type"]).orEmpty()
