@@ -111,7 +111,9 @@ AppController::AppController(QObject *parent)
         // Drawings and picture choices save straight away without going through setField: the live session
         // hears about them here.
         if (m_current) m_hub.edited(*m_current);
-        m_hub.soon();
+        // While the open draft is shared live its socket carries the change; a round over every draft (slow on the
+        // tablet) waits until the composer closes.
+        if (!m_current || !m_hub.live()) m_hub.soon();
     });
     if (m_hub.isOn()) { m_hub.listen(); QTimer::singleShot(2000, &m_hub, &DraftHubApp::syncNow); }
     m_tick.start();

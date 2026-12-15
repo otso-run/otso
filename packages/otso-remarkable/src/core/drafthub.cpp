@@ -199,6 +199,7 @@ void DraftHubSync::keepDocument(const QString &id, DraftDoc &doc, const QSet<QSt
 }
 
 void DraftHubSync::forget(const QString &id) {
+    m_settled.remove(id.toUpper());
     m_store->remove(id);
     m_docs.erase(id.toUpper());
 }
@@ -208,7 +209,9 @@ struct DraftHubSync::Round {
     QSet<QString> handled;                  // settled this round by matching copies
     QMap<QString, Draft> latest;            // each draft as the tablet now has it
     QList<QPair<QString, QString>> adopt;   // tablet's copy -> the hub's draft it is a copy of
-    QList<QPair<QString, QString>> copies;  // the copy that stays -> one that goes
+    struct CopyStep { QString keeper, other; bool write = false; QStringList group; };
+    QList<CopyStep> copies;                 // write the newest copy into the one that stays, then remove the others
+    QSet<QString> blocked;                  // copies that stay whose newest version the tablet couldn't take yet
     QStringList localIds, pending, remoteIds;
     QString open;
     Apply apply;
@@ -279,6 +282,15 @@ void DraftHubSync::step(std::shared_ptr<Round> round) {
         if (id == round->open || round->handled.contains(id) || touchedSince(id, round->started)) { next(); return; }
         const Draft draft = round->local[id];
         DraftDoc &doc = document(id);
+        const auto settled = m_settled.find(id);
+        const auto listed = round->remote.find(id);
+        if (settled != m_settled.end() && DraftDocs::same(*settled, draft) && listed != round->remote.end() && !listed->deleted
+            && listed->heads == headSet(doc)) {
+            round->latest[id] = draft;
+            next();
+            return;
+        }
+        m_settled.remove(id);
         const QSet<QString> before = headSet(doc);
         const bool wrote = absorb(id, doc, draft, round->now);
         const bool unpushed = wrote || m_store->synced(id) != before;
@@ -446,26 +458,34 @@ void DraftHubSync::groupCopies(std::shared_ptr<Round> round) {
         auto rank = [&](const QString &id) { return std::make_tuple(shortId(id) == g.key() ? 0 : 1, document(id).created(), id); };
         QString keeper = g->first();
         for (const QString &id : *g) if (rank(id) < rank(keeper)) keeper = id;
-        QStringList others = *g;
-        others.removeAll(keeper);
+        QStringList others;
+        for (const QString &id : *g) if (id != keeper && round->latest[id].kind == round->latest[keeper].kind) others << id;
         others.sort();
-        for (const QString &other : others) round->copies << qMakePair(keeper, other);
+        // The most recently changed copy's words win: picked before anything is written, since writing into the copy
+        // that stays makes it the newest.
+        QString newest;
+        for (const QString &id : others)
+            if (newest.isEmpty() || std::make_pair(document(id).modified(), id) > std::make_pair(document(newest).modified(), newest)) newest = id;
+        if (!newest.isEmpty() && document(newest).modified() > document(keeper).modified()) round->copies << Round::CopyStep{keeper, newest, true, others};
+        for (const QString &other : others) round->copies << Round::CopyStep{keeper, other, false, others};
     }
 }
 
-// One copy goes. When it was changed more recently than the one that stays, its version is written into that one
-// first. It is deleted through the hub, which keeps its history.
+// Writes the newest copy's version into the one that stays, or deletes one copy through the hub, which keeps its
+// history. A copy only goes once the one that stays holds the newest version.
 void DraftHubSync::mergeCopy(std::shared_ptr<Round> round) {
-    const QString keeper = round->copies[round->index].first, other = round->copies[round->index].second;
-    auto next = [this, round]() { round->index++; step(round); };
+    const Round::CopyStep step = round->copies[round->index];
+    const QString keeper = step.keeper, other = step.other;
+    auto next = [this, round]() { round->index++; this->step(round); };
     auto fail = [round](const HubProblem &problem) { round->result.problem = problem; round->done(round->result); };
-    if (!round->latest.contains(keeper) || !round->latest.contains(other) || touchedSince(keeper, round->started) || touchedSince(other, round->started)) { next(); return; }
+    if (round->blocked.contains(keeper) || !round->latest.contains(keeper) || !round->latest.contains(other)
+        || touchedSince(keeper, round->started) || touchedSince(other, round->started)) { next(); return; }
     const Draft copy = round->latest[other];
-    if (copy.kind != round->latest[keeper].kind) { next(); return; }
-    auto removeOther = [this, round, other, copy, next, fail]() {
-        if (!round->apply(Change{true, other, {}, copy})) { next(); return; }
+    if (!step.write) {
+        Change c{true, other, {}, copy};
+        c.keepMedia = true;
+        if (!round->apply(c)) { next(); return; }
         round->result.removed << other;
-        round->latest.remove(other);
         m_store->setPendingDelete(other, true);
         m_hub->remove(other, [this, round, other, next, fail](std::optional<HubProblem> problem) {
             if (m_cancelled) { round->done(round->result); return; }
@@ -474,28 +494,34 @@ void DraftHubSync::mergeCopy(std::shared_ptr<Round> round) {
             forget(other);
             next();
         });
-    };
+        return;
+    }
     const Draft kept = round->latest[keeper];
     Draft asKept = copy;
     asKept.id = keeper;
     asKept.original = kept.original;
+    if (DraftDocs::fingerprint(asKept) == DraftDocs::fingerprint(kept)) { next(); return; }
+    // Pictures not uploaded yet live only in the tablet's copies: the one that stays keeps their files.
+    Draft local = kept;
+    QSet<QString> ids;
+    for (const Attachment &a : kept.attachments) ids << a.id;
+    for (const QString &id : step.group)
+        for (const Attachment &a : round->latest[id].attachments) if (!ids.contains(a.id)) { ids << a.id; local.attachments << a; }
     DraftDoc &keeperDoc = document(keeper);
-    if (DraftDocs::fingerprint(asKept) == DraftDocs::fingerprint(kept) || document(other).modified() <= keeperDoc.modified()) { removeOther(); return; }
     keeperDoc.write(asKept, round->now);
-    m_hub->merge(keeper, keeperDoc.save(), [this, round, keeper, kept, removeOther, next, fail](QByteArray reply, std::optional<HubProblem> problem) {
+    m_hub->merge(keeper, keeperDoc.save(), [this, round, keeper, kept, local, next, fail](QByteArray reply, std::optional<HubProblem> problem) {
         if (m_cancelled) { round->done(round->result); return; }
         if (problem) { fail(*problem); return; }
         DraftDoc &doc = document(keeper);
         QSet<QString> acked = m_store->synced(keeper).value_or(QSet<QString>());
         if (std::optional<DraftDoc> theirs = DraftDoc::load(reply)) { acked = headSet(*theirs); doc.merge(*theirs); }
         keepDocument(keeper, doc, acked);
-        std::optional<Draft> merged = doc.read(keeper, &kept);
-        // The copy only goes once the one that stays holds its version.
-        if (!merged || !round->apply(Change{false, keeper, *merged, kept})) { next(); return; }
+        std::optional<Draft> merged = doc.read(keeper, &local);
+        if (!merged || !round->apply(Change{false, keeper, *merged, kept})) { round->blocked << keeper; next(); return; }
         round->result.saved << *merged;
         m_store->setBase(keeper, doc.save());
         round->latest[keeper] = *merged;
-        removeOther();
+        next();
     });
 }
 
@@ -509,6 +535,7 @@ void DraftHubSync::finishLocal(std::shared_ptr<Round> round, const QString &id, 
             if (!same) round->result.saved << *next;
             m_store->setBase(id, doc.save());
             round->latest[id] = *next;
+            m_settled[id] = *next;
         } else round->latest[id] = draft;
     }
     round->index++;

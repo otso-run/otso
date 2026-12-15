@@ -1,6 +1,8 @@
 #include "drafthubapp.h"
 #include <QDateTime>
 #include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QNetworkRequest>
 #ifdef OTSO_WEBSOCKETS
 #include <QWebSocket>
@@ -159,7 +161,7 @@ bool DraftHubApp::apply(const DraftHubSync::Change &c) {
     for (const Draft &d : m_store->drafts()) if (d.id.toUpper() == c.id.toUpper()) { stored = d; break; }
     if (stored.has_value() != c.previous.has_value()) return false;
     if (stored && !DraftDocs::same(*stored, *c.previous)) return false;
-    if (c.remove) m_store->deleteDraft(stored->id);
+    if (c.remove) m_store->deleteDraft(stored->id, !c.keepMedia);
     else if (c.replace) {
         // The hub's id takes over; the pictures stay where they are, the new copy points at them.
         m_store->saveDraft(c.draft, false);
@@ -302,7 +304,13 @@ void DraftHubApp::listen() {
     if (auth.isEmpty()) return;
     m_events = new QWebSocket(QString(), QWebSocketProtocol::VersionLatest, this);
     QWebSocket *events = m_events;
-    connect(events, &QWebSocket::textMessageReceived, this, [this] { soon(300); });
+    connect(events, &QWebSocket::textMessageReceived, this, [this](const QString &text) {
+        // {"type":"changed","draft":{"id":…}}. The draft open in the composer comes over its own socket while it is
+        // connected: its typing needs no round over every draft.
+        const QString id = QJsonDocument::fromJson(text.toUtf8()).object()["draft"].toObject()["id"].toString();
+        if (m_live && m_open && !id.isEmpty() && id.compare(m_open->id, Qt::CaseInsensitive) == 0) return;
+        soon(300);
+    });
     connect(events, &QWebSocket::disconnected, this, [this, events] {
         if (events != m_events) return;
         m_events->deleteLater();

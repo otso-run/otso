@@ -184,6 +184,46 @@ private slots:
         QCOMPARE(phone.drafts.keys(), QStringList{theirs.id});
     }
 
+    // Three copies: the newest words win, whichever order the copies are gone through in.
+    void theNewestOfThreeCopiesWins() {
+        FakeHub hub;
+        Device tablet(hub);
+        Draft base = article("One");
+        base.id = "ABCDEF12-0000-4000-8000-000000000001";
+        QStringList contents{"One", "Two", "Three"};
+        for (int i = 0; i < 3; ++i) {
+            Draft d = base;
+            d.id = QString("ABCDEF12-0000-4000-8000-00000000000%1").arg(i + 1);
+            d.content = contents[i];
+            auto doc = std::make_unique<DraftDoc>();
+            doc->write(d, 1000 * (i + 1));
+            hub.docs[d.id] = std::move(doc);
+        }
+        tablet.round();
+        tablet.round();
+        QCOMPARE(tablet.drafts.keys(), QStringList{base.id});
+        QCOMPARE(tablet.drafts[base.id].content, QString("Three"));
+    }
+
+    void aRoundSkipsDraftsUnchangedHereAndOnTheHub() {
+        FakeHub hub;
+        Device tablet(hub), phone(hub);
+        for (int i = 1; i <= 3; ++i) { Draft d = article(QString("Draft %1").arg(i)); d.id = QString("%1A1B2C3D-0000-4000-8000-000000000001").arg(i); tablet.drafts[d.id] = d; }
+        tablet.round();
+        tablet.round();
+        hub.requests.clear();
+        const auto r = tablet.round();
+        QVERIFY(r.saved.isEmpty() && r.removed.isEmpty());
+        QCOMPARE(hub.requests, QStringList{"GET /v1/drafts"});
+        // Another device's change still comes in.
+        phone.round();
+        const QString first = "1A1B2C3D-0000-4000-8000-000000000001";
+        phone.drafts[first].content = "Changed elsewhere";
+        phone.round();
+        tablet.round();
+        QCOMPARE(tablet.drafts[first].content, QString("Changed elsewhere"));
+    }
+
     void addressesAreNormalized() {
         QCOMPARE(DraftHubClient::normalize("drafts.example.com/v1/drafts/"), QString("https://drafts.example.com"));
         Http http;

@@ -69,6 +69,8 @@ public:
         std::optional<Draft> previous;  // the copy the round started from; none for a new draft
         // The tablet's copy `id` is a draft the hub has under another id: `draft` (with the hub's id) takes its place.
         bool replace = false;
+        // A removed copy of a draft that stays: its pictures' files may be the ones the copy that stays now uses.
+        bool keepMedia = false;
     };
     // Which GitHub file a draft came from: the 8 characters that end its file name (`<title>-<8>.md`), which other
     // devices' copies of that file start their ids with. By default the first 8 characters of the id.
@@ -117,6 +119,9 @@ private:
     bool m_cancelled = false;
     quint64 m_clock = 0;
     QMap<QString, quint64> m_touched;
+    // Each draft as the last round left it. A draft still the same, on a hub that still holds the same document,
+    // needs nothing from the next round: no files read or written.
+    QMap<QString, Draft> m_settled;
 };
 
 // Live editing of the draft open in the composer: Automerge sync messages over the draft's socket to the
