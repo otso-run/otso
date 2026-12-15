@@ -69,15 +69,32 @@ pub fn read(doc: &mut AutoCommit) -> Option<Json> {
         };
         out.insert(key.into(), Json::String(value));
     }
-    let meta = match doc.get(ROOT, "meta").ok().flatten() {
+    let mut meta = match doc.get(ROOT, "meta").ok().flatten() {
         Some((Value::Object(_), id)) => to_json(doc, &id),
         _ => Json::Object(Map::new()),
     };
+    if let Json::Object(map) = &mut meta {
+        for value in map.values_mut() {
+            if let Json::Array(items) = value {
+                one_per_file(items);
+            }
+        }
+    }
     out.insert("meta".into(), if meta.is_object() { meta } else { Json::Object(Map::new()) });
     out.insert("created".into(), Json::from(number(doc, "created")));
     out.insert("modified".into(), Json::from(number(doc, "modified")));
     out.insert("deleted".into(), Json::Bool(is_deleted(doc)));
     Some(Json::Object(out))
+}
+
+/// Keeps the first entry for each `file` in a list of pictures. Two devices moving the same picture at the same
+/// time each insert it anew, and Automerge keeps both; the next write removes the extra one from the document.
+fn one_per_file(items: &mut Vec<Json>) {
+    if !items.iter().all(|item| item.get("file").and_then(Json::as_str).is_some()) {
+        return;
+    }
+    let mut seen = std::collections::HashSet::new();
+    items.retain(|item| seen.insert(item["file"].as_str().unwrap_or_default().to_string()));
 }
 
 /// Marks the draft deleted, as the hub does for DELETE. Its history stays.

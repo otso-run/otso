@@ -112,3 +112,22 @@ fn pictures_removed_and_reordered_write_in_place() {
     write(&mut a, &pictures(wanted), 3).unwrap();
     assert_eq!(a.get_heads(), heads);
 }
+
+#[test]
+fn the_same_move_on_two_devices_leaves_one_of_each_picture() {
+    let mut a = AutoCommit::new();
+    write(&mut a, &pictures(json!([{"file": "media/a.jpg"}, {"file": "media/b.jpg"}])), 1).unwrap();
+    let mut b = a.fork();
+    let moved = json!([{"file": "media/b.jpg"}, {"file": "media/a.jpg"}]);
+    write(&mut a, &pictures(moved.clone()), 2).unwrap();
+    write(&mut b, &pictures(moved.clone()), 3).unwrap();
+    a.merge(&mut b).unwrap();
+    let read_back = read(&mut a).unwrap();
+    assert_eq!(read_back["meta"]["attachments"], moved);
+    // Writing what was read tidies the extra entry out of the document too.
+    write(&mut a, &read_back, 4).unwrap();
+    let meta = a.get(automerge::ROOT, "meta").unwrap().unwrap().1;
+    let list = a.get(&meta, "attachments").unwrap().unwrap().1;
+    use automerge::ReadDoc;
+    assert_eq!(a.length(&list), 2);
+}
