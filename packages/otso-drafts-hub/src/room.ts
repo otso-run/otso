@@ -11,9 +11,9 @@ import * as Automerge from '@automerge/automerge';
 import { draftPath, toMarkdown, type DraftFields, type JSONValue } from './markdown';
 
 export interface DraftDoc {
-	id?: string;
-	type?: string;
-	title?: string;
+	id?: string | Automerge.ImmutableString;
+	type?: string | Automerge.ImmutableString;
+	title?: string | Automerge.ImmutableString;
 	body?: string;
 	meta?: Record<string, JSONValue>;
 	created?: number;
@@ -37,12 +37,21 @@ export interface Peer { send(message: Uint8Array): void; sync: Automerge.SyncSta
 
 const COMPACT_AFTER = 64;
 
+/**
+ * A string field as a JS string. Text fields read back as strings, but a scalar string (the
+ * Android writer keeps id, type and every meta value as one) reads back as an Automerge
+ * ImmutableString object.
+ */
+export function str(value: unknown): string {
+	return value === undefined || value === null ? '' : String(value);
+}
+
 export function fields(doc: Doc, id: string): DraftFields {
 	return {
-		id: doc.id || id,
-		type: doc.type || 'note',
-		title: doc.title ?? '',
-		body: doc.body ?? '',
+		id: str(doc.id) || id,
+		type: str(doc.type) || 'note',
+		title: str(doc.title),
+		body: str(doc.body),
 		meta: (doc.meta ? JSON.parse(JSON.stringify(doc.meta)) : {}) as Record<string, JSONValue>
 	};
 }
