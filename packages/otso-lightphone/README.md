@@ -13,8 +13,8 @@ build service wouldn't take it, because it uses Automerge, which isn't on the SD
 - **Editing:** the draft's title sits in the top bar (tap it to edit) and its text below in reading size, typed on the
   Light keyboard. There is no save button: every keystroke is kept on the phone and sent to the hub. **DONE** or back
   returns to the list.
-- **Voice typing:** the microphone (in the bottom bar, and on the keyboard when LightOS has voice typing on) opens the
-  Light keyboard app with the draft's text. What you dictate there goes into the draft when it closes, merged with
+- **Voice typing:** the keyboard's microphone key (shown when LightOS has voice typing on) opens the same full-screen
+  text entry the title uses, with the draft's text. Whether LightOS offers dictation there for tools is untested. What you dictate there goes into the draft when it closes, merged with
   anything other devices typed meanwhile.
 - **Offline:** edits stay on the phone and merge when the hub can be reached again. The editor's heading says
   "offline" while it can't reach the hub.

@@ -35,8 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.thelightphone.lp3Keyboard.textentry.TextEntryMode
-import com.thelightphone.lp3Keyboard.textentry.TextEntryRequest
 import com.thelightphone.lp3Keyboard.ui.KeyboardOptions
 import com.thelightphone.lp3Keyboard.ui.LayoutOptions
 import com.thelightphone.lp3Keyboard.ui.SpecialKey
@@ -149,16 +147,15 @@ class EditorScreen(sealedActivity: SealedLightActivity, private val id: String) 
         }
     }
 
+    /**
+     * The keyboard's microphone key: the same full-screen text entry the title uses, which is where LightOS
+     * offers voice typing if it does for tools. What comes back is merged into the text as it reads now.
+     */
     private fun dictate() {
         val before = viewModel.body.text.toString()
-        viewModel.viewModelScope.launch {
-            val result = runCatching {
-                lightContext.textEntry.enterText(before, TextEntryRequest(title = viewModel.title.value.ifBlank { "Draft" }, mode = TextEntryMode.Multi))
-            }.getOrElse {
-                viewModel.notice.value = "Voice typing needs the Light keyboard app."
-                return@launch
-            } ?: return@launch
-            viewModel.dictated(before, result.text)
+        val name = viewModel.title.value.ifBlank { "Draft" }
+        editText(title = name, text = before, singleLine = false, submitLabel = "DONE") { result ->
+            if (result is LightTextEditResult.Submitted) viewModel.dictated(before, result.text)
         }
     }
 
@@ -262,7 +259,7 @@ class EditorScreen(sealedActivity: SealedLightActivity, private val id: String) 
                     additionalBottomHeight = 5f.gridUnitsAsDp(),
                     bottomBar = {
                         LightBottomBar(listOf(
-                            LightBarButton.LightIcon(LightIcons.MICROPHONE, onClick = { dictate() }, contentDescription = "Voice typing"),
+                            null,
                             LightBarButton.Text("DONE", onClick = { goBack() }),
                             null,
                         ))
