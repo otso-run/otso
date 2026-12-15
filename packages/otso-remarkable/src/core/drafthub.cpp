@@ -491,6 +491,20 @@ void DraftHubSync::mergeCopy(std::shared_ptr<Round> round) {
         || touchedSince(keeper, round->started) || touchedSince(other, round->started)) { next(); return; }
     const Draft copy = round->latest[other];
     if (!step.write) {
+        // A picture or recording only this copy has here, not uploaded anywhere, joins the copy that stays first
+        // (its file is kept); the next round sends it to the hub.
+        const Draft kept = round->latest[keeper];
+        QSet<QString> have;
+        for (const Attachment &a : kept.attachments) have << a.id.left(8).toLower();
+        Draft with = kept;
+        for (const Attachment &a : copy.attachments)
+            if (!have.contains(a.id.left(8).toLower()) && !a.path.isEmpty() && a.remoteUrl.isEmpty()) { have << a.id.left(8).toLower(); with.attachments << a; }
+        if (with.attachments.size() > kept.attachments.size()) {
+            if (!round->apply(Change{false, keeper, with, kept})) { next(); return; }
+            for (int i = round->result.saved.size() - 1; i >= 0; --i) if (round->result.saved[i].id == keeper) round->result.saved.removeAt(i);
+            round->result.saved << with;
+            round->latest[keeper] = with;
+        }
         Change c{true, other, {}, copy};
         c.keepMedia = true;
         c.into = keeper;

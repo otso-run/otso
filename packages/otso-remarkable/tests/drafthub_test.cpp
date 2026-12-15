@@ -261,6 +261,39 @@ private slots:
         QCOMPARE(adopted.attachments[0].path, pic.path);
     }
 
+    void aPictureOnlyACopyThatGoesHasStaysWithTheDraft() {
+        FakeHub hub;
+        Device tablet(hub);
+        Draft base = article("One");
+        base.id = "ABCDEF12-0000-4000-8000-000000000001";
+        QStringList contents{"One", "Two", "Three"};
+        // The second copy is the tablet's, with a drawing only the tablet has; it is neither the first nor the newest.
+        Attachment pic = Attachment::make("/tmp/otso-test-drawing.png", "image/png");
+        for (int i = 0; i < 3; ++i) {
+            Draft d = base;
+            d.id = QString("ABCDEF12-0000-4000-8000-00000000000%1").arg(i + 1);
+            d.content = contents[i];
+            if (i == 1) d.attachments << pic;
+            auto doc = std::make_unique<DraftDoc>();
+            doc->write(d, 1000 * (i + 1));
+            hub.docs[d.id] = std::move(doc);
+        }
+        // The hub has the drawing's name; its file is on the tablet.
+        tablet.drafts = {};
+        tablet.sync.key = [](const QString &id) { return id; };   // copies not matched yet, as before this fix
+        tablet.round();
+        tablet.sync.key = [](const QString &id) { return id.left(8).toUpper(); };
+        const QString second = "ABCDEF12-0000-4000-8000-000000000002";
+        QCOMPARE(tablet.drafts.size(), 3);
+        QCOMPARE(tablet.drafts[second].attachments.size(), 1);
+        tablet.drafts[second].attachments[0].path = pic.path;
+        tablet.round();
+        QCOMPARE(tablet.drafts.keys(), QStringList{base.id});
+        QCOMPARE(tablet.drafts[base.id].content, QString("Three"));
+        QCOMPARE(tablet.drafts[base.id].attachments.size(), 1);
+        QCOMPARE(tablet.drafts[base.id].attachments[0].path, pic.path);
+    }
+
     void aRoundSkipsDraftsUnchangedHereAndOnTheHub() {
         FakeHub hub;
         Device tablet(hub), phone(hub);
