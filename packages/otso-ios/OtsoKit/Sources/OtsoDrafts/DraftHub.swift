@@ -399,8 +399,16 @@ public final class DraftHubSync {
         let ids = latest.keys.filter { remote[$0] != nil && $0 != open && !DraftDocs.isDeleted(document($0)) }
         for (_, group) in Dictionary(grouping: ids, by: DraftHubSync.short) where group.count > 1 {
             guard let keeper = group.min(by: { (DraftDocs.created(document($0)), $0.uuidString) < (DraftDocs.created(document($1)), $1.uuidString) }),
-                  var kept = latest[keeper] else { continue }
+                  let shown = latest[keeper] else { continue }
             let keeperDoc = document(keeper)
+            // Another device may be making these copies one right now: what it already wrote into the copy that stays
+            // comes in first, so the newest version isn't written in twice (Automerge would keep both insertions).
+            if let bytes = try await hub.document(keeper), let fetched = try? Document(bytes) {
+                let before = DraftDocs.heads(keeperDoc)
+                try keeperDoc.merge(other: fetched)
+                if DraftDocs.heads(keeperDoc) != before { keepDocument(keeper, keeperDoc) }
+            }
+            guard !DraftDocs.isDeleted(keeperDoc), var kept = DraftDocs.read(keeperDoc, id: keeper, local: shown) else { continue }
             let others = group.filter { $0 != keeper }.sorted(by: { $0.uuidString < $1.uuidString })
             // The newest copy, judged by each copy's own last change before anything is rewritten. It only needs
             // writing when it says something different from the one that stays.
@@ -441,9 +449,9 @@ public final class DraftHubSync {
                 wrote = true
             }
             guard let next = DraftDocs.read(keeperDoc, id: keeper, local: local) else { continue }
-            if wrote || !same(next, kept) {
+            if wrote || !same(next, shown) {
                 // The copies only go once the one that stays holds the newest version and every photo's bytes.
-                guard apply(.save(next, previous: kept)) else { continue }
+                guard apply(.save(next, previous: shown)) else { continue }
                 changes.saved.append(next)
                 if wrote { store.setBase(keeper, keeperDoc.save()) }
                 settled[keeper] = nil
