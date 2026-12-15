@@ -198,6 +198,7 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
         // Drafts this round already settled by matching copies.
         val handled = mutableSetOf<String>()
         adoptCopies(local, remote, pending, open?.uppercase(), now, handled, saved, removed, apply)
+        keepMediaOfMergedCopies(local, remote, open?.uppercase(), saved, apply)
         // Each draft as this device now has it, for finding copies of one draft on the hub.
         val latest = mutableMapOf<String, Draft>()
 
@@ -216,6 +217,9 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             val unpushed = wrote || store.synced(id) != before
             val there = remote[id]
             if (there != null && there.deleted && !unpushed) {
+                // Made one with a copy that stays, which this device doesn't have yet: it waits for that copy to
+                // arrive (below), so the next round moves the pictures only this device has into it first.
+                if (hasMediaOnlyHere(draft) && remote.values.any { !it.deleted && it.id.uppercase() != id && short(it.id) == short(id) && it.id.uppercase() !in local }) continue
                 // Deleted on another device, and not changed here since: delete it here too.
                 if (apply(Change.Remove(id, draft))) { removed += id; forget(id) }
                 continue
@@ -322,6 +326,40 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
                 forget(id)
                 local.remove(id)
                 local[targetId] = adopted
+            }
+        }
+    }
+
+    /**
+     * Another device may have made copies of one draft into one and deleted the others. A picture or recording whose
+     * bytes are only on this device, in a copy that went, joins the copy that stays here before that copy is removed:
+     * its bytes were never on the hub, so the other device couldn't keep them. The next round sends it to the hub.
+     */
+    private fun hasMediaOnlyHere(draft: Draft) = draft.attachments.any { it.data.isNotEmpty() && it.remoteURL == null }
+
+    private suspend fun keepMediaOfMergedCopies(
+        local: MutableMap<String, Draft>, remote: Map<String, DraftHub.Summary>, open: String?,
+        saved: MutableList<Draft>, apply: suspend (Change) -> Boolean,
+    ) {
+        for ((id, draft) in local.toSortedMap()) {
+            if (id == open || remote[id]?.deleted != true) continue
+            if (!hasMediaOnlyHere(draft)) continue
+            val onlyHere = DraftDocs.files(draft).zip(draft.attachments).filter { (_, a) -> a.data.isNotEmpty() && a.remoteURL == null }
+            val keeperId = local.keys.filter { it != id && it != open && short(it) == short(id) && remote[it]?.deleted == false }.minOrNull() ?: continue
+            val keeper = local[keeperId] ?: continue
+            // One the copy that stays lists without bytes gets them; one it doesn't list is added.
+            val files = DraftDocs.files(keeper)
+            val filled = keeper.attachments.zip(files).map { (a, file) ->
+                if (a.data.isNotEmpty()) a else onlyHere.firstOrNull { it.first == file }?.let { a.copy(data = it.second.data) } ?: a
+            }
+            val missing = onlyHere.filter { (file, _) -> file !in files }.map { it.second }
+            if (filled == keeper.attachments && missing.isEmpty()) continue
+            val with = keeper.copy(attachments = filled + missing)
+            if (apply(Change.Save(with, keeper))) {
+                saved.removeAll { it.id == keeperId }
+                saved += with
+                local[keeperId] = with
+                settled.remove(keeperId)
             }
         }
     }

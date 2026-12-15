@@ -363,6 +363,30 @@ class DraftHubTest {
         assertEquals("Old words", DraftDocs.read(hub.docs[older.id]!!, older.id)!!.content)
     }
 
+    @Test fun aPictureOnlyThisDeviceHasSurvivesCopiesMadeOneElsewhere() = blocking {
+        val hub = FakeHub()
+        val picture = Attachment(id = "CCCCCCCC-0000-4000-8000-000000000000", data = byteArrayOf(9), filename = "c.png", mimeType = "image/png")
+        val newer = full.copy(id = "ABCDEF12-0000-4000-8000-000000000002", content = "New words", attachments = listOf(picture))
+        val phone = device(hub)
+        phone.sync(listOf(newer), now = 2000)
+        // An older copy of the same file reaches the hub, and another device makes the two one.
+        val older = newer.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Old words", attachments = emptyList())
+        hub.docs[older.id] = Document().also { DraftDocs.write(it, older, now = 1000) }
+        val tablet = device(hub)
+        val both = tablet.sync(emptyList(), now = 3000).saved
+        tablet.sync(both, now = 4000)
+        assertTrue(DraftDocs.isDeleted(hub.docs[newer.id]!!))
+        // The phone keeps the picture's bytes, moving them into the copy that stays.
+        var mine = listOf(newer)
+        repeat(3) {
+            val r = phone.sync(mine, now = 5000L + it)
+            mine = (mine.filter { d -> r.saved.none { it.id == d.id } } + r.saved).filter { it.id !in r.removed }
+        }
+        assertEquals(listOf(older.id), mine.map { it.id })
+        assertEquals("New words", mine.single().content)
+        assertEquals(listOf(9.toByte()), mine.single().attachments.single().data.toList())
+    }
+
     @Test fun aCopyEditedElsewhereDuringTheRoundIsNotDeleted() = blocking {
         val hub = FakeHub()
         val older = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Old words", attachments = emptyList())
