@@ -159,9 +159,37 @@ private slots:
         QCOMPARE(hub.docs[theirs.id]->read(theirs.id)->content, QString("Day one"));
         QVERIFY(hub.docs[mine.id.toUpper()]->isDeleted());
         QCOMPARE(hub.docs[mine.id.toUpper()]->read(mine.id)->content, QString("Day one\n\nDay two"));
+        // It went up already deleted, in one request.
+        QVERIFY(hub.requests.filter("DELETE").isEmpty());
         // Nothing left to settle.
         const auto again = tablet.round();
         QVERIFY(again.saved.isEmpty() && again.removed.isEmpty());
+    }
+
+    // A round stopped right after keeping the tablet's version as history: the next one still adopts.
+    void anAdoptionCutShortFinishesOnTheNextRound() {
+        FakeHub hub;
+        Device phone(hub), tablet(hub);
+        Draft theirs = article("Day one");
+        theirs.id = "ABCDEF12-0000-4000-8000-000000000001";
+        phone.drafts[theirs.id] = theirs;
+        phone.round();
+        Draft mine = theirs;
+        mine.id = "9F9F9F9F-0000-4000-8000-0000000000AA";
+        mine.content = "Day one\n\nDay two";
+        DraftDoc archive;
+        archive.write(mine, 2000);
+        archive.markDeleted(2000);
+        hub.docs[mine.id.toUpper()] = std::make_unique<DraftDoc>(archive.fork());
+        const int posts = hub.requests.filter("POST").size();
+        tablet.drafts[mine.id] = mine;
+        tablet.sync.key = [](const QString &id) { return id.startsWith("9F9F9F9F") ? QString("abcdef12") : id.left(8); };
+        const auto r = tablet.round();
+        QVERIFY(!r.problem);
+        QCOMPARE(tablet.drafts.keys(), QStringList{theirs.id});
+        QCOMPARE(tablet.drafts[theirs.id].content, QString("Day one"));
+        QCOMPARE(hub.requests.filter("POST").size(), posts);   // nothing sent again
+        QVERIFY(hub.docs[mine.id.toUpper()]->isDeleted());
     }
 
     // Before this fix the tablet and the phone each sent their copy of one GitHub file.

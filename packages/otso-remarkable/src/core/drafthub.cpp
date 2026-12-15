@@ -381,7 +381,10 @@ void DraftHubSync::pairCopies(std::shared_ptr<Round> round) {
     QStringList ids = round->localIds;
     ids.sort();
     for (const QString &id : ids) {
-        if (id == round->open || round->remote.contains(id) || m_store->synced(id) || touchedSince(id, round->started)) continue;
+        // A draft whose id the hub has only as this tablet's earlier version kept as history (a round that stopped
+        // after sending it) is still a copy to adopt.
+        const auto there = round->remote.find(id);
+        if (id == round->open || (there != round->remote.end() && !there->deleted) || m_store->synced(id) || touchedSince(id, round->started)) continue;
         QList<DraftHubClient::Summary> &options = candidates[keyOf(id)];
         if (options.isEmpty()) continue;
         // Two copies with the same short id: the one with the same title first.
@@ -442,17 +445,16 @@ void DraftHubSync::adopt(std::shared_ptr<Round> round) {
         if (DraftDocs::fingerprint(mine) == DraftDocs::fingerprint(*theirs)) { finish(headSet(*fetched)); return; }
         // The tablet's version is kept on the hub under its own id, as a deleted draft whose history stays. The hub's
         // draft itself isn't written to, so two devices adopting at once can't double its words.
+        // It is sent already deleted, in one request, so a live second copy of old words can never be left behind.
         const QSet<QString> acked = headSet(*fetched);
+        if (round->remote.contains(id)) { finish(acked); return; }   // sent by an earlier round
         DraftDoc archive;
         archive.write(round->local[id], round->now);
-        m_hub->merge(id, archive.save(), [this, round, id, acked, finish, fail](QByteArray, std::optional<HubProblem> problem) {
+        archive.markDeleted(round->now);
+        m_hub->merge(id, archive.save(), [this, round, acked, finish, fail](QByteArray, std::optional<HubProblem> problem) {
             if (m_cancelled) { round->done(round->result); return; }
             if (problem) { fail(*problem); return; }
-            m_hub->remove(id, [this, round, acked, finish, fail](std::optional<HubProblem> problem) {
-                if (m_cancelled) { round->done(round->result); return; }
-                if (problem) { fail(*problem); return; }
-                finish(acked);
-            });
+            finish(acked);
         });
     });
 }
