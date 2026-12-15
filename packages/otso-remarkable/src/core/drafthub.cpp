@@ -1,4 +1,5 @@
 #include "drafthub.h"
+#include "draftsync.h"
 #include <algorithm>
 #include <tuple>
 #include <QDateTime>
@@ -415,6 +416,13 @@ void DraftHubSync::adopt(std::shared_ptr<Round> round) {
             keepDocument(target, doc, acked);
             std::optional<Draft> adopted = doc.read(target, &mine);
             if (!adopted) { next(); return; }
+            // A picture or recording only the tablet has, not uploaded anywhere, stays with the draft: its file
+            // belongs to the copy the hub's id replaces. The next round sends it to the hub.
+            const QStringList have = DraftExport::paths(*adopted, {}).attachments, ours = DraftExport::paths(mine, {}).attachments;
+            for (int i = 0; i < mine.attachments.size(); ++i) {
+                const Attachment &a = mine.attachments[i];
+                if (!have.contains(ours[i]) && !a.path.isEmpty() && a.remoteUrl.isEmpty()) adopted->attachments << a;
+            }
             // Either way neither id is sent or imported again this round; a refused change is tried on the next.
             round->handled << id << target;
             Change c{false, id, *adopted, round->local[id]};
@@ -509,21 +517,30 @@ void DraftHubSync::mergeCopy(std::shared_ptr<Round> round) {
     for (const Attachment &a : kept.attachments) ids << a.id;
     for (const QString &id : step.group)
         for (const Attachment &a : round->latest[id].attachments) if (!ids.contains(a.id)) { ids << a.id; local.attachments << a; }
-    DraftDoc &keeperDoc = document(keeper);
-    keeperDoc.write(asKept, round->now);
-    m_hub->merge(keeper, keeperDoc.save(), [this, round, keeper, kept, local, next, fail](QByteArray reply, std::optional<HubProblem> problem) {
+    const qint64 copyModified = document(other).modified();
+    // Another device may be making these copies one right now: with the hub's latest copy that stays, its change
+    // time shows when the newest words are already in it, so they aren't written in twice.
+    m_hub->document(keeper, [this, round, keeper, kept, local, asKept, copyModified, next, fail](QByteArray bytes, std::optional<HubProblem> problem) {
         if (m_cancelled) { round->done(round->result); return; }
         if (problem) { fail(*problem); return; }
-        DraftDoc &doc = document(keeper);
-        QSet<QString> acked = m_store->synced(keeper).value_or(QSet<QString>());
-        if (std::optional<DraftDoc> theirs = DraftDoc::load(reply)) { acked = headSet(*theirs); doc.merge(*theirs); }
-        keepDocument(keeper, doc, acked);
-        std::optional<Draft> merged = doc.read(keeper, &local);
-        if (!merged || !round->apply(Change{false, keeper, *merged, kept})) { round->blocked << keeper; next(); return; }
-        round->result.saved << *merged;
-        m_store->setBase(keeper, doc.save());
-        round->latest[keeper] = *merged;
-        next();
+        DraftDoc &keeperDoc = document(keeper);
+        if (std::optional<DraftDoc> fresh = DraftDoc::load(bytes)) keeperDoc.merge(*fresh);
+        if (keeperDoc.isDeleted() || keeperDoc.modified() >= copyModified) { next(); return; }
+        keeperDoc.write(asKept, round->now);
+        m_hub->merge(keeper, keeperDoc.save(), [this, round, keeper, kept, local, next, fail](QByteArray reply, std::optional<HubProblem> problem) {
+            if (m_cancelled) { round->done(round->result); return; }
+            if (problem) { fail(*problem); return; }
+            DraftDoc &doc = document(keeper);
+            QSet<QString> acked = m_store->synced(keeper).value_or(QSet<QString>());
+            if (std::optional<DraftDoc> theirs = DraftDoc::load(reply)) { acked = headSet(*theirs); doc.merge(*theirs); }
+            keepDocument(keeper, doc, acked);
+            std::optional<Draft> merged = doc.read(keeper, &local);
+            if (!merged || !round->apply(Change{false, keeper, *merged, kept})) { round->blocked << keeper; next(); return; }
+            round->result.saved << *merged;
+            m_store->setBase(keeper, doc.save());
+            round->latest[keeper] = *merged;
+            next();
+        });
     });
 }
 

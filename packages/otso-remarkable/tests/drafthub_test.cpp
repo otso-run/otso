@@ -13,6 +13,8 @@ public:
     std::map<QString, std::unique_ptr<DraftDoc>> docs;
     QString token = "fixture-token";
     QStringList requests;
+    // Runs before a draft is read or merged, until it returns true: another device's change landing while a round runs.
+    std::function<bool(const QString &id)> meanwhile;
 
     FakeHub() {
         QObject::connect(&server, &QTcpServer::newConnection, [this] {
@@ -63,6 +65,7 @@ private:
             send(s, 200, QJsonDocument(QJsonObject{{"drafts", list}}).toJson());
             return;
         }
+        if ((method == "GET" || method == "POST") && meanwhile && meanwhile(id)) meanwhile = nullptr;
         auto it = docs.find(id);
         if (method == "GET") {
             if (it == docs.end()) send(s, 404, "{}");
@@ -203,6 +206,59 @@ private slots:
         tablet.round();
         QCOMPARE(tablet.drafts.keys(), QStringList{base.id});
         QCOMPARE(tablet.drafts[base.id].content, QString("Three"));
+    }
+
+    // The phone makes two copies one while the tablet's round is under way: the newest words go in once.
+    void twoDevicesMakingCopiesOneAtOnceWriteTheWordsOnce() {
+        FakeHub hub;
+        Device tablet(hub);
+        Draft older = article("Hello world");
+        older.id = "ABCDEF12-0000-4000-8000-000000000001";
+        Draft newer = older;
+        newer.id = "ABCDEF12-0000-4000-8000-000000000002";
+        newer.content = "Hello brave world";
+        for (const auto &[d, at] : {std::pair{older, 1000}, std::pair{newer, 2000}}) {
+            auto doc = std::make_unique<DraftDoc>();
+            doc->write(d, at);
+            hub.docs[d.id] = std::move(doc);
+        }
+        // The phone's change lands just after the tablet has read the copy that stays for the copies step.
+        int reads = 0;
+        hub.meanwhile = [&](const QString &id) {
+            if (id != older.id || ++reads < 2) return false;
+            DraftDoc promoted = hub.docs[older.id]->fork();
+            Draft asKept = newer;
+            asKept.id = older.id;
+            promoted.write(asKept, 3000);
+            hub.docs[older.id]->merge(promoted);
+            return true;
+        };
+        tablet.round();
+        tablet.round();
+        QCOMPARE(hub.docs[older.id]->read(older.id)->content, QString("Hello brave world"));
+        QVERIFY(hub.docs[newer.id]->isDeleted());
+    }
+
+    void anAdoptedCopyKeepsAPictureOnlyThisDeviceHas() {
+        FakeHub hub;
+        Device phone(hub), tablet(hub);
+        Draft theirs = article("Edited on the phone");
+        theirs.id = "ABCDEF12-0000-4000-8000-000000000001";
+        phone.drafts[theirs.id] = theirs;
+        phone.round();
+        Draft mine = theirs;
+        mine.id = "9F9F9F9F-0000-4000-8000-0000000000AA";
+        mine.content = "Day one";
+        Attachment pic = Attachment::make("/tmp/otso-test-drawing.png", "image/png");
+        mine.attachments << pic;
+        tablet.drafts[mine.id] = mine;
+        tablet.sync.key = [](const QString &id) { return id.startsWith("9F9F9F9F") ? QString("ABCDEF12") : id.left(8); };
+        tablet.round();
+        QCOMPARE(tablet.drafts.keys(), QStringList{theirs.id});
+        const Draft adopted = tablet.drafts[theirs.id];
+        QCOMPARE(adopted.content, QString("Edited on the phone"));
+        QCOMPARE(adopted.attachments.size(), 1);
+        QCOMPARE(adopted.attachments[0].path, pic.path);
     }
 
     void aRoundSkipsDraftsUnchangedHereAndOnTheHub() {
