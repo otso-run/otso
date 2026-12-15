@@ -350,6 +350,9 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             val newest = candidates.maxWithOrNull(compareBy({ version(it) }, { it }))?.takeIf { version(it) > keeperVersion }
             // Another device may be making these copies one right now: the hub's latest copy that stays shows when
             // the newest words are already in it, so they aren't written in twice.
+            // Its document may move on below while the app refuses the change (it is open, say): the next round then
+            // reads it again rather than trusting what this device last had.
+            settled.remove(keeper)
             val before = synchronized(keeperDoc) { DraftDocs.heads(keeperDoc) }
             val fresh = hub.document(keeper)?.let { runCatching { Document.load(it) }.getOrNull() }
             if (fresh != null) try { synchronized(keeperDoc) { keeperDoc.merge(fresh) } } finally { fresh.free() }
