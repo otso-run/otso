@@ -24,13 +24,18 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    packaging {
+        // The automerge jar carries desktop libraries for core's tests; Android gets its own from androidnative.
+        resources.excludes += "native/**"
     }
 
     buildFeatures {
@@ -56,5 +61,7 @@ dependencies {
     implementation(libs.glance.appwidget)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.automerge.android)
+    implementation(libs.okhttp)
     debugImplementation(libs.compose.ui.tooling)
 }

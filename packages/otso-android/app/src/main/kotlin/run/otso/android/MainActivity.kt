@@ -36,6 +36,12 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Drafts saved from the share sheet appear when coming back.
         store.reloadDrafts()
+        store.hub.listen()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        store.hub.stopListening()
     }
 
     private fun handle(intent: Intent?) {

@@ -125,6 +125,16 @@ fun SettingsScreen(store: AppStore, push: (Screen) -> Unit, pop: () -> Unit) {
                         ActionRow("Sync Everything Again", color = MaterialTheme.colorScheme.primary, enabled = !store.syncing) { store.syncEverything() }
                     }
                 }
+                Group(footer = if (store.hub.isOn) "Drafts merge across devices and update live while open. The hub keeps the GitHub copy." else null) {
+                    Column(Modifier.testTag("settings.draftHub")) {
+                        ActionRow("Drafts Hub", trailing = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(store.hub.url?.substringAfter("://") ?: "Off", color = if (store.hub.problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                                Chevron()
+                            }
+                        }) { push(Screen.DRAFT_HUB) }
+                    }
+                }
                 val repository = store.github.connection?.repository
                 Group(footer = if (repository != null && !repository.isPrivate) "Public repository. Anyone can read these drafts." else null) {
                     Column(Modifier.testTag("settings.github")) {
@@ -498,3 +508,34 @@ fun RepositoryScreen(store: AppStore, pop: () -> Unit) {
     }
 }
 
+
+/** The address of the person's own drafts hub, and how syncing with it is going. */
+@Composable
+fun DraftHubScreen(store: AppStore, pop: () -> Unit) {
+    val hub = store.hub
+    var address by remember { mutableStateOf(hub.url.orEmpty()) }
+    // Applied when typing pauses.
+    LaunchedEffect(address) { delay(1200); hub.setURL(address) }
+    SubScreen("Drafts Hub", pop) { modifier ->
+        Column(modifier.verticalScroll(rememberScrollState())) {
+            Group(footer = "Your own drafts hub, deployed from Otso to your Cloudflare account. Drafts merge across your devices instead of making copies, a draft open on two devices updates as either one types, and the hub saves each draft's history to GitHub. It uses your site sign-in. While it's on, this phone's own GitHub sync rests.") {
+                Column(Modifier.testTag("draftHub.address")) {
+                    FieldRow("Address", address, "drafts.example.com", { address = it }, keyboard = KeyboardType.Uri)
+                }
+            }
+            if (hub.url != null) {
+                val status = when {
+                    store.account == null -> "Sign in to your site to sync drafts."
+                    hub.syncing -> "Syncing"
+                    hub.problem != null -> hub.problem
+                    hub.synced != null -> "Updated ${relative(hub.synced!!)}"
+                    else -> null
+                }
+                Group(footer = status) {
+                    ActionRow("Sync Now", color = MaterialTheme.colorScheme.primary, enabled = !hub.syncing && hub.isOn) { hub.schedule(after = 0) }
+                }
+                Group { ActionRow("Turn Off", color = MaterialTheme.colorScheme.error) { address = ""; hub.setURL(null) } }
+            }
+        }
+    }
+}

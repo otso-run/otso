@@ -6,6 +6,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import run.otso.core.DraftStore
+import run.otso.core.FileDraftDocStore
 import run.otso.core.LibraryStore
 import run.otso.core.OtsoArchiveCache
 import run.otso.core.OtsoJson
@@ -22,6 +23,8 @@ class Storage(context: Context) {
     private val app = context.applicationContext
     val prefs: SharedPreferences = app.getSharedPreferences("otso", Context.MODE_PRIVATE)
     val drafts = DraftStore(File(app.filesDir, "drafts"))
+    /** Each draft's Automerge document, for the drafts hub. */
+    val draftDocs = FileDraftDocStore(File(app.filesDir, "automerge"))
     val secrets = Secrets(app.getSharedPreferences("otso-secrets", Context.MODE_PRIVATE))
     /** What the app last saw from the Otso server, for offline use and the On This Day widget. */
     val archive = OtsoArchiveCache(File(app.filesDir, "archive"))

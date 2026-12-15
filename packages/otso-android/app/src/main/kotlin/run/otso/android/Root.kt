@@ -28,7 +28,7 @@ import androidx.compose.ui.Modifier
 import run.otso.core.Draft
 
 /** Screens pushed over the post list. */
-enum class Screen { ARCHIVE, SOURCES, DOCUMENT, SETTINGS, OTSO_SERVER, POST_TYPES, ADVANCED, GITHUB, REPOSITORIES }
+enum class Screen { ARCHIVE, SOURCES, DOCUMENT, SETTINGS, OTSO_SERVER, POST_TYPES, ADVANCED, GITHUB, REPOSITORIES, DRAFT_HUB }
 
 @Composable
 fun Root(store: AppStore, activity: MainActivity) {
@@ -85,6 +85,7 @@ private fun Main(store: AppStore, activity: MainActivity) {
                     Screen.ADVANCED -> AdvancedScreen(store, pop)
                     Screen.GITHUB -> GitHubScreen(store, push, pop)
                     Screen.REPOSITORIES -> RepositoryScreen(store, pop)
+                    Screen.DRAFT_HUB -> DraftHubScreen(store, pop)
                 }
             }
         }

@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import run.otso.core.TextDiff
 import run.otso.core.MarkdownSpan
 import run.otso.core.MarkdownStyle
 import org.json.JSONObject
@@ -66,7 +67,9 @@ class RichTextController {
 @Composable
 fun MarkdownEditor(text: String, onChange: (String) -> Unit, controller: RichTextController, modifier: Modifier = Modifier) {
     var value by remember { mutableStateOf(TextFieldValue(text)) }
-    if (value.text != text) value = value.copy(text = text, selection = TextRange(text.length.coerceAtMost(value.selection.end)))
+    // Text changed elsewhere, such as on another device: the caret stays with the words around it.
+    if (value.text != text) value = value.copy(text = text, selection = TextRange(
+        TextDiff.moveCaret(value.text, text, value.selection.start), TextDiff.moveCaret(value.text, text, value.selection.end)))
     val colors = MaterialTheme.colorScheme
     val style = remember(colors) { MarkdownTransformation(colors.primary, colors.onSurfaceVariant, colors.surfaceContainerHighest) }
 

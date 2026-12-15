@@ -75,6 +75,8 @@ class AppStore(context: Context) {
         private set
 
     val github = GitHubBackup(storage, scope, openDraft = { composer?.id }, pulled = { reloadDrafts(sync = false) })
+    /** The person's own drafts hub, when set up: merging sync and live editing across devices. */
+    val hub = DraftHubState(storage, scope, account = { account }, openDraft = { composer?.id }, drafts = { drafts }, pulled = { reloadDrafts(sync = false) })
     /** The Otso server on the person's Mac, when paired with `otso pair`. */
     val otso = OtsoServerState(storage)
 
@@ -335,7 +337,7 @@ class AppStore(context: Context) {
     fun reloadDrafts(sync: Boolean = true) {
         drafts = runCatching { storage.drafts.load() }.getOrElse { error = it.message; emptyList() }
         // Every change to drafts, including ones from the share sheet, passes through here.
-        if (sync) github.schedule()
+        if (sync) { if (hub.isOn) hub.schedule() else github.schedule() }
         Shortcuts.update(storage, drafts)
     }
 
@@ -346,6 +348,7 @@ class AppStore(context: Context) {
 
     fun remove(draft: Draft) {
         storage.drafts.delete(draft.id)
+        hub.deleted(draft.id)
         reloadDrafts()
     }
 
@@ -360,11 +363,12 @@ class AppStore(context: Context) {
 
     fun open(draft: Draft) { composer = draft }
 
-    /** Closes the composer. A newer version of its draft from GitHub, held back while it was open, is read now. */
+    /** Closes the composer. A newer version of its draft, held back while it was open, is read now. */
     fun closeComposer() {
         val id = composer?.id
         composer = null
-        if (id != null && github.waitsFor(id)) github.schedule()
+        if (hub.isOn) hub.schedule()
+        else if (id != null && github.waitsFor(id)) github.schedule()
     }
 
     // Publishing
@@ -388,7 +392,7 @@ class AppStore(context: Context) {
             }
         }
         val url = if (draft.editURL != null) client.update(draft, preferences) else client.create(draft, preferences)
-        storage.drafts.delete(draft.id); reloadDrafts()
+        storage.drafts.delete(draft.id); hub.deleted(draft.id); reloadDrafts()
         receipts = listOf(Receipt.of(draft, url)) + receipts
         storage.write(ListSerializer(Receipt.serializer()), "receipts", receipts)
         // An update keeps the post's identity even if the server answers with another Location.

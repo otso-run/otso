@@ -265,7 +265,7 @@ private fun DraftRow(draft: Draft, onOpen: () -> Unit, onDelete: () -> Unit, mod
     SwipeToDismissBox(dismiss, enableDismissFromStartToEnd = false, backgroundContent = { DeleteBackground() }, modifier = modifier) {
         Box {
             Row(draft.kind.icon, draft.displayTitle, relative(draft.modified), null,
-                photo = draft.attachments.firstOrNull { !it.isAudio }?.let { Thumbnail.Local(it.data) }, loading = false,
+                photo = draft.attachments.firstOrNull { !it.isAudio }?.let { Thumbnail.of(it) }, loading = false,
                 onClick = onOpen, onLongClick = { menu = true })
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(Icons.Outlined.Delete, null) }, onClick = { menu = false; onDelete() })
@@ -330,6 +330,12 @@ private fun EditBackground(editable: Boolean) {
 }
 
 sealed interface Thumbnail {
+    companion object {
+        /** The attachment's own bytes, or its uploaded address when it came from another device without them. */
+        fun of(attachment: run.otso.core.Attachment): Thumbnail =
+            attachment.remoteURL?.takeIf { attachment.data.isEmpty() }?.let { Remote(it) } ?: Local(attachment.data)
+    }
+
     class Local(val data: ByteArray) : Thumbnail
     class Remote(val url: String) : Thumbnail
 }

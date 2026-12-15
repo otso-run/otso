@@ -1,0 +1,349 @@
+package run.otso.core
+
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.automerge.Document
+import org.automerge.SyncState
+import java.io.File
+
+/**
+ * The drafts hub's HTTP API (packages/otso-drafts-hub). It signs in with the site's own token, the one the app
+ * already publishes with, so there is no second sign-in to expire.
+ */
+class DraftHub(url: String, private val token: () -> String?, private val transport: Transport = Network.transport) {
+    data class Summary(val id: String, val title: String, val modified: Long, val deleted: Boolean, val heads: Set<String>)
+
+    val base: String = normalize(url)
+
+    /** The draft's live editing socket, for [LiveDraft]. */
+    fun socketURL(id: String): String = base.replaceFirst(Regex("^http"), "ws") + "/v1/drafts/$id/sync"
+    /** Every device learns here when any draft changes. */
+    fun eventsURL(): String = base.replaceFirst(Regex("^http"), "ws") + "/v1/drafts/events"
+    fun authorization(): String? = token()?.let { "Bearer $it" }
+
+    suspend fun list(): List<Summary> {
+        val body = parseJson(send("GET", "/v1/drafts", accept = "application/json").text)
+        return body.obj?.get("drafts").arr.orEmpty().mapNotNull { item ->
+            val o = item.obj ?: return@mapNotNull null
+            val id = o["id"].str ?: return@mapNotNull null
+            Summary(id.uppercase(), o["title"].str.orEmpty(), o["modified"].num?.toLong() ?: 0, o["deleted"].bool == true,
+                o["heads"].arr.orEmpty().mapNotNull { it.str }.toSet())
+        }
+    }
+
+    /** The draft's whole Automerge document, or null when the hub has never seen it. */
+    suspend fun document(id: String): ByteArray? {
+        val response = send("GET", "/v1/drafts/$id", accept = "application/octet-stream", allow404 = true)
+        return if (response.status == 404) null else response.body
+    }
+
+    /** Sends this device's document and answers with the hub's, which has both sides' changes. */
+    suspend fun merge(id: String, document: ByteArray): ByteArray =
+        send("POST", "/v1/drafts/$id", body = document, accept = "application/octet-stream").body
+
+    suspend fun delete(id: String) { send("DELETE", "/v1/drafts/$id", allow404 = true) }
+
+    private suspend fun send(method: String, path: String, body: ByteArray? = null, accept: String = "*/*", allow404: Boolean = false): HttpResponse {
+        val auth = authorization() ?: throw DraftHubSignIn()
+        val headers = buildMap {
+            put("Authorization", auth)
+            put("Accept", accept)
+            if (body != null) put("Content-Type", "application/octet-stream")
+        }
+        val response = transport.send(HttpRequest(base + path, method, headers, body, 30_000))
+        when {
+            response.status == 401 || response.status == 403 -> throw DraftHubSignIn()
+            response.status == 404 && allow404 -> {}
+            response.status !in 200..299 -> throw OtsoException("The drafts hub answered ${response.status}.", response.status)
+        }
+        return response
+    }
+
+    companion object {
+        /** Accepts the hub's address with or without its /v1/drafts path. */
+        fun normalize(url: String): String {
+            var value = url.trim().trimEnd('/')
+            if (value.isNotEmpty() && !value.contains("://")) value = "https://$value"
+            return value.removeSuffix("/v1/drafts").removeSuffix("/v1").trimEnd('/')
+        }
+    }
+}
+
+/** The hub turned down this device's token. Signing in to the site again fixes it. */
+class DraftHubSignIn : Exception("The drafts hub didn’t accept your sign-in. Sign in to your site again.")
+
+/** Where this device keeps each draft's Automerge document, and what it last had in common with the hub. */
+interface DraftDocStore {
+    fun load(id: String): ByteArray?
+    fun save(id: String, document: ByteArray)
+    /** The heads this device and the hub last both had, or null when the hub has never seen this device's copy. */
+    fun synced(id: String): Set<String>?
+    fun setSynced(id: String, heads: Set<String>)
+    /**
+     * The document as it was when this device's copy of the draft last matched it. Edits made here are written
+     * against it, so a copy that is behind the document never undoes what other devices wrote.
+     */
+    fun base(id: String): ByteArray?
+    fun setBase(id: String, document: ByteArray)
+    /** Drafts deleted here that the hub hasn't heard about yet. */
+    fun pendingDeletes(): Set<String>
+    fun setPendingDelete(id: String, pending: Boolean)
+    fun ids(): Set<String>
+    fun remove(id: String)
+}
+
+/** A folder with `<id>.automerge`, `<id>.base` and `<id>.synced` for each draft, and `<id>.deleted` until the hub hears of it. */
+class FileDraftDocStore(private val folder: File) : DraftDocStore {
+    private fun file(id: String, ext: String) = File(folder, "${id.uppercase().filter { it.isLetterOrDigit() || it == '-' }}.$ext")
+    private fun write(file: File, data: ByteArray) {
+        folder.mkdirs()
+        val temp = File(folder, file.name + ".tmp")
+        temp.writeBytes(data)
+        if (!temp.renameTo(file)) { file.delete(); temp.renameTo(file) }
+    }
+
+    override fun load(id: String): ByteArray? = file(id, "automerge").takeIf { it.exists() }?.readBytes()
+    override fun save(id: String, document: ByteArray) = write(file(id, "automerge"), document)
+    override fun synced(id: String): Set<String>? = file(id, "synced").takeIf { it.exists() }?.readText()?.split(',')?.filter { it.isNotEmpty() }?.toSet()
+    override fun setSynced(id: String, heads: Set<String>) = write(file(id, "synced"), heads.sorted().joinToString(",").toByteArray())
+    override fun base(id: String): ByteArray? = file(id, "base").takeIf { it.exists() }?.readBytes()
+    override fun setBase(id: String, document: ByteArray) = write(file(id, "base"), document)
+    override fun pendingDeletes(): Set<String> = folder.listFiles().orEmpty().filter { it.name.endsWith(".deleted") }.map { it.name.removeSuffix(".deleted") }.toSet()
+    override fun setPendingDelete(id: String, pending: Boolean) { if (pending) write(file(id, "deleted"), ByteArray(0)) else file(id, "deleted").delete() }
+    override fun ids(): Set<String> = folder.listFiles().orEmpty().filter { it.name.endsWith(".automerge") }.map { it.name.removeSuffix(".automerge") }.toSet()
+    override fun remove(id: String) { for (ext in listOf("automerge", "base", "synced")) file(id, ext).delete() }
+}
+
+/**
+ * Keeps this device's drafts and the hub's the same. Each draft is an Automerge document, so a change made on two
+ * devices at once merges instead of leaving an "(other device)" copy, and a draft is never replaced by a stale one.
+ */
+class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) {
+    /** What the app accepted: drafts saved as they now read, and drafts removed. */
+    data class Changes(val saved: List<Draft>, val removed: List<String>)
+
+    /** A change for the app to make, if this device's copy is still [previous] (null: it has none). */
+    sealed class Change {
+        abstract val id: String
+        abstract val previous: Draft?
+        data class Save(val draft: Draft, override val previous: Draft?) : Change() { override val id get() = draft.id }
+        data class Remove(override val id: String, override val previous: Draft) : Change()
+    }
+
+    private val docs = mutableMapOf<String, Document>()
+    private val mutex = Mutex()
+
+    /** The draft's document, shared with a [LiveDraft] while the composer has it open. */
+    fun document(id: String): Document = synchronized(docs) {
+        docs.getOrPut(id.uppercase()) { store.load(id)?.let { runCatching { Document.load(it) }.getOrNull() } ?: Document() }
+    }
+
+    /**
+     * The composer opens [draft] for live editing: edits made here since it last matched the document go in, and
+     * the draft comes back as the document now reads, when that differs.
+     */
+    fun open(draft: Draft, now: Long = System.currentTimeMillis()): Draft? {
+        val id = draft.id.uppercase()
+        val doc = document(id)
+        absorb(id, doc, draft, now)
+        return synchronized(doc) { DraftDocs.read(doc, id, draft) }?.takeIf { !same(it, draft) }
+    }
+
+    /**
+     * Keeps what a live session did to the draft's document, when the composer saved the draft. [base] is the
+     * document holding exactly the draft as saved ([LiveDraft.snapshot]).
+     */
+    fun keep(id: String, inSync: Boolean, base: ByteArray) {
+        val doc = document(id)
+        synchronized(doc) {
+            store.save(id, doc.save())
+            store.setBase(id, base)
+            if (inSync) store.setSynced(id, DraftDocs.heads(doc).toSet())
+        }
+    }
+
+    /** The draft was deleted or published here; the hub hears of it on the next [sync]. */
+    fun deleted(id: String) { store.setPendingDelete(id.uppercase(), true) }
+
+    /**
+     * One round with the hub. [drafts] are this device's drafts; [open] is the draft in the composer, which a
+     * [LiveDraft] keeps up to date instead. [apply] makes each change on the device as soon as it is known, and
+     * answers false when the draft changed there meanwhile; such a change waits, and the next round merges again.
+     */
+    suspend fun sync(
+        drafts: List<Draft>, open: String? = null, now: Long = System.currentTimeMillis(),
+        apply: suspend (Change) -> Boolean = { true },
+    ): Changes = mutex.withLock {
+        val saved = mutableListOf<Draft>()
+        val removed = mutableListOf<String>()
+        val pending = store.pendingDeletes()
+        val local = drafts.associateBy { it.id.uppercase() }
+
+        for (id in pending) {
+            if (id in local) { store.setPendingDelete(id, false); continue }
+            // Still open, as when every word was cleared: the composer may fill it again, so it waits.
+            if (id == open?.uppercase()) continue
+            hub.delete(id)
+            store.setPendingDelete(id, false)
+            forget(id)
+        }
+        val remote = hub.list().associateBy { it.id }
+
+        for ((id, draft) in local) {
+            if (id == open?.uppercase()) continue
+            val doc = document(id)
+            val before = synchronized(doc) { DraftDocs.heads(doc).toSet() }
+            val wrote = absorb(id, doc, draft, now)
+            val unpushed = wrote || store.synced(id) != before
+            val there = remote[id]
+            if (there != null && there.deleted && !unpushed) {
+                // Deleted on another device, and not changed here since: delete it here too.
+                if (apply(Change.Remove(id, draft))) { removed += id; forget(id) }
+                continue
+            }
+            if (there == null || there.heads != synchronized(doc) { DraftDocs.heads(doc).toSet() }) {
+                merge(id, doc)
+                if (DraftDocs.isDeleted(doc)) {
+                    if (!unpushed) {
+                        keepDocument(id, doc)
+                        if (apply(Change.Remove(id, draft))) { removed += id; forget(id) }
+                        continue
+                    }
+                    // Changed here after another device deleted it: keep it, everywhere.
+                    synchronized(doc) { DraftDocs.revive(doc, now) }
+                    merge(id, doc)
+                }
+            }
+            keepDocument(id, doc)
+            val next = synchronized(doc) { DraftDocs.read(doc, id, draft) } ?: continue
+            if (same(next, draft) || apply(Change.Save(next, draft))) {
+                if (!same(next, draft)) saved += next
+                synchronized(doc) { store.setBase(id, doc.save()) }
+            }
+        }
+
+        for ((id, there) in remote) {
+            if (id in local || id == open?.uppercase() || id in pending || there.deleted) continue
+            val bytes = hub.document(id) ?: continue
+            val fetched = runCatching { Document.load(bytes) }.getOrNull() ?: continue
+            if (DraftDocs.isDeleted(fetched)) { fetched.free(); continue }
+            // A composer opened since the round began may already share this draft's document, so the hub's copy
+            // goes into it rather than replacing it.
+            val doc = document(id)
+            try { synchronized(doc) { doc.merge(fetched) } } finally { fetched.free() }
+            val draft = synchronized(doc) { if (DraftDocs.isDeleted(doc)) null else DraftDocs.read(doc, id) } ?: continue
+            keepDocument(id, doc)
+            if (apply(Change.Save(draft, null))) { saved += draft; synchronized(doc) { store.setBase(id, doc.save()) } }
+        }
+        Changes(saved, removed)
+    }
+
+    /** Writes this device's copy into the document as edits against [DraftDocStore.base]. Returns true if it changed anything. */
+    private fun absorb(id: String, doc: Document, draft: Draft, now: Long): Boolean {
+        val base = store.base(id)?.let { runCatching { Document.load(it) }.getOrNull() }
+            ?: return synchronized(doc) {
+                // The first time, the copy here is all there is to go by; from now on it matches the document.
+                DraftDocs.write(doc, draft, now).also { val bytes = doc.save(); store.save(id, bytes); store.setBase(id, bytes) }
+            }
+        try {
+            if (!DraftDocs.write(base, draft, now)) return false
+            // The document is saved first, so the base never holds edits the saved document lacks.
+            synchronized(doc) { doc.merge(base); store.save(id, doc.save()) }
+            // The copy here now matches the base with its edits, which the document holds.
+            store.setBase(id, base.save())
+            return true
+        } finally { base.free() }
+    }
+
+    private fun keepDocument(id: String, doc: Document) = synchronized(doc) {
+        store.save(id, doc.save())
+        store.setSynced(id, DraftDocs.heads(doc).toSet())
+    }
+
+    private fun forget(id: String) {
+        store.remove(id)
+        synchronized(docs) { docs.remove(id)?.free() }
+    }
+
+    private suspend fun merge(id: String, doc: Document) {
+        val bytes = synchronized(doc) { doc.save() }
+        val merged = Document.load(hub.merge(id, bytes))
+        try { synchronized(doc) { doc.merge(merged) } } finally { merged.free() }
+    }
+
+    /** True when both hold the same draft, ignoring when each was last saved. */
+    private fun same(a: Draft, b: Draft) = a.copy(modified = 0) == b.copy(modified = 0)
+}
+
+/**
+ * Live editing of one draft: Automerge sync messages over the hub's WebSocket for the draft. Every device in the
+ * draft sees each change as it is typed, and simultaneous typing merges.
+ *
+ * The app owns the socket: it passes binary frames to [receive], sends what [send] is given, and calls [connected]
+ * each time the socket opens. All calls may come from any thread.
+ */
+class LiveDraft(private val id: String, private val doc: Document, private val send: (ByteArray) -> Unit) {
+    private var state = SyncState()
+    /**
+     * The document as the composer last showed it. Typing is written as edits against it, so a change that reached
+     * the document some other way (a background round, say) is never undone by the composer's older copy.
+     */
+    private val seen: Document = synchronized(doc) { doc.fork() }
+
+    /** A new socket: the hub remembers nothing of this device's last one, so the exchange starts over. */
+    fun connected() = synchronized(doc) {
+        state.free()
+        state = SyncState()
+        flush()
+    }
+
+    /**
+     * A change typed here, as the whole draft the composer shows. Returns the draft as it now reads when the
+     * document also holds changes the composer hasn't shown yet, else null.
+     */
+    fun edit(draft: Draft, now: Long = System.currentTimeMillis()): Draft? = synchronized(doc) {
+        if (DraftDocs.write(seen, draft, now)) {
+            doc.merge(seen)
+            flush()
+        }
+        catchUp(draft)
+    }
+
+    /** A frame from the hub. Returns the draft as it now reads when someone else's change arrived, else null. */
+    fun receive(message: ByteArray, local: Draft?): Draft? = synchronized(doc) {
+        doc.receiveSyncMessage(state, message)
+        flush()
+        catchUp(local)
+    }
+
+    /**
+     * Writes [draft], as the composer saved it, and answers with the document holding exactly that draft: the base
+     * for [DraftHubSync.keep]. Changes the composer hasn't shown yet aren't in it, so they still reach the saved draft.
+     */
+    fun snapshot(draft: Draft, now: Long = System.currentTimeMillis()): ByteArray = synchronized(doc) {
+        if (DraftDocs.write(seen, draft, now)) {
+            doc.merge(seen)
+            flush()
+        }
+        seen.save()
+    }
+
+    /** True when the hub has everything this device has, and the other way round. */
+    val inSync: Boolean get() = synchronized(doc) { state.isInSync(doc) }
+
+    fun close() = synchronized(doc) { seen.free(); state.free() }
+
+    private fun catchUp(local: Draft?): Draft? {
+        if (DraftDocs.heads(doc).toSet() == DraftDocs.heads(seen).toSet()) return null
+        seen.merge(doc)
+        return DraftDocs.read(doc, id, local)
+    }
+
+    private fun flush() {
+        while (true) {
+            val message = doc.generateSyncMessage(state)
+            if (!message.isPresent) return
+            send(message.get())
+        }
+    }
+}

@@ -17,5 +17,8 @@ kotlin {
 dependencies {
     api(libs.kotlinx.coroutines.core)
     api(libs.kotlinx.serialization.json)
+    // Drafts as Automerge documents, the drafts hub's format. The jar brings desktop libraries for tests; the app
+    // packs the Android ones from org.automerge:androidnative instead.
+    api(libs.automerge)
     testImplementation(libs.junit)
 }

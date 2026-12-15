@@ -1,0 +1,292 @@
+package run.otso.core
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.longOrNull
+import org.automerge.AmValue
+import org.automerge.ChangeHash
+import org.automerge.Document
+import org.automerge.NewValue
+import org.automerge.ObjectId
+import org.automerge.ObjectType
+import org.automerge.Transaction
+
+/**
+ * A draft as an Automerge document, the form the drafts hub keeps and syncs (packages/otso-drafts-hub).
+ *
+ * The document holds `id`, `type`, `title` and `body` (both collaborative text, so two devices typing into the same
+ * draft merge character by character), `meta` (every other front matter key, written as the Markdown file writes
+ * them: `tags`, `syndicate-to`, `fields`, `legs`, `attachments` and so on), `created`, `modified` and `deleted`.
+ * The edit baseline ([Draft.original]) and attachment bytes stay on the device.
+ */
+object DraftDocs {
+    private val root = ObjectId.ROOT
+
+    /** The front matter keys a draft writes, other than type and title, as [DraftExport.markdown] writes them. */
+    fun meta(draft: Draft): JsonObject {
+        val meta = linkedMapOf<String, JsonElement>()
+        fun add(key: String, value: String) { if (value.isNotBlank()) meta[key] = JsonPrimitive(value) }
+        add("target", draft.target)
+        if (draft.tagList.isNotEmpty()) meta["tags"] = JsonArray(draft.tagList.map(::JsonPrimitive))
+        add("slug", draft.slug)
+        add("published", draft.published)
+        add("visibility", draft.visibility)
+        add("channel", draft.channel)
+        add("location", draft.location)
+        if (draft.syndication.isNotEmpty()) meta["syndicate-to"] = JsonArray(draft.syndication.map(::JsonPrimitive))
+        if (draft.remoteDraft) meta["post-status"] = JsonPrimitive("draft")
+        if (draft.isHTML) meta["html"] = JsonPrimitive(true)
+        val fields = draft.fields.filter { it.value.isNotEmpty() }.toSortedMap()
+        if (fields.isNotEmpty()) meta["fields"] = JsonObject(fields.mapValues { JsonPrimitive(it.value) })
+        if (draft.legs.isNotEmpty()) meta["legs"] = JsonArray(draft.legs.map { leg ->
+            JsonObject(listOf("transit-type" to leg.transitType, "operator" to leg.operatorName, "number" to leg.number, "origin" to leg.origin,
+                "destination" to leg.destination, "departure" to leg.departure, "arrival" to leg.arrival)
+                .filter { it.second.isNotEmpty() }.associate { it.first to JsonPrimitive(it.second) })
+        })
+        if (draft.attachments.isNotEmpty()) meta["attachments"] = JsonArray(draft.attachments.zip(files(draft)).map { (attachment, file) ->
+            JsonObject(buildMap {
+                put("file", JsonPrimitive(file))
+                put("type", JsonPrimitive(attachment.mimeType))
+                if (attachment.alt.isNotEmpty()) put("alt", JsonPrimitive(attachment.alt))
+                attachment.remoteURL?.let { put("url", JsonPrimitive(it)) }
+            })
+        })
+        draft.editURL?.let { add("edits", it) }
+        draft.accountURL?.let { add("site", it) }
+        return JsonObject(meta)
+    }
+
+    /** Each attachment's file in the folder, which also names it in the document. */
+    private fun files(draft: Draft): List<String> = DraftExport.paths(draft, "").attachments
+
+    /**
+     * Changes [doc] to hold [draft], with the smallest edits: text changes become splices, and a meta key is only
+     * written when its value differs. Returns true when anything changed.
+     *
+     * A deleted draft only comes back when [draft] changes something: an open composer saving the very contents
+     * another device deleted must not undo that deletion.
+     */
+    fun write(doc: Document, draft: Draft, now: Long = System.currentTimeMillis()): Boolean {
+        var changed = false
+        doc.startTransaction().use { tx ->
+            fun scalar(key: String, value: String) {
+                if (str(tx.get(root, key).orElse(null)) != value) { tx.set(root, key, value); changed = true }
+            }
+            scalar("id", draft.id)
+            scalar("type", draft.kind.raw)
+            changed = text(tx, "title", draft.title) or changed
+            changed = text(tx, "body", draft.content) or changed
+
+            val wanted = meta(draft)
+            val existing = tx.get(root, "meta").orElse(null) as? AmValue.Map
+            val metaId = existing?.id ?: tx.set(root, "meta", ObjectType.MAP).also { changed = true }
+            val current = existing?.let { json(tx, it) as? JsonObject } ?: JsonObject(emptyMap())
+            for (key in current.keys - wanted.keys) { tx.delete(metaId, key); changed = true }
+            for ((key, value) in wanted) if (current[key] != value) { put(tx, metaId, key, value); changed = true }
+
+            if (changed && tx.get(root, "deleted").orElse(null).let { it is AmValue.Bool && it.value }) { tx.set(root, "deleted", false); changed = true }
+            if (tx.get(root, "created").orElse(null) == null) { tx.set(root, "created", NewValue.integer(now)); changed = true }
+            if (changed) tx.set(root, "modified", NewValue.integer(now))
+            if (changed) tx.commit() else tx.rollback()
+        }
+        return changed
+    }
+
+    /** Brings a deleted draft back exactly as the document holds it, other devices' last edits included. */
+    fun revive(doc: Document, now: Long = System.currentTimeMillis()) {
+        if (!isDeleted(doc)) return
+        doc.startTransaction().use { tx ->
+            tx.set(root, "deleted", false)
+            tx.set(root, "modified", NewValue.integer(now))
+            tx.commit()
+        }
+    }
+
+    /** Marks the draft deleted, as the hub does for DELETE. Its history stays. */
+    fun delete(doc: Document, now: Long = System.currentTimeMillis()) {
+        doc.startTransaction().use { tx ->
+            tx.set(root, "deleted", true)
+            tx.set(root, "modified", NewValue.integer(now))
+            tx.commit()
+        }
+    }
+
+    fun isEmpty(doc: Document): Boolean = doc.heads.isEmpty()
+    fun isDeleted(doc: Document): Boolean = doc.get(root, "deleted").orElse(null).let { it is AmValue.Bool && it.value }
+    fun modified(doc: Document): Long = number(doc.get(root, "modified").orElse(null)) ?: 0
+
+    /**
+     * The draft [doc] holds, or null when it is empty. [local] is the same draft as this device has it: its edit
+     * baseline, and the bytes of attachments it already has, are kept.
+     */
+    fun read(doc: Document, id: String, local: Draft? = null): Draft? {
+        if (isEmpty(doc)) return null
+        val meta = (doc.get(root, "meta").orElse(null) as? AmValue.Map)?.let { json(doc, it) as? JsonObject } ?: JsonObject(emptyMap())
+        fun value(key: String) = text(meta[key]).orEmpty()
+        val localFiles = local?.let { files(it).zip(it.attachments).toMap() }.orEmpty()
+        val attachments = (meta["attachments"] as? JsonArray).orEmpty().mapNotNull { entry ->
+            val o = entry as? JsonObject ?: return@mapNotNull null
+            val file = text(o["file"]) ?: return@mapNotNull null
+            val type = text(o["type"]).orEmpty()
+            val alt = text(o["alt"]).orEmpty()
+            val url = text(o["url"])?.ifEmpty { null }
+            localFiles[file]?.copy(alt = alt, remoteURL = url ?: localFiles[file]?.remoteURL)
+                // Another device's attachment: its bytes stay there until it is uploaded, so only its address travels.
+                ?: Attachment(id = attachmentId(file), data = ByteArray(0), filename = file.substringAfterLast('/'),
+                    mimeType = type.ifEmpty { "application/octet-stream" }, alt = alt, remoteURL = url)
+        }
+        val legs = (meta["legs"] as? JsonArray).orEmpty().mapNotNull { entry ->
+            val o = entry as? JsonObject ?: return@mapNotNull null
+            fun v(key: String) = text(o[key]).orEmpty()
+            Leg(transitType = v("transit-type").ifEmpty { "air" }, operatorName = v("operator"), number = v("number"),
+                origin = v("origin"), destination = v("destination"), departure = v("departure"), arrival = v("arrival"))
+        }
+        val draft = Draft(
+            id = str(doc.get(root, "id").orElse(null))?.ifEmpty { null } ?: id,
+            kind = PostKind.fromRaw(str(doc.get(root, "type").orElse(null)).orEmpty()) ?: PostKind.NOTE,
+            title = textOf(doc, "title"),
+            content = textOf(doc, "body"),
+            isHTML = (meta["html"] as? JsonPrimitive)?.let { it.booleanOrNull ?: (it.content == "true") } ?: false,
+            target = value("target"),
+            tags = list(meta["tags"]).joinToString(", "),
+            slug = value("slug"),
+            visibility = value("visibility"),
+            channel = value("channel"),
+            syndication = list(meta["syndicate-to"]),
+            location = value("location"),
+            published = value("published"),
+            remoteDraft = value("post-status") == "draft",
+            fields = (meta["fields"] as? JsonObject).orEmpty().mapNotNull { (k, v) -> text(v)?.let { k to it } }.toMap().toSortedMap(),
+            legs = local?.legs?.takeIf { same(it, legs) } ?: legs,
+            attachments = attachments,
+            editURL = value("edits").ifEmpty { null },
+            original = local?.original,
+            accountURL = value("site").ifEmpty { null },
+            modified = modified(doc).takeIf { it > 0 } ?: local?.modified ?: System.currentTimeMillis(),
+        )
+        return draft
+    }
+
+    /** Legs carry a local id; keep it when nothing else changed so the composer's list doesn't redraw. */
+    private fun same(a: List<Leg>, b: List<Leg>) = a.size == b.size && a.zip(b).all { (x, y) -> x == y.copy(id = x.id) }
+
+    /** An attachment named media/<draft>-<attachment>.<ext> keeps the attachment's id prefix, so its file name stays put. */
+    private fun attachmentId(file: String): String {
+        val random = java.util.UUID.randomUUID().toString().uppercase()
+        val short = file.substringAfterLast('/').substringBeforeLast('.').substringAfterLast('-')
+        return if (short.length == 8 && short.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) short.uppercase() + random.drop(8) else random
+    }
+
+    fun heads(doc: Document): List<String> = doc.heads.map { hex(it) }
+    fun hex(hash: ChangeHash): String = hash.bytes.joinToString("") { "%02x".format(it) }
+
+    // Text
+
+    private fun textOf(doc: Document, key: String): String = when (val value = doc.get(root, key).orElse(null)) {
+        is AmValue.Text -> doc.text(value.id).orElse("")
+        is AmValue.Str -> value.value
+        else -> ""
+    }
+
+    /** Makes the text at [key] read [wanted], splicing only the part that differs. */
+    private fun text(tx: Transaction, key: String, wanted: String): Boolean {
+        val existing = tx.get(root, key).orElse(null)
+        val id = (existing as? AmValue.Text)?.id
+        if (id == null) {
+            val created = tx.set(root, key, ObjectType.TEXT)
+            if (wanted.isNotEmpty()) tx.spliceText(created, 0, 0, wanted)
+            return true
+        }
+        val current = tx.text(id).orElse("")
+        val splice = TextDiff.splice(current, wanted) ?: return false
+        // Automerge counts Unicode code points here.
+        tx.spliceText(id, current.codePointCount(0, splice.start).toLong(),
+            current.codePointCount(splice.start, splice.start + splice.removed).toLong(), splice.inserted)
+        return true
+    }
+
+    // Meta values
+
+    private fun put(tx: Transaction, obj: ObjectId, key: String, value: JsonElement) {
+        when (value) {
+            is JsonObject -> { val id = tx.set(obj, key, ObjectType.MAP); value.forEach { (k, v) -> put(tx, id, k, v) } }
+            is JsonArray -> { val id = tx.set(obj, key, ObjectType.LIST); value.forEachIndexed { i, v -> insert(tx, id, i.toLong(), v) } }
+            JsonNull -> tx.setNull(obj, key)
+            is JsonPrimitive -> tx.set(obj, key, primitive(value))
+        }
+    }
+
+    private fun insert(tx: Transaction, list: ObjectId, index: Long, value: JsonElement) {
+        when (value) {
+            is JsonObject -> { val id = tx.insert(list, index, ObjectType.MAP); value.forEach { (k, v) -> put(tx, id, k, v) } }
+            is JsonArray -> { val id = tx.insert(list, index, ObjectType.LIST); value.forEachIndexed { i, v -> insert(tx, id, i.toLong(), v) } }
+            JsonNull -> tx.insertNull(list, index)
+            is JsonPrimitive -> tx.insert(list, index, primitive(value))
+        }
+    }
+
+    private fun primitive(value: JsonPrimitive): NewValue = when {
+        value.isString -> NewValue.str(value.content)
+        value.booleanOrNull != null -> NewValue.bool(value.booleanOrNull!!)
+        value.longOrNull != null -> NewValue.integer(value.longOrNull!!)
+        else -> value.content.toDoubleOrNull()?.let { NewValue.f64(it) } ?: NewValue.str(value.content)
+    }
+
+    private fun json(doc: org.automerge.Read, value: AmValue?): JsonElement = when (value) {
+        is AmValue.Map -> JsonObject(doc.mapEntries(value.id).orElse(emptyArray()).associate { it.key to json(doc, it.value) })
+        is AmValue.List -> JsonArray(doc.listItems(value.id).orElse(emptyArray()).map { json(doc, it) })
+        is AmValue.Text -> JsonPrimitive(doc.text(value.id).orElse(""))
+        is AmValue.Str -> JsonPrimitive(value.value)
+        is AmValue.Bool -> JsonPrimitive(value.value)
+        is AmValue.Int -> JsonPrimitive(value.value)
+        is AmValue.UInt -> JsonPrimitive(value.value)
+        is AmValue.F64 -> JsonPrimitive(value.value)
+        else -> JsonNull
+    }
+
+    private fun str(value: AmValue?): String? = when (value) { is AmValue.Str -> value.value; else -> null }
+    private fun number(value: AmValue?): Long? = when (value) {
+        is AmValue.Int -> value.value
+        is AmValue.UInt -> value.value
+        is AmValue.F64 -> value.value.toLong()
+        else -> null
+    }
+    private fun text(value: JsonElement?): String? = (value as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
+    private fun list(value: JsonElement?): List<String> = when (value) {
+        is JsonArray -> value.mapNotNull { text(it) }
+        null -> emptyList()
+        else -> text(value).orEmpty().split(',')
+    }.map { it.trim() }.filter { it.isNotEmpty() }
+}
+
+/** The one edit that turns one text into another: what is left of the common start and end. */
+object TextDiff {
+    data class Splice(val start: Int, val removed: Int, val inserted: String)
+
+    fun splice(old: String, new: String): Splice? {
+        if (old == new) return null
+        var start = 0
+        val max = minOf(old.length, new.length)
+        while (start < max && old[start] == new[start]) start++
+        var end = 0
+        while (end < max - start && old[old.length - 1 - end] == new[new.length - 1 - end]) end++
+        // Never split a surrogate pair.
+        if (start > 0 && Character.isHighSurrogate(old[start - 1])) start--
+        if (end > 0 && Character.isLowSurrogate(old[old.length - end])) end--
+        return Splice(start, old.length - end - start, new.substring(start, new.length - end))
+    }
+
+    /** Where a caret at [caret] in [old] belongs in [new], when someone else made the edit. */
+    fun moveCaret(old: String, new: String, caret: Int): Int {
+        val s = splice(old, new) ?: return caret
+        return when {
+            caret <= s.start -> caret
+            caret >= s.start + s.removed -> caret + s.inserted.length - s.removed
+            else -> s.start + s.inserted.length
+        }.coerceIn(0, new.length)
+    }
+}

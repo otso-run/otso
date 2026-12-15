@@ -145,7 +145,11 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
         if (store.startsVoiceNote) { store.startsVoiceNote = false; recordingVoice = true }
         else runCatching { if (draft.kind.hasTarget && draft.target.isEmpty()) target.requestFocus() else if (draft.kind.hasText) content.requestFocus() }
     }
-    LaunchedEffect(draft) { delay(700); persist() }
+    // With a drafts hub, every device with this draft open sees each change as it's typed.
+    val live = remember(initial.id) { store.hub.connect(initial, current = { draft }, arrived = { draft = it }) }
+    LaunchedEffect(draft) { delay(700); persist(); live?.saved(draft) }
+    DisposableEffect(live) { onDispose { live?.close() } }
+    LaunchedEffect(draft) { delay(150); live?.edit(draft) }
     val latest by rememberUpdatedState(::persist)
     DisposableEffect(Unit) { onDispose { latest() } }
     LaunchedEffect(draft.target, draft.kind) {
@@ -451,7 +455,7 @@ private fun PhotoStrip(draft: Draft, importing: Boolean, modifier: Modifier = Mo
 private fun PhotoTile(attachment: Attachment, onDescribe: () -> Unit, onRemove: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box(Modifier.size(96.dp)) {
-        PhotoView(Thumbnail.Local(attachment.data), Modifier.fillMaxSize().clickable { menu = true }, corner = 14)
+        PhotoView(Thumbnail.of(attachment), Modifier.fillMaxSize().clickable { menu = true }, corner = 14)
         if (attachment.alt.isNotEmpty()) {
             Text("ALT", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.inverseOnSurface,
                 modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.7f)).padding(horizontal = 4.dp))
