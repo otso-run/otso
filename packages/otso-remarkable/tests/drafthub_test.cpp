@@ -243,6 +243,41 @@ private slots:
         QCOMPARE(tablet.drafts[older.id].content, QString("Hello brave world"));
     }
 
+    // Someone types into the copy that stays after the tablet picked the newest copy: that typing isn't written over.
+    void aCopyThatStaysEditedDuringTheRoundKeepsThatEdit() {
+        FakeHub hub;
+        Device tablet(hub);
+        Draft older = article("Old words");
+        older.id = "ABCDEF12-0000-4000-8000-000000000001";
+        Draft newer = older;
+        newer.id = "ABCDEF12-0000-4000-8000-000000000002";
+        newer.content = "New words";
+        for (const auto &[d, at] : {std::pair{older, 1000}, std::pair{newer, 2000}}) {
+            auto doc = std::make_unique<DraftDoc>();
+            doc->write(d, at);
+            hub.docs[d.id] = std::move(doc);
+        }
+        tablet.sync.key = [](const QString &id) { return id; };   // copies not matched yet, as before this fix
+        tablet.round();
+        tablet.sync.key = [](const QString &id) { return id.left(8).toUpper(); };
+        hub.meanwhile = [&](const QString &id) {
+            if (id != older.id) return false;
+            Draft typed = older;
+            typed.content = "Latest words";
+            hub.docs[older.id]->write(typed, QDateTime::currentMSecsSinceEpoch() + 60000);
+            return true;
+        };
+        tablet.round();
+        QCOMPARE(hub.docs[older.id]->read(older.id)->content, QString("Latest words"));
+        QVERIFY(!hub.docs[newer.id]->isDeleted());
+        // The next round sees the copy that stays is now the newest and keeps its words.
+        tablet.round();
+        QCOMPARE(hub.docs[older.id]->read(older.id)->content, QString("Latest words"));
+        QVERIFY(hub.docs[newer.id]->isDeleted());
+        QCOMPARE(tablet.drafts.keys(), QStringList{older.id});
+        QCOMPARE(tablet.drafts[older.id].content, QString("Latest words"));
+    }
+
     void theCopyThatStaysKeepsItsOwnDrawingWhenNewerWordsComeIn() {
         FakeHub hub;
         Device tablet(hub);

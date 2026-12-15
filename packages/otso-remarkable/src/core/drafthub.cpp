@@ -577,7 +577,14 @@ void DraftHubSync::mergeCopy(std::shared_ptr<Round> round) {
         }
         // Another device already wrote these words into it: they aren't written in twice.
         if (keeperDoc.isDeleted()) { next(); return; }
-        if (moved) if (std::optional<Draft> now = keeperDoc.read(keeper); now && DraftDocs::fingerprint(*now) == DraftDocs::fingerprint(asKept)) { next(); return; }
+        // Otherwise the copy that stays changed on another device after this round picked the newest words: the
+        // copies are left for the next round, which compares their times again, so that change isn't written over.
+        if (moved) {
+            std::optional<Draft> now = keeperDoc.read(keeper);
+            if (!now || DraftDocs::fingerprint(*now) != DraftDocs::fingerprint(asKept)) round->blocked << keeper;
+            next();
+            return;
+        }
         const Draft keptNow = round->latest[keeper];
         keeperDoc.write(asKept, round->now);
         m_hub->merge(keeper, keeperDoc.save(), [this, round, keeper, kept = keptNow, local, next, fail](QByteArray reply, std::optional<HubProblem> problem) {
