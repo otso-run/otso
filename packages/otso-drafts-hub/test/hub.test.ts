@@ -123,12 +123,17 @@ describe('drafts hub', () => {
 		const state = states.get(ID)!;
 		expect(state.storage.alarm).toBeGreaterThan(Date.now() + 25_000);
 		const room = rooms.get(ID) as unknown as DraftRoomObject;
+		// Runs the alarm as if the pause had passed.
+		const fire = async () => { if (state.storage.data.has('snapshotDue')) await state.storage.put('snapshotDue', Date.now() - 1); await room.alarm(); };
 		await room.alarm();
+		expect(store.files.size).toBe(0); // Not due yet.
+		await fire();
 		expect([...store.files.keys()]).toEqual(['drafts/first-abcdef12.md']);
+		expect(state.storage.alarm).toBeNull();
 
 		doc = Automerge.change(doc, draft => { draft.title = 'Second'; });
 		doc = await post(doc);
-		await room.alarm();
+		await fire();
 		expect([...store.files.keys()]).toEqual(['drafts/second-abcdef12.md']);
 		expect(store.files.get('drafts/second-abcdef12.md')!.content).toContain('title: "Second"');
 
@@ -136,13 +141,28 @@ describe('drafts hub', () => {
 		store.files.set('drafts/second-abcdef12.md', { content: 'other', sha: 'elsewhere' });
 		doc = Automerge.change(doc, draft => Automerge.splice(draft, ['body'], 4, 0, '!'));
 		await post(doc);
-		await room.alarm();
+		await fire();
 		expect(store.files.get('drafts/second-abcdef12.md')!.content).toContain('text!');
 
 		expect((await call(`/v1/drafts/${ID}`, { method: 'DELETE' })).status).toBe(204);
-		await room.alarm();
+		await fire();
 		expect(store.files.size).toBe(0);
 		expect(store.commits).toEqual(['Save draft: First', 'Update draft: Second', 'Update draft: Second', 'Remove draft: Second']);
+	});
+
+	test('sends a missed index update again until the index takes it', async () => {
+		let down = true;
+		const real = env.DRAFT_INDEX;
+		env.DRAFT_INDEX = { idFromName: name => name, get: id => ({ fetch: request => down ? Promise.resolve(new Response(null, { status: 503 })) : real.get(id).fetch(request) }) };
+		await post(Automerge.change(Automerge.init<DraftDoc>(), draft => { draft.id = ID; draft.title = 'Retry'; }));
+		const state = states.get(ID)!;
+		expect(state.storage.data.get('indexPending')).toBe(true);
+		expect(state.storage.alarm).toBeLessThan(Date.now() + 31_000);
+		down = false;
+		await (rooms.get(ID) as unknown as DraftRoomObject).alarm();
+		expect(state.storage.data.has('indexPending')).toBe(false);
+		const list = await (await call('/v1/drafts')).json() as { drafts: { title: string }[] };
+		expect(list.drafts.map(draft => draft.title)).toEqual(['Retry']);
 	});
 
 	test('tells devices listening for events when a draft changes', async () => {

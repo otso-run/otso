@@ -30,6 +30,7 @@ export interface HubEnv {
 /** A snapshot is committed at least this often while someone keeps typing. */
 const SNAPSHOT_AT_MOST = 10 * 60_000;
 const RETRY_SNAPSHOT = 5 * 60_000;
+const RETRY_INDEX = 30_000;
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -160,38 +161,68 @@ export class DraftRoomObject {
 	}
 
 	private async changed(): Promise<void> {
-		const room = this.room!;
-		const draft = summary(room.doc, room.id);
-		const index = this.env.DRAFT_INDEX.get(this.env.DRAFT_INDEX.idFromName('index'));
-		const notify = index.fetch(new Request('https://index/update', { method: 'POST', body: JSON.stringify(draft) })).catch(() => undefined);
-		this.ctx.waitUntil ? this.ctx.waitUntil(notify) : await notify;
-		if (!this.store()) return;
-		const now = Date.now();
-		let pendingSince = await this.ctx.storage.get<number>('pendingSince');
-		if (pendingSince === undefined) { pendingSince = now; await this.ctx.storage.put('pendingSince', now); }
-		const after = Math.max(5, Number(this.env.SNAPSHOT_AFTER) || 60) * 1000;
-		await this.ctx.storage.setAlarm(Math.min(now + after, pendingSince + SNAPSHOT_AT_MOST));
+		// Kept until the index says it has the change, so a missed update is sent again.
+		await this.ctx.storage.put('indexPending', true);
+		await this.publish();
+		if (this.store()) {
+			const now = Date.now();
+			let pendingSince = await this.ctx.storage.get<number>('pendingSince');
+			if (pendingSince === undefined) { pendingSince = now; await this.ctx.storage.put('pendingSince', now); }
+			const after = Math.max(5, Number(this.env.SNAPSHOT_AFTER) || 60) * 1000;
+			await this.ctx.storage.put('snapshotDue', Math.min(now + after, pendingSince + SNAPSHOT_AT_MOST));
+		}
+		await this.schedule();
 	}
 
-	/** Commits the draft's Markdown to GitHub once edits have paused. */
+	/** Tells the index about the draft as it stands. True once the index has it. */
+	private async publish(): Promise<boolean> {
+		const room = this.room;
+		if (!room || !(await this.ctx.storage.get('indexPending'))) return true;
+		try {
+			const index = this.env.DRAFT_INDEX.get(this.env.DRAFT_INDEX.idFromName('index'));
+			const response = await index.fetch(new Request('https://index/update', { method: 'POST', body: JSON.stringify(summary(room.doc, room.id)) }));
+			if (!response.ok) return false;
+			await this.ctx.storage.delete(['indexPending']);
+			return true;
+		} catch { return false; }
+	}
+
+	/** One alarm covers both jobs: the next index retry and the next snapshot, whichever comes first. */
+	private async schedule(): Promise<void> {
+		const times = [
+			(await this.ctx.storage.get('indexPending')) ? Date.now() + RETRY_INDEX : undefined,
+			await this.ctx.storage.get<number>('snapshotDue')
+		].filter((time): time is number => typeof time === 'number');
+		if (times.length) await this.ctx.storage.setAlarm(Math.min(...times));
+		else await this.ctx.storage.deleteAlarm();
+	}
+
+	/** Retries a missed index update, and commits the draft's Markdown to GitHub once edits have paused. */
 	async alarm(): Promise<void> {
 		await this.ready;
-		const room = this.room, store = this.store();
-		if (!room || !store) return;
-		const committed = await this.ctx.storage.get<Committed>('committed');
-		try {
-			const next = await commitSnapshot(store, {
-				path: path(room.doc, room.id, this.env.GITHUB_FOLDER ?? 'drafts'),
-				markdown: markdown(room.doc, room.id),
-				title: room.doc.title ?? '',
-				deleted: room.doc.deleted === true
-			}, committed);
-			if (next) await this.ctx.storage.put('committed', next);
-			else await this.ctx.storage.delete(['committed']);
-			await this.ctx.storage.delete(['pendingSince']);
-		} catch {
-			await this.ctx.storage.setAlarm(Date.now() + RETRY_SNAPSHOT);
+		const room = this.room;
+		if (!room) return;
+		await this.publish();
+		const due = await this.ctx.storage.get<number>('snapshotDue');
+		const store = this.store();
+		if (due !== undefined && !store) await this.ctx.storage.delete(['snapshotDue', 'pendingSince']);
+		else if (due !== undefined && store && due <= Date.now()) {
+			const committed = await this.ctx.storage.get<Committed>('committed');
+			try {
+				const next = await commitSnapshot(store, {
+					path: path(room.doc, room.id, this.env.GITHUB_FOLDER ?? 'drafts'),
+					markdown: markdown(room.doc, room.id),
+					title: room.doc.title ?? '',
+					deleted: room.doc.deleted === true
+				}, committed);
+				if (next) await this.ctx.storage.put('committed', next);
+				else await this.ctx.storage.delete(['committed']);
+				await this.ctx.storage.delete(['pendingSince', 'snapshotDue']);
+			} catch {
+				await this.ctx.storage.put('snapshotDue', Date.now() + RETRY_SNAPSHOT);
+			}
 		}
+		await this.schedule();
 	}
 }
 
