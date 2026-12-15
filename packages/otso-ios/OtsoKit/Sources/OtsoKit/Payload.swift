@@ -6,6 +6,10 @@ public enum Payload {
         .object(["type": strings([type]), "properties": .object(properties)])
     }
     public static func validate(_ d: Draft) throws {
+        // A photo added on another device reaches this one through the drafts hub without its bytes until it's uploaded.
+        if d.attachments.contains(where: { $0.remoteURL == nil && $0.data.isEmpty }) {
+            throw OtsoError("A photo or recording on this draft was added on another device and isn’t uploaded yet. Publish from that device, or remove it here.")
+        }
         func require(_ value: String, _ message: String) throws { if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw OtsoError(message) } }
         switch d.kind {
         case .note: try require(d.content, "Write something before publishing.")

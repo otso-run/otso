@@ -28,6 +28,8 @@ struct ComposerView: View {
     @State private var addingLink = false
     @State private var linkText = ""
     @State private var writingSocial = false
+    /// Live editing through the drafts hub, while it's on.
+    @State private var live: DraftHubState.Live?
     @FocusState private var focus: Field?
 
     private enum Field { case target, title, content }
@@ -100,6 +102,11 @@ struct ComposerView: View {
                 try? await Task.sleep(for: .milliseconds(700))
                 if !Task.isCancelled { persist() }
             }
+            // With a drafts hub, every device with this draft open sees each change as it's typed.
+            .task(id: draft) {
+                try? await Task.sleep(for: .milliseconds(150))
+                if !Task.isCancelled, !finished { live?.edit(draft) }
+            }
             .task(id: draft.target) { await lookUpLink() }
             .onChange(of: picked) { _, items in Task { await importPhotos(items) } }
             .onChange(of: location.coordinate?.latitude) { _, _ in
@@ -115,8 +122,13 @@ struct ComposerView: View {
                 // Existing HTML opens as source, so formatting the editor can't show is kept.
                 if draft.editURL != nil && draft.isHTML && saved == draft { htmlSource = true }
                 focus = draft.kind.hasTarget && draft.target.isEmpty ? .target : .content
+                live = store.hub.connect(draft, current: { draft }, arrived: { draft = $0 })
             }
-            .onDisappear(perform: persist)
+            .onDisappear {
+                persist()
+                live?.close()
+                live = nil
+            }
             .sensoryFeedback(.error, trigger: failures)
             .sensoryFeedback(.selection, trigger: draft.kind)
             .sensoryFeedback(.selection, trigger: draft.syndication)
@@ -465,7 +477,7 @@ struct ComposerView: View {
         if draft.isBlank {
             if store.drafts.contains(where: { $0.id == draft.id }) { store.remove(draft) }
         } else {
-            do { try store.save(draft) } catch { fail(error.localizedDescription) }
+            do { try store.save(draft); live?.saved(draft) } catch { fail(error.localizedDescription) }
         }
         saved = draft
     }

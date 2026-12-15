@@ -1,0 +1,413 @@
+import Foundation
+import Automerge
+import OtsoKit
+
+/// The drafts hub's HTTP API (packages/otso-drafts-hub). It signs in with the site's own token, the one the app
+/// already publishes with, so there is no second sign-in to expire.
+public struct DraftHub: Sendable {
+    public struct Summary: Equatable, Sendable {
+        public var id: UUID
+        public var title: String
+        public var modified: Int64
+        public var deleted: Bool
+        public var heads: Set<String>
+    }
+
+    public typealias Transport = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
+
+    /// The hub's address, without its /v1/drafts path.
+    public let base: String
+    private let token: @Sendable () -> String?
+    private let transport: Transport
+
+    public init(url: String, token: @escaping @Sendable () -> String?, transport: @escaping Transport = { try await Network.send($0) }) {
+        base = DraftHub.normalize(url)
+        self.token = token
+        self.transport = transport
+    }
+
+    /// The draft's live editing socket, for `LiveDraft`.
+    public func socketURL(_ id: UUID) -> URL? { URL(string: socketBase + "/v1/drafts/\(id.uuidString)/sync") }
+    /// Every device learns here when any draft changes.
+    public func eventsURL() -> URL? { URL(string: socketBase + "/v1/drafts/events") }
+    private var socketBase: String {
+        if base.hasPrefix("https://") { return "wss://" + base.dropFirst(8) }
+        if base.hasPrefix("http://") { return "ws://" + base.dropFirst(7) }
+        return base
+    }
+
+    public var authorization: String? { token().map { "Bearer \($0)" } }
+
+    /// A socket signs in with these subprotocols, as the hub accepts from clients that can't rely on headers: `otso-drafts`
+    /// and the token in base64url. The hub answers with `otso-drafts`.
+    public var socketProtocols: [String]? {
+        guard let token = token() else { return nil }
+        let encoded = Data(token.utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        return [DraftHub.subprotocol, DraftHub.bearerPrefix + encoded]
+    }
+
+    public static let subprotocol = "otso-drafts"
+    static let bearerPrefix = "otso.bearer."
+
+    public func list() async throws -> [Summary] {
+        let (data, _) = try await send("GET", "/v1/drafts", accept: "application/json")
+        let body = try JSONDecoder().decode(JSONValue.self, from: data)
+        return (body.object?["drafts"]?.array ?? []).compactMap { item in
+            guard let o = item.object, let raw = o["id"]?.string, let id = UUID(uuidString: raw) else { return nil }
+            var modified: Int64 = 0
+            if case .number(let n)? = o["modified"] { modified = Int64(n) }
+            var deleted = false
+            if case .bool(let b)? = o["deleted"] { deleted = b }
+            return Summary(id: id, title: o["title"]?.string ?? "", modified: modified, deleted: deleted,
+                           heads: Set((o["heads"]?.array ?? []).compactMap(\.string)))
+        }
+    }
+
+    /// The draft's whole Automerge document, or nil when the hub has never seen it.
+    public func document(_ id: UUID) async throws -> Data? {
+        let (data, response) = try await send("GET", "/v1/drafts/\(id.uuidString)", accept: "application/octet-stream", allow404: true)
+        return response.statusCode == 404 ? nil : data
+    }
+
+    /// Sends this device's document and answers with the hub's, which has both sides' changes.
+    public func merge(_ id: UUID, _ document: Data) async throws -> Data {
+        try await send("POST", "/v1/drafts/\(id.uuidString)", body: document, accept: "application/octet-stream").0
+    }
+
+    public func delete(_ id: UUID) async throws { _ = try await send("DELETE", "/v1/drafts/\(id.uuidString)", allow404: true) }
+
+    private func send(_ method: String, _ path: String, body: Data? = nil, accept: String = "*/*", allow404: Bool = false) async throws -> (Data, HTTPURLResponse) {
+        guard let authorization, let url = URL(string: base + path) else { throw authorization == nil ? DraftHubSignIn() : OtsoError("The drafts hub address isn’t valid.") }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.timeoutInterval = 30
+        request.setValue(authorization, forHTTPHeaderField: "Authorization")
+        request.setValue(accept, forHTTPHeaderField: "Accept")
+        if let body {
+            request.httpBody = body
+            request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        }
+        let (data, response) = try await transport(request)
+        switch response.statusCode {
+        case 401, 403: throw DraftHubSignIn()
+        case 404 where allow404: break
+        case 200..<300: break
+        default: throw OtsoError("The drafts hub answered \(response.statusCode).", status: response.statusCode)
+        }
+        return (data, response)
+    }
+
+    /// Accepts the hub's address with or without its /v1/drafts path.
+    public static func normalize(_ url: String) -> String {
+        var value = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        while value.hasSuffix("/") { value.removeLast() }
+        if !value.isEmpty && !value.contains("://") { value = "https://" + value }
+        for suffix in ["/v1/drafts", "/v1"] where value.hasSuffix(suffix) { value.removeLast(suffix.count) }
+        while value.hasSuffix("/") { value.removeLast() }
+        return value
+    }
+}
+
+/// The hub turned down this device's token. Signing in to the site again fixes it.
+public struct DraftHubSignIn: LocalizedError, Equatable {
+    public init() {}
+    public var errorDescription: String? { "The drafts hub didn’t accept your sign-in. Sign in to your site again." }
+}
+
+/// Where this device keeps each draft's Automerge document, and what it last had in common with the hub.
+public protocol DraftDocStore {
+    func load(_ id: UUID) -> Data?
+    func save(_ id: UUID, _ document: Data)
+    /// The heads this device and the hub last both had, or nil when the hub has never seen this device's copy.
+    func synced(_ id: UUID) -> Set<String>?
+    func setSynced(_ id: UUID, _ heads: Set<String>)
+    /// The document as it was when this device's copy of the draft last matched it. Edits made here are written
+    /// against it, so a copy that is behind the document never undoes what other devices wrote.
+    func base(_ id: UUID) -> Data?
+    func setBase(_ id: UUID, _ document: Data)
+    /// Drafts deleted here that the hub hasn't heard about yet.
+    func pendingDeletes() -> Set<UUID>
+    func setPendingDelete(_ id: UUID, _ pending: Bool)
+    func remove(_ id: UUID)
+}
+
+/// A folder with `<id>.automerge`, `<id>.base` and `<id>.synced` for each draft, and `<id>.deleted` until the hub hears of it.
+public struct FileDraftDocStore: DraftDocStore, Sendable {
+    public let folder: URL
+    public init(folder: URL) { self.folder = folder }
+
+    private func file(_ id: UUID, _ ext: String) -> URL { folder.appendingPathComponent("\(id.uuidString).\(ext)") }
+    private func write(_ url: URL, _ data: Data) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        #if os(iOS)
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
+        #else
+        try? data.write(to: url, options: [.atomic])
+        #endif
+    }
+    private func read(_ url: URL) -> Data? { try? Data(contentsOf: url) }
+
+    public func load(_ id: UUID) -> Data? { read(file(id, "automerge")) }
+    public func save(_ id: UUID, _ document: Data) { write(file(id, "automerge"), document) }
+    public func synced(_ id: UUID) -> Set<String>? {
+        read(file(id, "synced")).map { Set(String(decoding: $0, as: UTF8.self).split(separator: ",").map(String.init)) }
+    }
+    public func setSynced(_ id: UUID, _ heads: Set<String>) { write(file(id, "synced"), Data(heads.sorted().joined(separator: ",").utf8)) }
+    public func base(_ id: UUID) -> Data? { read(file(id, "base")) }
+    public func setBase(_ id: UUID, _ document: Data) { write(file(id, "base"), document) }
+    public func pendingDeletes() -> Set<UUID> {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        return Set(names.filter { $0.hasSuffix(".deleted") }.compactMap { UUID(uuidString: String($0.dropLast(8))) })
+    }
+    public func setPendingDelete(_ id: UUID, _ pending: Bool) {
+        if pending { write(file(id, "deleted"), Data()) } else { try? FileManager.default.removeItem(at: file(id, "deleted")) }
+    }
+    public func remove(_ id: UUID) {
+        for ext in ["automerge", "base", "synced"] { try? FileManager.default.removeItem(at: file(id, ext)) }
+    }
+}
+
+/// Keeps this device's drafts and the hub's the same. Each draft is an Automerge document, so a change made on two
+/// devices at once merges instead of leaving an "(other device)" copy, and a draft is never replaced by a stale one.
+@MainActor
+public final class DraftHubSync {
+    /// What the app accepted: drafts saved as they now read, and drafts removed.
+    public struct Changes: Equatable {
+        public var saved: [Draft] = []
+        public var removed: [UUID] = []
+    }
+
+    /// A change for the app to make, if this device's copy is still `previous` (nil: it has none).
+    public enum Change {
+        case save(Draft, previous: Draft?)
+        case remove(UUID, previous: Draft)
+        public var id: UUID { switch self { case .save(let draft, _): return draft.id; case .remove(let id, _): return id } }
+        public var previous: Draft? { switch self { case .save(_, let previous): return previous; case .remove(_, let previous): return previous } }
+    }
+
+    public let hub: DraftHub
+    private let store: DraftDocStore
+    private var docs: [UUID: Document] = [:]
+    /// The round running now; the next one waits for it.
+    private var running: Task<Void, Never>?
+
+    public init(hub: DraftHub, store: DraftDocStore) {
+        self.hub = hub
+        self.store = store
+    }
+
+    /// The draft's document, shared with a `LiveDraft` while the composer has it open.
+    public func document(_ id: UUID) -> Document {
+        if let doc = docs[id] { return doc }
+        let doc = store.load(id).flatMap { try? Document($0) } ?? Document()
+        docs[id] = doc
+        return doc
+    }
+
+    /// The composer opens `draft` for live editing: edits made here since it last matched the document go in, and
+    /// the draft comes back as the document now reads, when that differs.
+    public func open(_ draft: Draft, now: Date = Date()) throws -> Draft? {
+        let doc = document(draft.id)
+        _ = try absorb(draft.id, doc, draft, now)
+        guard let read = DraftDocs.read(doc, id: draft.id, local: draft), !same(read, draft) else { return nil }
+        return read
+    }
+
+    /// Keeps what a live session did to the draft's document, when the composer saved the draft. `base` is the
+    /// document holding exactly the draft as saved (`LiveDraft.snapshot`).
+    public func keep(_ id: UUID, inSync: Bool, base: Data) {
+        let doc = document(id)
+        store.save(id, doc.save())
+        store.setBase(id, base)
+        if inSync { store.setSynced(id, DraftDocs.heads(doc)) }
+    }
+
+    /// The draft was deleted or published here; the hub hears of it on the next `sync`.
+    public func deleted(_ id: UUID) { store.setPendingDelete(id, true) }
+
+    /// One round with the hub. `drafts` are this device's drafts; `open` is the draft in the composer, which a
+    /// `LiveDraft` keeps up to date instead. `apply` makes each change on the device as soon as it is known, and
+    /// answers false when the draft changed there meanwhile; such a change waits, and the next round merges again.
+    public func sync(_ drafts: [Draft], open: UUID? = nil, now: Date = Date(), apply: @escaping (Change) -> Bool = { _ in true }) async throws -> Changes {
+        let previous = running
+        let round = Task { @MainActor in
+            await previous?.value
+            return try await self.round(drafts, open: open, now: now, apply: apply)
+        }
+        running = Task { _ = try? await round.value }
+        return try await round.value
+    }
+
+    private func round(_ drafts: [Draft], open: UUID?, now: Date, apply: (Change) -> Bool) async throws -> Changes {
+        var changes = Changes()
+        let pending = store.pendingDeletes()
+        let local = Dictionary(drafts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+
+        for id in pending {
+            if local[id] != nil { store.setPendingDelete(id, false); continue }
+            // Still open, as when every word was cleared: the composer may fill it again, so it waits.
+            if id == open { continue }
+            try await hub.delete(id)
+            store.setPendingDelete(id, false)
+            forget(id)
+        }
+        let remote = Dictionary(try await hub.list().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+
+        for (id, draft) in local.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
+            if id == open { continue }
+            let doc = document(id)
+            let before = DraftDocs.heads(doc)
+            let wrote = try absorb(id, doc, draft, now)
+            let unpushed = wrote || store.synced(id) != before
+            let there = remote[id]
+            if let there, there.deleted, !unpushed {
+                // Deleted on another device, and not changed here since: delete it here too.
+                if apply(.remove(id, previous: draft)) { changes.removed.append(id); forget(id) }
+                continue
+            }
+            if there == nil || there?.heads != DraftDocs.heads(doc) {
+                try await merge(id, doc)
+                if DraftDocs.isDeleted(doc) {
+                    if !unpushed {
+                        keepDocument(id, doc)
+                        if apply(.remove(id, previous: draft)) { changes.removed.append(id); forget(id) }
+                        continue
+                    }
+                    // Changed here after another device deleted it: keep it, everywhere.
+                    try DraftDocs.revive(doc, now: now)
+                    try await merge(id, doc)
+                }
+            }
+            keepDocument(id, doc)
+            guard let next = DraftDocs.read(doc, id: id, local: draft) else { continue }
+            if same(next, draft) || apply(.save(next, previous: draft)) {
+                if !same(next, draft) { changes.saved.append(next) }
+                store.setBase(id, doc.save())
+            }
+        }
+
+        for (id, there) in remote.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
+            if local[id] != nil || id == open || pending.contains(id) || there.deleted { continue }
+            guard let bytes = try await hub.document(id), let fetched = try? Document(bytes), !DraftDocs.isDeleted(fetched) else { continue }
+            // A composer opened since the round began may already share this draft's document, so the hub's copy
+            // goes into it rather than replacing it.
+            let doc = document(id)
+            try doc.merge(other: fetched)
+            guard !DraftDocs.isDeleted(doc), let draft = DraftDocs.read(doc, id: id) else { continue }
+            keepDocument(id, doc)
+            if apply(.save(draft, previous: nil)) { changes.saved.append(draft); store.setBase(id, doc.save()) }
+        }
+        return changes
+    }
+
+    /// Writes this device's copy into the document as edits against `DraftDocStore.base`. Returns true if it changed anything.
+    private func absorb(_ id: UUID, _ doc: Document, _ draft: Draft, _ now: Date) throws -> Bool {
+        guard let saved = store.base(id), let base = try? Document(saved) else {
+            // The first time, the copy here is all there is to go by; from now on it matches the document.
+            let wrote = try DraftDocs.write(doc, draft, now: now)
+            let bytes = doc.save()
+            store.save(id, bytes)
+            store.setBase(id, bytes)
+            return wrote
+        }
+        guard try DraftDocs.write(base, draft, now: now) else { return false }
+        // The document is saved first, so the base never holds edits the saved document lacks.
+        try doc.merge(other: base)
+        store.save(id, doc.save())
+        // The copy here now matches the base with its edits, which the document holds.
+        store.setBase(id, base.save())
+        return true
+    }
+
+    private func keepDocument(_ id: UUID, _ doc: Document) {
+        store.save(id, doc.save())
+        store.setSynced(id, DraftDocs.heads(doc))
+    }
+
+    private func forget(_ id: UUID) {
+        store.remove(id)
+        docs[id] = nil
+    }
+
+    private func merge(_ id: UUID, _ doc: Document) async throws {
+        let merged = try Document(try await hub.merge(id, doc.save()))
+        try doc.merge(other: merged)
+    }
+
+    /// True when both hold the same draft, ignoring when each was last saved.
+    private func same(_ a: Draft, _ b: Draft) -> Bool {
+        var a = a, b = b
+        a.modified = .distantPast; b.modified = .distantPast
+        return a == b
+    }
+}
+
+/// Live editing of one draft: Automerge sync messages over the hub's WebSocket for the draft. Every device in the
+/// draft sees each change as it is typed, and simultaneous typing merges.
+///
+/// The app owns the socket: it passes binary frames to `receive`, sends what `send` is given, and calls `connected`
+/// each time the socket opens.
+@MainActor
+public final class LiveDraft {
+    private let id: UUID
+    private let doc: Document
+    private let send: (Data) -> Void
+    private var state = SyncState()
+    /// The document as the composer last showed it. Typing is written as edits against it, so a change that reached
+    /// the document some other way (a background round, say) is never undone by the composer's older copy.
+    private let seen: Document
+
+    public init(id: UUID, doc: Document, send: @escaping (Data) -> Void) {
+        self.id = id
+        self.doc = doc
+        self.send = send
+        seen = doc.fork()
+    }
+
+    /// A new socket: the hub remembers nothing of this device's last one, so the exchange starts over.
+    public func connected() {
+        state = SyncState()
+        flush()
+    }
+
+    /// A change typed here, as the whole draft the composer shows. Returns the draft as it now reads when the
+    /// document also holds changes the composer hasn't shown yet, else nil.
+    public func edit(_ draft: Draft, now: Date = Date()) throws -> Draft? {
+        if try DraftDocs.write(seen, draft, now: now) {
+            try doc.merge(other: seen)
+            flush()
+        }
+        return try catchUp(draft)
+    }
+
+    /// A frame from the hub. Returns the draft as it now reads when someone else's change arrived, else nil.
+    public func receive(_ message: Data, local: Draft?) throws -> Draft? {
+        try doc.receiveSyncMessage(state: state, message: message)
+        flush()
+        return try catchUp(local)
+    }
+
+    /// Writes `draft`, as the composer saved it, and answers with the document holding exactly that draft: the base
+    /// for `DraftHubSync.keep`. Changes the composer hasn't shown yet aren't in it, so they still reach the saved draft.
+    public func snapshot(_ draft: Draft, now: Date = Date()) throws -> Data {
+        if try DraftDocs.write(seen, draft, now: now) {
+            try doc.merge(other: seen)
+            flush()
+        }
+        return seen.save()
+    }
+
+    /// True when the hub has everything this device has, as far as its last message said.
+    public var inSync: Bool { state.theirHeads == doc.heads() }
+
+    private func catchUp(_ local: Draft?) throws -> Draft? {
+        guard DraftDocs.heads(doc) != DraftDocs.heads(seen) else { return nil }
+        try seen.merge(other: doc)
+        return DraftDocs.read(doc, id: id, local: local)
+    }
+
+    private func flush() {
+        while let message = doc.generateSyncMessage(state: state) { send(message) }
+    }
+}
