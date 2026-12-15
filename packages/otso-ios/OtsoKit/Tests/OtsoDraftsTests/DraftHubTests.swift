@@ -323,6 +323,25 @@ final class DraftHubTests: XCTestCase {
         XCTAssertEqual(DraftDocs.read(mine, id: onPhone.id)?.content, "Edited on the phone")
     }
 
+    func testAnAdoptionThatStoppedAfterKeepingThisDevicesVersionFinishesOnTheNextRound() async throws {
+        let hub = FakeHub()
+        let tablet = device(hub), phone = device(hub)
+        let onTablet = importedCopy(copy(full) { $0.content = "Edited on the tablet" }, "-1111-4111-8111-111111111111")
+        _ = try await tablet.sync([onTablet], now: Date(timeIntervalSince1970: 10))
+        let before = DraftDocs.heads(hub.docs[onTablet.id]!)
+        // The phone kept its version on the hub, deleted, then stopped before taking the hub's id.
+        let onPhone = importedCopy(copy(full) { $0.content = "Edited on the phone" }, "-2222-4222-8222-222222222222")
+        let history = Document()
+        try DraftDocs.write(history, onPhone, now: Date(timeIntervalSince1970: 20))
+        try DraftDocs.delete(history, now: Date(timeIntervalSince1970: 20))
+        hub.seed(onPhone.id, history)
+        let changes = try await phone.sync([onPhone], now: Date(timeIntervalSince1970: 30))
+        XCTAssertEqual(changes.saved.map(\.content), ["Edited on the tablet"])
+        XCTAssertEqual(changes.removed, [onPhone.id])
+        XCTAssertEqual(DraftDocs.heads(hub.docs[onTablet.id]!), before)
+        XCTAssertEqual(DraftDocs.heads(hub.docs[onPhone.id]!), DraftDocs.heads(history))
+    }
+
     func testAdoptingAnOlderCopyDoesNotMakeItsWordsWinOverANewerOne() async throws {
         let hub = FakeHub()
         let copies = [("-1111-4111-8111-111111111111", "Older words", 10.0), ("-2222-4222-8222-222222222222", "Newer words", 20)]
