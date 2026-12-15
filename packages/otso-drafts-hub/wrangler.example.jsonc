@@ -1,0 +1,24 @@
+// Copy to wrangler.jsonc beside your own worker.ts (see README.md). Nothing personal goes in
+// this repository: set your site, repository and tokens in your copy and as Worker secrets.
+{
+  "name": "otso-drafts-hub",
+  "main": "worker.ts",
+  "compatibility_date": "2026-08-01",
+  "durable_objects": {
+    "bindings": [
+      { "name": "DRAFT_ROOMS", "class_name": "DraftRoomObject" },
+      { "name": "DRAFT_INDEX", "class_name": "DraftIndexObject" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DraftRoomObject", "DraftIndexObject"] }],
+  "vars": {
+    "ME": "https://example.com/",
+    "INTROSPECTION_ENDPOINT": "https://example.com/auth/introspect",
+    "GITHUB_REPOSITORY": "example/drafts",
+    "GITHUB_BRANCH": "main",
+    "GITHUB_FOLDER": "drafts",
+    "SNAPSHOT_AFTER": "60"
+  }
+  // Secrets: `wrangler secret put GITHUB_TOKEN` (a fine-grained token with Contents read and
+  // write on that one repository) and, if the introspection endpoint asks for one, INTROSPECTION_TOKEN.
+}
