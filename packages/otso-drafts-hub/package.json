@@ -1,0 +1,26 @@
+{
+  "name": "@otso/drafts-hub",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Live draft sync for the Otso apps on Cloudflare: one Durable Object per draft holding an Automerge document, with Markdown snapshots committed to GitHub",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@automerge/automerge": "3.5.0",
+    "@otso/core": "workspace:*",
+    "@otso/plugin-store-github": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "esbuild": "^0.25.0",
+    "miniflare": "^4.20251011.0",
+    "typescript": "^5.7.3"
+  }
+}
