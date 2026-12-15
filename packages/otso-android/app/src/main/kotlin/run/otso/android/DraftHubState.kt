@@ -227,6 +227,16 @@ class DraftHubState(
             delay = (delay * 2).coerceAtMost(30_000)
         }
 
+        /**
+         * The composer saved [draft] to the phone. The document and its base are saved with it, so that after the app
+         * is stopped the saved draft and the document still agree.
+         */
+        fun saved(draft: Draft) {
+            if (!open || !started) return
+            session.edit(draft)
+            sync.keep(id, socket != null && session.inSync)
+        }
+
         /** A change typed here. */
         fun edit(draft: Draft) {
             if (!open) return

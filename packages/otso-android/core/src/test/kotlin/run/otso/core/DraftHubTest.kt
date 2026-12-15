@@ -229,6 +229,19 @@ class DraftHubTest {
         assertEquals("Typed: Start, from the tablet", opened?.content)
     }
 
+    @Test fun aDraftClearedInTheComposerIsOnlyDeletedOnceClosed() = blocking {
+        val hub = FakeHub()
+        val phone = device(hub)
+        phone.sync(listOf(full))
+        val live = phone.document(full.id)
+        phone.deleted(full.id)
+        phone.sync(emptyList(), open = full.id)
+        assertFalse(DraftDocs.isDeleted(hub.docs.getValue(full.id)))
+        assertEquals(full.title, DraftDocs.read(live, full.id)!!.title) // still usable
+        phone.sync(emptyList())
+        assertTrue(DraftDocs.isDeleted(hub.docs.getValue(full.id)))
+    }
+
     @Test fun theOpenDraftIsLeftToTheLiveSession() = blocking {
         val hub = FakeHub()
         val phone = device(hub)

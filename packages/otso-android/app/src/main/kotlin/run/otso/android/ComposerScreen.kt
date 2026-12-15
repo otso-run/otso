@@ -145,9 +145,9 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
         if (store.startsVoiceNote) { store.startsVoiceNote = false; recordingVoice = true }
         else runCatching { if (draft.kind.hasTarget && draft.target.isEmpty()) target.requestFocus() else if (draft.kind.hasText) content.requestFocus() }
     }
-    LaunchedEffect(draft) { delay(700); persist() }
     // With a drafts hub, every device with this draft open sees each change as it's typed.
     val live = remember(initial.id) { store.hub.connect(initial, current = { draft }, arrived = { draft = it }) }
+    LaunchedEffect(draft) { delay(700); persist(); live?.saved(draft) }
     DisposableEffect(live) { onDispose { live?.close() } }
     LaunchedEffect(draft) { delay(150); live?.edit(draft) }
     val latest by rememberUpdatedState(::persist)

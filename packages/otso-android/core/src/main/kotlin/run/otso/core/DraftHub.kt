@@ -179,6 +179,8 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
 
         for (id in pending) {
             if (id in local) { store.setPendingDelete(id, false); continue }
+            // Still open, as when every word was cleared: the composer may fill it again, so it waits.
+            if (id == open?.uppercase()) continue
             hub.delete(id)
             store.setPendingDelete(id, false)
             forget(id)
