@@ -126,6 +126,11 @@ final class DraftHubState {
             switch change {
             case .save(let draft, _): try SharedStorage.drafts.save(draft)
             case .remove(let id, _): try SharedStorage.drafts.delete(id)
+            case .replace(let draft, let previous):
+                // The hub's id for the same draft: saved first, so the draft is never missing.
+                if openDraft() == draft.id { return false }
+                try SharedStorage.drafts.save(draft)
+                try SharedStorage.drafts.delete(previous.id)
             }
         } catch { return false }
         pulled()

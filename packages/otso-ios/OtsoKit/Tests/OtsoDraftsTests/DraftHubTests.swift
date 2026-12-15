@@ -262,6 +262,81 @@ final class DraftHubTests: XCTestCase {
         XCTAssertEqual(DraftDocs.read(hub.docs[full.id]!, id: full.id)?.content, "Hello world")
     }
 
+    /// The same file imported from a GitHub folder on two devices: the ids share their first 8 characters only.
+    private func importedCopy(_ draft: Draft, _ rest: String) -> Draft {
+        copy(draft) { $0.id = UUID(uuidString: String(draft.id.uuidString.prefix(8)) + rest)! }
+    }
+
+    func testACopyImportedOnAnotherDeviceTakesTheHubsIDInsteadOfBecomingASecondDraft() async throws {
+        let hub = FakeHub()
+        let tablet = device(hub), phone = device(hub)
+        let onTablet = importedCopy(full, "-1111-4111-8111-111111111111")
+        let onPhone = importedCopy(full, "-2222-4222-8222-222222222222")
+        _ = try await tablet.sync([onTablet])
+        var replaced: [(Draft, Draft)] = []
+        let changes = try await phone.sync([onPhone]) { change in
+            if case .replace(let draft, let previous) = change { replaced.append((draft, previous)) }
+            return true
+        }
+        XCTAssertEqual(hub.docs.count, 1)
+        XCTAssertEqual(changes.removed, [onPhone.id])
+        XCTAssertEqual(changes.saved.map(\.id), [onTablet.id])
+        XCTAssertEqual(replaced.first?.1.id, onPhone.id)
+        // This device's photo bytes stay with the draft.
+        XCTAssertEqual(changes.saved.first?.attachments.first?.data, Data([1, 2, 3]))
+        // Nothing more to do on the next round.
+        let again = try await phone.sync(changes.saved)
+        XCTAssertEqual(again, DraftHubSync.Changes())
+    }
+
+    func testAnAdoptedCopyThatDiffersKeepsTheHubsVersionAndItsOwnInHistory() async throws {
+        let hub = FakeHub()
+        let tablet = device(hub), phone = device(hub)
+        let onTablet = importedCopy(copy(full) { $0.content = "Edited on the tablet" }, "-1111-4111-8111-111111111111")
+        _ = try await tablet.sync([onTablet])
+        let changes = try await phone.sync([importedCopy(copy(full) { $0.content = "Older copy" }, "-2222-4222-8222-222222222222")])
+        XCTAssertEqual(changes.saved.first?.content, "Edited on the tablet")
+        XCTAssertEqual(hub.docs.count, 1)
+        // The phone's version is in the draft's history.
+        let doc = try XCTUnwrap(hub.docs[onTablet.id])
+        let texts = try doc.getHistory().compactMap { hash -> String? in
+            let past = try doc.forkAt(heads: [hash])
+            return DraftDocs.read(past, id: onTablet.id)?.content
+        }
+        XCTAssertTrue(texts.contains("Older copy"))
+    }
+
+    func testCopiesAlreadyOnTheHubBecomeOne() async throws {
+        let hub = FakeHub()
+        let phone = device(hub)
+        let first = importedCopy(full, "-1111-4111-8111-111111111111")
+        let second = importedCopy(full, "-2222-4222-8222-222222222222")
+        // Both reached the hub before devices matched copies.
+        _ = try await phone.sync([first, second])
+        XCTAssertEqual(hub.docs.count, 2)
+        let changes = try await phone.sync([first, second])
+        XCTAssertEqual(changes.removed, [second.id])
+        XCTAssertTrue(DraftDocs.isDeleted(hub.docs[second.id]!))
+        XCTAssertFalse(DraftDocs.isDeleted(hub.docs[first.id]!))
+        // Another device with both copies removes the same one.
+        let tablet = device(hub)
+        let pulled = try await tablet.sync([]).saved
+        XCTAssertEqual(pulled.map(\.id), [first.id])
+    }
+
+    func testANewerCopyOnTheHubIsKeptWhenCopiesBecomeOne() async throws {
+        let hub = FakeHub()
+        let phone = device(hub)
+        let first = importedCopy(full, "-1111-4111-8111-111111111111")
+        let second = importedCopy(full, "-2222-4222-8222-222222222222")
+        _ = try await phone.sync([first, second], now: Date(timeIntervalSince1970: 10))
+        // The second copy was edited later, then both are synced.
+        let edited = copy(second) { $0.content = "Newer words" }
+        _ = try await phone.sync([first, edited], now: Date(timeIntervalSince1970: 20))
+        XCTAssertEqual(DraftDocs.read(hub.docs[first.id]!, id: first.id)?.content, "Newer words")
+        XCTAssertTrue(DraftDocs.isDeleted(hub.docs[second.id]!))
+    }
+
     func testTheOpenDraftIsLeftToTheLiveSession() async throws {
         let hub = FakeHub()
         _ = try await device(hub).sync([full], open: full.id)
