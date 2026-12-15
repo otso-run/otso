@@ -54,7 +54,12 @@ cmake --build build && ctest --test-dir build --output-on-failure
 The tests run against a made-up site on 127.0.0.1 (`tests/fakesite.cpp`); `OTSO_ALLOW_LOCAL_HTTP=1`
 lets them use plain http there, and nothing else does.
 
-For the tablet, build with the reMarkable SDK (3.29 or later, Qt 6.10) for the rM2:
+For the tablet, build with the reMarkable SDK (3.29 or later, Qt 6.10) for the rM2. The drafts hub's Automerge
+library (`automerge/`) is Rust, built by cargo during the CMake build, so the build machine also needs Rust with
+the tablet's target (`rustup target add armv7-unknown-linux-gnueabihf`) and network access for its crates the
+first time. Qt WebSockets, when the SDK has it, turns on live editing of the open draft; without it drafts still
+sync with the hub in rounds.
+
 
 ```sh
 source /opt/codex/rm2/<version>/environment-setup-cortexa7hf-neon-remarkable-linux-gnueabi

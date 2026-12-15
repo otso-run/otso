@@ -96,3 +96,31 @@ private:
     DraftDocStore *m_store;
     std::map<QString, std::unique_ptr<DraftDoc>> m_docs;
 };
+
+// Live editing of the draft open in the composer: Automerge sync messages over the draft's socket to the
+// hub. Typing goes in as edits against `seen`, the document as the composer last showed it, so a change
+// that reached the document some other way is never undone by the composer's older copy.
+class LiveDraft {
+public:
+    LiveDraft(const QString &id, DraftDoc &doc, std::function<void(const QByteArray &)> send);
+    // A new socket: the hub remembers nothing of this device's last one, so the exchange starts over.
+    void connected();
+    // A change typed here, as the whole draft the composer shows. Returns the draft as it now reads when the
+    // document also holds changes the composer hasn't shown yet.
+    std::optional<Draft> edit(const Draft &draft, qint64 now);
+    // A frame from the hub. Returns the draft as it now reads when someone else's change arrived.
+    std::optional<Draft> receive(const QByteArray &message, const Draft &local);
+    // Writes the draft as the composer saved it and answers with the document holding exactly that draft:
+    // the base for DraftHubSync::keep.
+    QByteArray snapshot(const Draft &draft, qint64 now);
+    bool inSync();
+    bool deleted() const { return m_doc.isDeleted(); }
+private:
+    std::optional<Draft> catchUp(const Draft &local);
+    void flush();
+    QString m_id;
+    DraftDoc &m_doc;
+    DraftDoc m_seen;
+    DraftSyncState m_state;
+    std::function<void(const QByteArray &)> m_send;
+};

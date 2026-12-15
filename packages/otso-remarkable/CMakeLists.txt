@@ -54,7 +54,7 @@ set_source_files_properties(src/app/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TY
 qt_add_qml_module(otso URI Otso VERSION 1.0
   SOURCES
     src/app/appcontroller.h src/app/appcontroller.cpp src/app/pencanvas.h src/app/pencanvas.cpp
-    src/app/fastmode.h src/app/fastmode.cpp src/app/markdown.h src/app/markdown.cpp src/app/textboost.h src/app/textboost.cpp src/app/wifi.h src/app/wifi.cpp src/app/powerkey.h src/app/powerkey.cpp src/app/githubsync.h src/app/githubsync.cpp
+    src/app/fastmode.h src/app/fastmode.cpp src/app/markdown.h src/app/markdown.cpp src/app/textboost.h src/app/textboost.cpp src/app/wifi.h src/app/wifi.cpp src/app/powerkey.h src/app/powerkey.cpp src/app/githubsync.h src/app/githubsync.cpp src/app/drafthubapp.h src/app/drafthubapp.cpp
   QML_FILES
     src/app/qml/Main.qml src/app/qml/Theme.qml src/app/qml/Btn.qml src/app/qml/Field.qml src/app/qml/Area.qml
     src/app/qml/HomePage.qml src/app/qml/ComposerPage.qml src/app/qml/DetailsPage.qml src/app/qml/DrawingPage.qml
@@ -78,6 +78,15 @@ target_compile_definitions(otso PRIVATE OTSO_VERSION="${PROJECT_VERSION}" OTSO_B
 # TextBoost reaches into QQuickTextEdit (private API, Qt 6.10) to stop whole-document repaints while typing.
 find_package(Qt6 REQUIRED COMPONENTS QuickPrivate DBus)
 target_link_libraries(otso PRIVATE otso_core Qt6::Quick Qt6::QuickPrivate Qt6::DBus ${CMAKE_DL_LIBS})
+# Live editing of the open draft through the drafts hub needs Qt WebSockets; without it, drafts still sync in rounds.
+find_package(Qt6 QUIET COMPONENTS WebSockets)
+if(Qt6WebSockets_FOUND)
+  target_link_libraries(otso PRIVATE Qt6::WebSockets)
+  target_compile_definitions(otso PRIVATE OTSO_WEBSOCKETS)
+  message(STATUS "Drafts hub: live editing on (Qt WebSockets found)")
+else()
+  message(STATUS "Drafts hub: live editing off (no Qt WebSockets)")
+endif()
 # iA Writer fonts (SIL Open Font License 1.1, see fonts/LICENSE.md), unmodified, built into the app.
 file(GLOB OTSO_FONTS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} fonts/*.ttf)
 qt_add_resources(otso otso_fonts PREFIX "/" FILES ${OTSO_FONTS})

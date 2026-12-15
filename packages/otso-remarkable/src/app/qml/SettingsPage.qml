@@ -27,6 +27,30 @@ Page {
     }
 
     Rectangle { width: parent.width; height: 1; color: Theme.rule }
+    Text { text: "Drafts hub"; font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true }
+    readonly property var hub: App.hub
+    Text {
+        width: parent.width; wrapMode: Text.Wrap
+        text: root.hub.isOn
+              ? "Drafts sync with " + root.hub.url.replace("https://", "") + ", signed in with your site. A draft changed on two devices keeps both changes, and the draft you have open updates as others type. Drafts on GitHub are paused."
+              : "Your own drafts hub keeps drafts in step on every device, merges changes made in two places, and shares the open draft live. Enter its address (for example drafts.example.com). It takes over from drafts on GitHub, and the tablet's drafts go to it on the first sync."
+        font.family: Theme.sans; font.pixelSize: Theme.small
+    }
+    Field { width: 600; label: "Hub address"; text: root.hub.url.replace("https://", ""); onAccepted: root.hub.setUrl(input.text) }
+    Column {
+        visible: root.hub.isOn
+        width: parent.width; spacing: 10
+        Text { visible: text !== ""; text: root.hub.status; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
+        Row {
+            spacing: Theme.gap
+            Btn { small: true; icon: "refresh"; text: root.hub.busy ? "Syncing…" : "Sync now"; enabled: !root.hub.busy; onClicked: root.hub.syncNow() }
+            Btn { small: true; property bool sure: false; text: sure ? "Turn off? Tap again" : "Turn off"; outlined: sure
+                  onClicked: { if (sure) root.hub.turnOff(); else sure = true } }
+        }
+    }
+    Text { visible: root.hub.problem !== ""; width: parent.width; wrapMode: Text.Wrap; text: root.hub.problem; font.family: Theme.sans; font.pixelSize: Theme.small; font.bold: true }
+
+    Rectangle { width: parent.width; height: 1; color: Theme.rule }
     Text { text: "Drafts on GitHub"; font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true }
     readonly property var gh: App.github
     property bool pickingRepo: false

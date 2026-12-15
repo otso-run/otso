@@ -331,3 +331,52 @@ void DraftHubSync::finishLocal(std::shared_ptr<Round> round, const QString &id, 
     round->index++;
     step(round);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Live editing
+
+LiveDraft::LiveDraft(const QString &id, DraftDoc &doc, std::function<void(const QByteArray &)> send)
+    : m_id(id), m_doc(doc), m_seen(doc.fork()), m_send(std::move(send)) {}
+
+void LiveDraft::connected() {
+    m_state.reset();
+    flush();
+}
+
+std::optional<Draft> LiveDraft::edit(const Draft &draft, qint64 now) {
+    if (m_seen.write(draft, now)) {
+        m_doc.merge(m_seen);
+        flush();
+    }
+    return catchUp(draft);
+}
+
+std::optional<Draft> LiveDraft::receive(const QByteArray &message, const Draft &local) {
+    m_state.receive(m_doc, message);
+    flush();
+    return catchUp(local);
+}
+
+QByteArray LiveDraft::snapshot(const Draft &draft, qint64 now) {
+    if (m_seen.write(draft, now)) {
+        m_doc.merge(m_seen);
+        flush();
+    }
+    return m_seen.save();
+}
+
+bool LiveDraft::inSync() { return m_state.inSync(m_doc); }
+
+std::optional<Draft> LiveDraft::catchUp(const Draft &local) {
+    if (headSet(m_doc) == headSet(m_seen)) return std::nullopt;
+    m_seen.merge(m_doc);
+    return m_doc.read(m_id, &local);
+}
+
+void LiveDraft::flush() {
+    for (int i = 0; i < 100; ++i) {
+        const QByteArray message = m_state.generate(m_doc);
+        if (message.isEmpty()) return;
+        if (m_send) m_send(message);
+    }
+}

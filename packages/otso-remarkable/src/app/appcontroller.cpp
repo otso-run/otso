@@ -31,7 +31,7 @@
 static QVariantMap mapOf(const QJsonObject &o) { return o.toVariantMap(); }
 
 AppController::AppController(QObject *parent)
-    : QObject(parent), m_store(qEnvironmentVariable("OTSO_DATA_DIR")), m_outbox(&m_store, &m_http), m_github(&m_store, &m_http), m_setup(&m_http) {
+    : QObject(parent), m_store(qEnvironmentVariable("OTSO_DATA_DIR")), m_outbox(&m_store, &m_http), m_github(&m_store, &m_http), m_hub(&m_store, &m_http), m_setup(&m_http) {
     m_log.setFileName(m_store.root() + "/otso.log");
     if (m_log.open(QIODevice::Append | QIODevice::Text) && m_log.size() > 2 * 1024 * 1024) m_log.resize(0);
     loadZone();
@@ -85,13 +85,27 @@ AppController::AppController(QObject *parent)
     m_tick.setInterval(60 * 1000);
     connect(&m_tick, &QTimer::timeout, this, [this] {
         if (m_account) m_outbox.process();
-        if (++m_ticks % 5 == 0) m_github.syncNow();   // drafts on GitHub: every five minutes, and after each save
+        if (++m_ticks % 5 == 0) { m_github.syncNow(); m_hub.syncNow(); }   // drafts: every five minutes, and after each save
     });
     m_github.openDraft = [this] { return m_current ? m_current->id : QString(); };
     m_github.draftsChanged = [this] { emit draftsChanged(); };
     m_github.log = [this](const QString &l) { log(l); };
     connect(this, &AppController::draftsChanged, &m_github, &GitHubSync::soon);
     QTimer::singleShot(4000, &m_github, &GitHubSync::syncNow);
+    // The drafts hub, when set, takes over from GitHub.
+    m_github.paused = [this] { return m_hub.isOn(); };
+    m_hub.openDraft = [this] { return m_current ? m_current->id : QString(); };
+    m_hub.draftsChanged = [this] { emit draftsChanged(); };
+    m_hub.log = [this](const QString &l) { log(l); };
+    m_hub.arrived = [this](const Draft &d) {
+        // Another device changed the open draft: show it, and keep the tablet's copy in step.
+        if (!m_current || m_current->id != d.id) return;
+        m_current = d;
+        m_autosave.start();
+        emit draftChanged();
+    };
+    connect(this, &AppController::draftsChanged, &m_hub, [this] { m_hub.soon(); });
+    if (m_hub.isOn()) { m_hub.listen(); QTimer::singleShot(2000, &m_hub, &DraftHubApp::syncNow); }
     m_tick.start();
 
     if (m_account) {
@@ -659,8 +673,10 @@ void AppController::newDraft(const QString &kind) {
 }
 
 void AppController::begin(const Draft &d) {
+    if (m_current && m_current->id != d.id) m_hub.closed(*m_current);
     m_current = d;
     m_baseline = snapshot();
+    m_hub.opened(d);
 }
 
 QJsonObject AppController::snapshot() const {
@@ -679,6 +695,7 @@ void AppController::openDraft(const QString &id) {
 
 void AppController::closeDraft() {
     autosave();
+    if (m_current) m_hub.closed(*m_current);
     m_current.reset();
     emit draftChanged();
     m_github.syncNow();   // leaving a post sends it to GitHub straight away
@@ -727,6 +744,7 @@ void AppController::setField(const QString &path, const QVariant &value) {
         structural = true;
     } else return;
     m_autosave.start();
+    m_hub.edited(d);
     if (structural) emit draftChanged();
 }
 
@@ -875,6 +893,9 @@ QString AppController::publish() {
     }
     m_autosave.stop();
     m_outbox.enqueuePublish(*m_current);
+    // Sent, so it leaves the other devices' drafts too.
+    m_hub.closed(*m_current);
+    m_hub.deleted(m_current->id);
     log("queued a " + Kind::key(m_current->kind) + (m_current->editUrl.isEmpty() ? QString() : QString(" edit")));
     say(m_online ? "Sending…" : "Saved to send when you're online.");
     m_current.reset();
@@ -887,13 +908,15 @@ void AppController::autosave(bool force) {
     m_autosave.stop();
     if (!m_current) return;
     if (m_current->isBlank() && m_current->editUrl.isEmpty()) {
-        if (m_store.hasDraft(m_current->id)) { m_store.deleteDraft(m_current->id); emit draftsChanged(); }
+        if (m_store.hasDraft(m_current->id)) { m_store.deleteDraft(m_current->id); m_hub.deleted(m_current->id); emit draftsChanged(); }
         return;
     }
     const QJsonObject now = snapshot();
     if (!force && now == m_baseline) return; // nothing changed since it was opened or last saved
     m_store.saveDraft(*m_current);
     m_baseline = now;
+    m_hub.edited(*m_current);
+    m_hub.saved(*m_current);
     emit draftsChanged();
 }
 
@@ -906,6 +929,8 @@ void AppController::discardDraft() {
     if (!m_current) return;
     m_autosave.stop();
     m_store.deleteDraft(m_current->id);
+    m_hub.closed(*m_current);
+    m_hub.deleted(m_current->id);
     m_current.reset();
     emit draftChanged();
     emit draftsChanged();
@@ -915,6 +940,7 @@ void AppController::discardDraft() {
 void AppController::deleteDraft(const QString &id) {
     if (m_current && m_current->id == id) { discardDraft(); return; }
     m_store.deleteDraft(id);
+    m_hub.deleted(id);
     emit draftsChanged();
     m_github.syncNow();
 }
