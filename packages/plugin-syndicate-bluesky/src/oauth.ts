@@ -21,7 +21,7 @@ import {
  * Asked for: post records (create, and update so a retried send rewrites the same
  * record) and image uploads. Nothing else on the account.
  */
-export const BLUESKY_SCOPE = 'atproto repo:app.bsky.feed.post?action=create&action=update blob:image/*';
+export const BLUESKY_SCOPE = 'atproto repo:app.bsky.feed.post?action=create&action=update repo:app.bsky.feed.like?action=create&action=update repo:app.bsky.feed.repost?action=create&action=update blob:image/*';
 /** Declared in the client metadata as well, so the scope can widen without a new client. */
 const DECLARED_SCOPE = `${BLUESKY_SCOPE} transition:generic`;
 const PREFIX = 'bluesky-oauth/';

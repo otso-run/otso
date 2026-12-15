@@ -1,7 +1,7 @@
 /**
  * Posts to one Mastodon account. You connect it by signing in to the instance from your
  * account page, or give it an access token you make on the instance (Preferences,
- * Development, New application, with `write:statuses` and `write:media`), or both: the
+ * Development, New application, with `write:statuses`, `write:media`, `write:favourites` and `read:search`), or both: the
  * token is then the fallback when the connection stops working.
  *
  * Mastodon remembers an Idempotency-Key for an hour, so a retry inside that hour cannot
@@ -63,11 +63,56 @@ export async function uploadMastodonMedia(base: string, token: string, photos: P
 }
 
 /**
+ * Whether an address looks like one fediverse post: Mastodon and GoToSocial (`/@name/123`,
+ * `/@name@host/123`, `/users/name/statuses/123`), Pleroma and Akkoma (`/notice/…`, `/objects/…`)
+ * and Misskey (`/notes/…`). Bluesky links never are.
+ */
+export function fediversePostAddress(value: string): boolean {
+	let url: URL; try { url = new URL(value); } catch { return false; }
+	if (url.protocol !== 'https:' || url.username || url.password || /(^|\.)bsky\.app$/.test(url.hostname)) return false;
+	return /^\/@[^/]+\/(?:statuses\/)?[A-Za-z0-9]+\/?$/.test(url.pathname) || /^\/users\/[^/]+\/statuses\/[A-Za-z0-9]+\/?$/.test(url.pathname) || /^\/(?:notice|objects|notes)\/[A-Za-z0-9-]+\/?$/.test(url.pathname);
+}
+
+/** Like (favourite) or boost a post by its address, which the instance looks up, fetching it from its home server if need be. */
+async function sendMastodonActivity(base: string, token: string, post: SyndicationPost, send: PublicFetcher): Promise<string> {
+	const headers = { authorization: `Bearer ${token}` };
+	const search = new URL(base + '/api/v2/search');
+	search.search = new URLSearchParams({ q: post.activity!.url, type: 'statuses', resolve: 'true', limit: '1' }).toString();
+	const found = await send(search.href, { redirect: 'manual', headers });
+	checkDeliveryResponse(found);
+	let result: { statuses?: { id?: unknown; url?: unknown; uri?: unknown }[] };
+	try { result = await found.json() as typeof result; } catch { throw new DeliveryError('Invalid Mastodon search response', true); }
+	const status = result.statuses?.[0];
+	if (!status || typeof status.id !== 'string' || !/^[\w-]+$/.test(status.id)) throw new DeliveryError('Mastodon could not find that post', false);
+	const action = post.activity!.kind === 'like' ? 'favourite' : 'reblog';
+	// Both are safe to repeat: a second favourite or boost of the same post changes nothing.
+	const response = await send(`${base}/api/v1/statuses/${status.id}/${action}`, { method: 'POST', redirect: 'manual', headers: { ...headers, 'content-type': 'application/x-www-form-urlencoded' }, body: action === 'reblog' ? new URLSearchParams({ visibility: 'public' }) : undefined });
+	checkDeliveryResponse(response);
+	await response.body?.cancel().catch(() => undefined);
+	// A like has no page of its own: the copy is the post as this instance shows it.
+	const shown = typeof status.url === 'string' ? status.url : typeof status.uri === 'string' ? status.uri : post.activity!.url;
+	try { return publicUrl(shown).href; } catch { return post.activity!.url; }
+}
+
+/**
  * Send a post, or a thread as one reply chain. With progress, every sent post is saved before
  * the next goes out, and a retry continues after the last saved one.
  */
 export async function sendToMastodon(configured: MastodonAccount, post: SyndicationPost, fetcher: PublicFetcher, progress?: ThreadProgress, characters = MASTODON_CHARACTERS): Promise<string> {
 	if (!post.idempotencyKey || !Number.isFinite(Date.parse(post.published))) throw new DeliveryError('Invalid publication metadata', false);
+	if (post.activity && fediversePostAddress(post.activity.url)) {
+		// A like or boost of a fediverse post is made on the instance, not written out as text.
+		let account = await mastodonCredentials(configured, Date.now, fetcher);
+		for (;;) try {
+			const url = await sendMastodonActivity(instanceOrigin(account.instance), account.token, post, account.auth === 'oauth' ? refusable(fetcher) : fetcher);
+			await notePosted(configured, account).catch(() => undefined);
+			return url;
+		} catch (error) {
+			if (!(error instanceof MastodonOAuthRefused) || account.auth !== 'oauth') throw error;
+			await noteRefused(configured, error);
+			account = await mastodonFallback(configured, error.message, Date.now, fetcher);
+		}
+	}
 	const texts = syndicationThread(post, { characters, count: mastodonLength });
 	const parts: SentPart[] = [...(progress?.parts ?? [])].slice(0, texts.length);
 	let account = await mastodonCredentials(configured, Date.now, fetcher);
@@ -108,14 +153,14 @@ export interface MastodonSettings { instance: string; token?: string; signIn: bo
 export const mastodonSyndicator = definePlugin<MastodonSettings>({
 	manifest: {
 		id: 'syndicate-mastodon', kind: 'syndicator', version: '0.2.0', name: 'Mastodon',
-		description: 'Posts to a Mastodon account with a link back, photos with alt text, and threads.',
+		description: 'Posts to a Mastodon account with a link back, photos with alt text, and threads. Likes and reposts of fediverse posts are made as real favourites and boosts.',
 		// The instance's host comes from settings.
 		capabilities: ['blob:state', 'net:*', 'secrets:read'],
 		settings: {
 			instance: { type: 'url', title: 'Instance', description: 'The address you sign in at, such as https://mastodon.example.' },
 			characters: { type: 'number', title: 'Characters per post', optional: true, description: 'The most one post can hold on your instance. Mastodon allows 500; some instances allow more. Apps show counts against it.' },
 			signIn: { type: 'boolean', title: 'Connect by signing in', default: true, description: 'Offers a Connect button on your account page, which needs the IndieAuth server plugin. Turn off to use only the access token.' },
-			token: { type: 'secret', title: 'Access token', optional: true, description: 'From Preferences, Development, New application, with write:statuses and write:media. Not needed once you have connected by signing in; kept as the fallback if you set both.' }
+			token: { type: 'secret', title: 'Access token', optional: true, description: 'From Preferences, Development, New application, with write:statuses, write:media, write:favourites and read:search. Not needed once you have connected by signing in; kept as the fallback if you set both.' }
 		},
 		provides: { syndicateTo: ['mastodon'], slots: ['syndicators', 'syndication-targets', 'connections', 'mastodon-access'] }
 	},

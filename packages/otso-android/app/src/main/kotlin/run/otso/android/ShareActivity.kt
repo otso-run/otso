@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -78,8 +79,11 @@ import run.otso.core.Draft
 import run.otso.core.LinkContext
 import run.otso.core.Payload
 import run.otso.core.PostKind
+import run.otso.core.SocialNetwork
 import run.otso.core.Tags
 import run.otso.core.WebUrl
+import run.otso.core.asActivity
+import run.otso.core.socialNetwork
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -139,6 +143,30 @@ class ShareActivity : ComponentActivity() {
     @Suppress("DEPRECATION")
     private fun parcelables(intent: Intent): List<Parcelable> =
         (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Parcelable::class.java) else intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)).orEmpty()
+}
+
+/** For a Bluesky or Mastodon post: like or repost it from the site in one tap, and the sheet closes. */
+@Composable
+private fun QuickActions(network: SocialNetwork, draft: Draft, store: AppStore, busy: String?, done: Boolean, onTap: (PostKind) -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (kind in listOf(PostKind.LIKE, PostKind.REPOST)) {
+                OutlinedButton(onClick = { onTap(kind) }, enabled = busy == null && !done, modifier = Modifier.weight(1f).height(52.dp).testTag("share.quick.${kind.name.lowercase()}")) {
+                    when {
+                        busy == kind.name -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        done && draft.kind == kind -> Icon(Icons.Outlined.Check, "Posted")
+                        else -> { Icon(kind.icon, null, Modifier.size(18.dp)); Spacer(Modifier.size(8.dp)); Text(if (kind == PostKind.LIKE) "Like" else "Repost", fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+            }
+        }
+        val site = store.account?.me?.let { WebUrl.host(it) } ?: "your site"
+        val copied = network.targets(store.config.targets).isNotEmpty() && (draft.visibility.isEmpty() || draft.visibility == "public")
+        Text(
+            if (copied) "Posts it on $site, which likes or reposts it on ${network.title} too." else "Posts it on $site.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+        )
+    }
 }
 
 private val shareKinds = listOf(PostKind.BOOKMARK, PostKind.NOTE, PostKind.PHOTO, PostKind.REPLY, PostKind.LIKE, PostKind.REPOST)
@@ -230,7 +258,8 @@ private fun ShareSheet(store: AppStore, initial: Draft?, onFinish: () -> Unit) {
         }
     }
     fun publish() {
-        val d = draft ?: return
+        // A like or repost is only its link: the page title, shared text and photos filled in for a bookmark stay behind.
+        val d = draft?.let { if (it.kind.hasWords) it else it.copy(title = "", content = "", attachments = emptyList(), fields = it.fields - "summary" - "photo-url") } ?: return
         if (store.account == null) { fail("Sign in to Otso to publish."); return }
         try { Payload.validate(d) } catch (e: Exception) { fail(e.message ?: "This post can’t be sent yet."); return }
         failure = null
@@ -246,6 +275,21 @@ private fun ShareSheet(store: AppStore, initial: Draft?, onFinish: () -> Unit) {
                 store.drafts.firstOrNull { it.id == d.id }?.let { draft = it }
                 fail("${e.message ?: "Couldn’t post."} It’s saved in Otso’s drafts.")
             } finally { busy = null }
+        }
+    }
+
+    /** One tap: like or repost the shared post on the site, which likes or reposts it on its own network. */
+    fun publishActivity(kind: PostKind) {
+        val d = draft ?: return
+        if (busy != null || done) return
+        busy = kind.name
+        scope.launch {
+            // The targets come from the server, so make sure they are here before choosing one.
+            if (store.config.targets.isEmpty()) store.loadConfig()
+            draft = d.asActivity(kind, store.config.targets, store.preferences)
+            busy = null
+            publish()
+            if (busy == "publish") busy = kind.name
         }
     }
 
@@ -266,7 +310,17 @@ private fun ShareSheet(store: AppStore, initial: Draft?, onFinish: () -> Unit) {
                                 var next = d
                                 // A link shared as a note goes into the note.
                                 if (kind == PostKind.NOTE && d.target.isNotEmpty() && d.target !in d.content) next = next.copy(content = listOf(d.content, d.target).filter { it.isNotEmpty() }.joinToString("\n\n"))
-                                draft = next.prepared(kind, store.preferences)
+                                // A like or repost of a Bluesky or Mastodon post is copied only to that network, so the site likes it there.
+                                val network = d.socialNetwork
+                                draft = if ((kind == PostKind.LIKE || kind == PostKind.REPOST) && network != null) d.asActivity(kind, store.config.targets, store.preferences)
+                                    else next.prepared(kind, store.preferences)
+                                if ((kind == PostKind.LIKE || kind == PostKind.REPOST) && network != null && store.config.targets.isEmpty()) scope.launch {
+                                    // Picked before the site's targets arrived: choose the network's target once they do, unless the choice was changed meanwhile.
+                                    store.loadConfig()
+                                    val current = draft
+                                    if (current != null && current.kind == kind && current.syndication.isEmpty() && (current.visibility.isEmpty() || current.visibility == "public"))
+                                        draft = current.copy(syndication = network.targets(store.config.targets).map { it.uid })
+                                }
                                 haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             })
                         }
@@ -288,6 +342,8 @@ private fun ShareSheet(store: AppStore, initial: Draft?, onFinish: () -> Unit) {
                     ) { Icon(Icons.Outlined.ErrorOutline, null); Text(message, style = MaterialTheme.typography.bodyMedium) }
                 }
                 if (store.account == null) Text("Sign in to Otso to publish.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp))
+                val network = d.socialNetwork
+                if (network != null && store.account != null) QuickActions(network, d, store, busy, done, ::publishActivity)
                 if (d.kind.hasTarget) Group {
                     link?.image?.takeIf { d.kind != PostKind.LIKE && d.kind != PostKind.REPOST }?.let { image ->
                         AsyncImage(image, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(170.dp))

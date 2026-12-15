@@ -12,7 +12,7 @@
 import { fromHtml } from 'hast-util-from-html';
 import type { Nodes } from 'hast';
 import { marked } from 'marked';
-import { storedPhotoPosts, storedTargetThreads, storedThread } from '@otso/core';
+import { storedPhotoPosts, storedTargetThreads, storedThread, type SocialActivity } from '@otso/core';
 import { getPostPermalink, isPublicPost, sanitizePublishingHtml, type Post } from '@otso/plugin-preset-markdown';
 
 export interface Publication {
@@ -32,6 +32,8 @@ export interface Publication {
 	thread?: string[];
 	/** Copies written for one network, from `syndication-thread-<id>`, keyed by syndicator id. */
 	threads?: Record<string, string[]>;
+	/** The like or repost the post makes, from its first `like-of` or `repost-of`. */
+	activity?: SocialActivity;
 }
 
 /** Properties whose values are addresses the post responds to; each is a Webmention target. */
@@ -66,6 +68,17 @@ export async function publicationRevision(post: Post): Promise<string> {
 	return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** A post's like or repost: the first `like-of`, else the first `repost-of`, as an HTTPS address. */
+export function postActivity(properties: Post['properties']): SocialActivity | undefined {
+	for (const [key, kind] of [['like-of', 'like'], ['repost-of', 'repost']] as const) {
+		const first = properties?.[key]?.[0];
+		const value = typeof first === 'object' && first ? (first as { url?: unknown }).url : first;
+		if (typeof value !== 'string') continue;
+		try { const url = new URL(value); if (url.protocol === 'https:' && !url.username && !url.password) return { kind, url: url.href }; } catch { /* Not an address. */ }
+	}
+	return undefined;
+}
+
 export async function publicationForPost(post: Post, origin: string): Promise<Publication> {
 	const site = new URL(origin).origin;
 	const tree = fromHtml(contentHtml(post), { fragment: true });
@@ -91,6 +104,7 @@ export async function publicationForPost(post: Post, origin: string): Promise<Pu
 	const photos = (post.photo ?? []).map((photo, index) => ({ photo, post: photoPosts[index] ?? 0 })).filter(({ photo }) => /^https:\/\//.test(photo.url)).map(({ photo, post }) => ({ url: photo.url, alt: (photo.alt ?? '').replace(/\s+/g, ' ').trim(), ...(post ? { post } : {}) }));
 	const thread = storedThread(post.properties);
 	const threads = storedTargetThreads(post.properties);
+	const activity = postActivity(post.properties);
 	if (post.inReplyTo) addTarget(post.inReplyTo);
 	if (post.bookmarkOf) addTarget(post.bookmarkOf);
 	for (const key of RESPONSE_PROPERTIES) for (const value of post.properties?.[key] ?? []) addTarget(typeof value === 'object' && value ? (value as { url?: unknown }).url : value);
@@ -101,6 +115,7 @@ export async function publicationForPost(post: Post, origin: string): Promise<Pu
 		...(photos.length ? { photos } : {}),
 		...(thread ? { thread } : {}),
 		...(Object.keys(threads).length ? { threads } : {}),
+		...(activity ? { activity } : {}),
 		...(post.previousUrls?.length ? { previousUrls: post.previousUrls.map(path => new URL(path, site).href) } : {}),
 		// Imported activities may carry historical destination metadata. Never let a
 		// polling import or later refresh trigger another automatic send.

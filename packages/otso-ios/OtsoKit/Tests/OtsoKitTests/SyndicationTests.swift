@@ -66,3 +66,45 @@ final class SyndicationTests: XCTestCase {
                        "https://github.com/me/notes/blob/HEAD/drafts/my%20post-abc.md")
     }
 }
+
+final class SocialNetworkTests: XCTestCase {
+    func testPostLinks() {
+        XCTAssertEqual(SocialNetwork.of(post: URL(string: "https://bsky.app/profile/someone.example.com/post/3abc")!), .bluesky)
+        XCTAssertEqual(SocialNetwork.of(post: URL(string: "https://social.example.org/@someone/1099")!), .mastodon)
+        XCTAssertEqual(SocialNetwork.of(post: URL(string: "https://social.example.org/@someone@other.example/1099")!), .mastodon)
+        XCTAssertEqual(SocialNetwork.of(post: URL(string: "https://pleroma.example/notice/AbC123")!), .mastodon)
+        XCTAssertNil(SocialNetwork.of(post: URL(string: "https://bsky.app/profile/someone.example.com")!))
+        XCTAssertNil(SocialNetwork.of(post: URL(string: "https://social.example.org/@someone")!))
+        XCTAssertNil(SocialNetwork.of(post: URL(string: "https://example.com/2026/12/post")!))
+    }
+
+    func testMakeActivityKeepsOnlyTheMatchingNetwork() {
+        let targets = [SyndicationTarget(uid: "bluesky", name: "Bluesky"), SyndicationTarget(uid: "https://social.example.org/@me", name: "@me"), SyndicationTarget(uid: "mastodon", name: "Mastodon")]
+        var draft = Draft(kind: .bookmark)
+        draft.target = "https://bsky.app/profile/someone.example.com/post/3abc"
+        draft.title = "Someone on Bluesky"
+        draft.content = "Shared text"
+        draft.syndication = ["mastodon"]
+        draft.makeActivity(.like, targets: targets)
+        XCTAssertEqual(draft.kind, .like)
+        XCTAssertEqual(draft.syndication, ["bluesky"])
+        XCTAssertEqual(draft.title, "")
+        XCTAssertEqual(draft.content, "")
+
+        draft.target = "https://other.example/@friend/42"
+        draft.makeActivity(.repost, targets: targets)
+        XCTAssertEqual(draft.syndication, ["https://social.example.org/@me", "mastodon"])
+
+        // Switched to a note first, the shared link still decides the network.
+        draft.kind = .note
+        draft.target = "https://bsky.app/profile/someone.example.com/post/3abc"
+        draft.syndication = ["mastodon"]
+        draft.makeActivity(.like, targets: targets)
+        XCTAssertEqual(draft.syndication, ["bluesky"])
+
+        draft.visibility = "private"
+        draft.syndication = []
+        draft.makeActivity(.like, targets: targets)
+        XCTAssertEqual(draft.syndication, [])
+    }
+}

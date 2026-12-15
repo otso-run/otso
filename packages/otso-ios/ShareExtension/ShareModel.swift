@@ -17,6 +17,8 @@ final class ShareModel {
     var linkImage: UIImage?
     var thumbnails: [Attachment.ID: UIImage] = [:]
     var config = ServerConfig()
+    /// Set once the site has been asked for its options, found or not.
+    var configLoaded = false
     var knownTags: [String] = []
     var busy: Outcome?
     var outcome: Outcome?
@@ -43,7 +45,16 @@ final class ShareModel {
         return MicropubClient(endpoint: account.micropub, token: token)
     }
 
-    var canPublish: Bool { account != nil && busy == nil && outcome == nil }
+    var canPublish: Bool { account != nil && busy == nil && outcome == nil && quick == nil }
+
+    /// The like or repost being sent by its one-tap button, which shows the progress.
+    var quick: PostKind?
+
+    /// The network the shared link is a post on, when it is one: then one tap likes or reposts it there.
+    var socialNetwork: SocialNetwork? { draft.socialNetwork }
+
+    /// The site's syndication targets on the shared post's network: where a one-tap like lands.
+    var socialTargets: [SyndicationTarget] { socialNetwork.map { $0.targets(in: config.targets) } ?? [] }
 
     /// The draft's id until a failed capture is edited; then a new one, since the server keeps the first version of an id.
     private var captureID: UUID?
@@ -83,6 +94,13 @@ final class ShareModel {
         if url == nil, let index = texts.firstIndex(where: { !$0.contains(where: \.isWhitespace) && (try? WebURL.parse($0)) != nil }) {
             url = try? WebURL.parse(texts.remove(at: index))
         }
+        // Some apps share a post as its text with the link at the end.
+        if url == nil, let last = texts.last, let range = last.range(of: #"https?://\S+\s*$"#, options: .regularExpression),
+           let found = try? WebURL.parse(last[range].trimmingCharacters(in: .whitespacesAndNewlines)) {
+            url = found
+            texts[texts.count - 1] = String(last[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            texts.removeAll(where: \.isEmpty)
+        }
         if let url { texts.removeAll { $0 == url.absoluteString } }
 
         var draft = Draft(kind: url != nil ? .bookmark : (images.isEmpty ? .note : .photo))
@@ -116,6 +134,7 @@ final class ShareModel {
     private func loadServer() async {
         guard let client else { return }
         if let config = try? await client.configuration() { self.config = config }
+        configLoaded = true
         // Micropub's category query lists the tags a site already uses.
         if let data = try? await client.query("category"), let value = try? JSONDecoder().decode(JSONValue.self, from: data) {
             let names = (value.object?["categories"]?.array ?? []).compactMap { $0.string ?? $0.object?["name"]?.string }
@@ -164,6 +183,20 @@ final class ShareModel {
     // MARK: Editing
 
     func setKind(_ kind: PostKind) {
+        // A like or repost of a Bluesky or Mastodon post is copied only to that network, so the site likes it there.
+        if [.like, .repost].contains(kind), let network = socialNetwork {
+            draft.makeActivity(kind, targets: config.targets, preferences: preferences)
+            if !configLoaded {
+                // Picked before the site's targets arrived: choose the network's target once they do, unless the choice was changed meanwhile.
+                let id = draft.id
+                Task {
+                    await serverTask?.value
+                    guard draft.id == id, draft.kind == kind, draft.syndication.isEmpty, draft.visibility.isEmpty || draft.visibility == "public" else { return }
+                    draft.syndication = network.targets(in: config.targets).map(\.uid)
+                }
+            }
+            return
+        }
         if kind == .note, !draft.target.isEmpty, !draft.content.contains(draft.target) {
             draft.content += (draft.content.isEmpty ? "" : "\n\n") + draft.target
         }
@@ -216,6 +249,17 @@ final class ShareModel {
         } catch { fail(error.localizedDescription) }
     }
 
+    /// One tap from the share sheet: like or repost the shared post on the site, which likes or reposts it on its own network.
+    func publishActivity(_ kind: PostKind) async {
+        guard busy == nil, outcome == nil, quick == nil else { return }
+        quick = kind
+        defer { quick = nil }
+        // The targets come from the server, so wait for them before choosing one.
+        await serverTask?.value
+        draft.makeActivity(kind, targets: config.targets, preferences: preferences)
+        await publish()
+    }
+
     func publish() async {
         guard busy == nil else { return }
         guard let account, let client else { return fail("Sign in to Otso to publish.") }
@@ -226,6 +270,11 @@ final class ShareModel {
         await serverTask?.value
         var draft = self.draft
         draft.accountURL = account.me
+        if !draft.kind.hasWords {
+            // A like or repost is only its link: the page title, shared text and photos filled in for a bookmark stay behind.
+            draft.title = ""; draft.content = ""; draft.attachments = []
+            draft.fields["summary"] = nil; draft.fields["photo-url"] = nil
+        }
         do {
             try keep(draft)
             if let media = config.mediaEndpoint {

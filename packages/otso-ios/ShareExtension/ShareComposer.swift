@@ -31,6 +31,7 @@ struct ShareComposer: View {
                 if model.loading {
                     Section { ProgressView().frame(maxWidth: .infinity) }
                 } else {
+                    if let network = model.socialNetwork, model.account != nil { quickSection(network) }
                     if model.draft.kind.hasLink { linkSection }
                     if model.draft.kind.hasWords { wordsSection }
                     if model.draft.kind.hasWords { photoSection }
@@ -87,6 +88,46 @@ struct ShareComposer: View {
     }
 
     // MARK: Sections
+
+    /// For a Bluesky or Mastodon post: like or repost it from the site in one tap, and the sheet closes.
+    private func quickSection(_ network: SocialNetwork) -> some View {
+        Section {
+            HStack(spacing: 12) {
+                quickButton(.like, title: "Like", systemImage: "heart")
+                quickButton(.repost, title: "Repost", systemImage: "arrow.2.squarepath")
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        } footer: {
+            Text(quickNote(network))
+        }
+    }
+
+    private func quickButton(_ kind: PostKind, title: String, systemImage: String) -> some View {
+        Button { focus = nil; Task { await model.publishActivity(kind) } } label: {
+            ZStack {
+                Label(title, systemImage: systemImage).opacity(model.quick == kind || (model.outcome == .published && model.draft.kind == kind) ? 0 : 1)
+                if model.outcome == .published && model.draft.kind == kind { Image(systemName: "checkmark").transition(.scale.combined(with: .opacity)) }
+                else if model.quick == kind { ProgressView() }
+            }
+            .fontWeight(.semibold)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 30)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .disabled(!model.canPublish)
+        .accessibilityIdentifier("share.quick.\(kind.rawValue)")
+    }
+
+    private func quickNote(_ network: SocialNetwork) -> String {
+        let site = model.account?.me.host ?? "your site"
+        if !model.socialTargets.isEmpty && (model.draft.visibility.isEmpty || model.draft.visibility == "public") {
+            return "Posts it on \(site), which likes or reposts it on \(network.rawValue) too."
+        }
+        if !model.configLoaded { return "Posts it on \(site)." }
+        return "Posts it on \(site). Your site doesn’t offer \(network.rawValue) as a place to send copies, so it stays there."
+    }
 
     private var linkSection: some View {
         Section {

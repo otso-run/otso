@@ -44,3 +44,10 @@ test('text written for one network, and a single written post, carry over', asyn
 	expect(item.threads).toEqual({ bluesky: ['Short one', 'Short two'] });
 	expect((await publicationForPost(p(), 'https://example.com')).threads).toBeUndefined();
 });
+
+test('a like or repost carries its address, and other posts carry none', async () => {
+	expect((await publicationForPost(p({ properties: { 'repost-of': ['https://social.example.org/@a/1'] } }), 'https://example.com/')).activity).toEqual({ kind: 'repost', url: 'https://social.example.org/@a/1' });
+	expect((await publicationForPost(p({ properties: { 'like-of': [{ type: ['h-cite'], properties: {}, url: 'https://social.example.org/@a/2' }] } } as any), 'https://example.com/')).activity).toEqual({ kind: 'like', url: 'https://social.example.org/@a/2' });
+	expect((await publicationForPost(p({ properties: { 'like-of': ['javascript:alert(1)'] } }), 'https://example.com/')).activity).toBeUndefined();
+	expect((await publicationForPost(p(), 'https://example.com/')).activity).toBeUndefined();
+});

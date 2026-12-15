@@ -1,5 +1,6 @@
 /** Private delivery state: keep it in a blob store nobody can read from the web. */
 import type { BlobStore } from './platform';
+import type { SocialActivity } from './syndication';
 export type DeliveryEvent = {
  source: string; revision: string; generation?: string; action: 'publish' | 'remove'; targets: string[];
  syndicateTo: string[]; text: string; title?: string; published: string; sourcePath?: string;
@@ -11,6 +12,8 @@ export type DeliveryEvent = {
  thread?: string[];
  /** Threads written for one network, keyed by syndicator id; each wins over `thread` there. */
  threads?: Record<string, string[]>;
+ /** The like or repost the post makes, for syndicators that can make it natively. */
+ activity?: SocialActivity;
 };
 export interface DeliveryProgress {
  webmentions: string[];

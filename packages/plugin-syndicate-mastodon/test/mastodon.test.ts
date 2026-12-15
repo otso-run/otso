@@ -1,7 +1,7 @@
 import * as runner from 'bun:test';
 import { SYNDICATION_TARGETS, SYNDICATORS, createKit, memoryPlatform, type SentPart } from '@otso/core';
 import { manifestContract } from '@otso/testkit';
-import { mastodonLength, mastodonSyndicator, sendToMastodon, uploadMastodonMedia } from '../src/index';
+import { fediversePostAddress, mastodonLength, mastodonSyndicator, sendToMastodon, uploadMastodonMedia } from '../src/index';
 
 const { test, expect } = runner;
 manifestContract(runner, mastodonSyndicator);
@@ -92,4 +92,43 @@ test('{link} in written text becomes the post address, moving to a post of its o
 	statuses.length = 0;
 	await sendToMastodon(account, { ...post, thread: ['One', `${'x'.repeat(490)}\n\n{link}`] }, fetcher);
 	expect(statuses).toEqual(['One', 'x'.repeat(490), 'https://source.example/post']);
+});
+
+test('a like of a fediverse post is a favourite, found by searching the instance for its address', async () => {
+	const calls: string[] = [];
+	const result = await sendToMastodon(account, { ...post, text: '', activity: { kind: 'like', url: 'https://other.example.net/@friend/1099' } }, async (url, init) => {
+		calls.push(`${init?.method ?? 'GET'} ${url}`);
+		expect(new Headers(init?.headers).get('authorization')).toBe('Bearer secret');
+		if (url.includes('/api/v2/search')) {
+			expect(Object.fromEntries(new URL(url).searchParams)).toEqual({ q: 'https://other.example.net/@friend/1099', type: 'statuses', resolve: 'true', limit: '1' });
+			return Response.json({ statuses: [{ id: '42', url: 'https://other.example.net/@friend/1099' }] });
+		}
+		return Response.json({ id: '42' });
+	});
+	expect(calls).toEqual(['GET https://social.example.org/api/v2/search?q=https%3A%2F%2Fother.example.net%2F%40friend%2F1099&type=statuses&resolve=true&limit=1', 'POST https://social.example.org/api/v1/statuses/42/favourite']);
+	expect(result).toBe('https://other.example.net/@friend/1099');
+});
+
+test('a repost is a public boost, and a post the instance cannot find is not retried', async () => {
+	let body = '';
+	const repost = { ...post, activity: { kind: 'repost' as const, url: 'https://social.example.org/@friend/7' } };
+	await sendToMastodon(account, repost, async (url, init) => {
+		if (url.includes('/api/v2/search')) return Response.json({ statuses: [{ id: '7', url: 'https://social.example.org/@friend/7' }] });
+		expect(url).toBe('https://social.example.org/api/v1/statuses/7/reblog'); body = String(init?.body); return Response.json({});
+	});
+	expect(new URLSearchParams(body).get('visibility')).toBe('public');
+	await expect(sendToMastodon(account, repost, async () => Response.json({ statuses: [] }))).rejects.toMatchObject({ retryable: false });
+});
+
+test('a like of a Bluesky post or a web page is not a favourite', async () => {
+	for (const url of ['https://bsky.app/profile/a.example.com/post/3abc', 'https://blog.example.org/2026/post']) {
+		const seen: string[] = [];
+		await sendToMastodon(account, { ...post, activity: { kind: 'like', url } }, async target => { seen.push(target); return Response.json({ url: 'https://social.example.org/@me/1' }); });
+		expect(seen).toEqual(['https://social.example.org/api/v1/statuses']);
+	}
+	expect(fediversePostAddress('https://social.example.org/@friend@other.example/123')).toBe(true);
+	expect(fediversePostAddress('https://social.example.org/users/friend/statuses/123')).toBe(true);
+	expect(fediversePostAddress('https://pleroma.example/notice/AbC123')).toBe(true);
+	expect(fediversePostAddress('https://social.example.org/@friend')).toBe(false);
+	expect(fediversePostAddress('http://social.example.org/@friend/123')).toBe(false);
 });
