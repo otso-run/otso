@@ -408,6 +408,34 @@ private slots:
         QCOMPARE(hub.docs[older.id]->read(older.id)->content, QString("Old words"));
     }
 
+    // Another device makes the copies one: a drawing only the tablet has, in the copy that went, stays.
+    void aDrawingOnlyTheTabletHasSurvivesCopiesMadeOneElsewhere() {
+        FakeHub hub;
+        Device phone(hub), tablet(hub);
+        auto byFile = [](const QString &id) { return id.left(8).toUpper(); };
+        phone.sync.key = byFile;
+        tablet.sync.key = byFile;
+        Attachment pic = Attachment::make("/tmp/otso-test-drawing.png", "image/png");
+        Draft newer = article("New words");
+        newer.id = "ABCDEF12-0000-4000-8000-000000000002";
+        newer.attachments << pic;
+        tablet.drafts[newer.id] = newer;
+        tablet.round();
+        Draft older = article("Old words");
+        older.id = "ABCDEF12-0000-4000-8000-000000000001";
+        auto doc = std::make_unique<DraftDoc>();
+        doc->write(older, 1000);
+        hub.docs[older.id] = std::move(doc);
+        phone.round();
+        phone.round();
+        QVERIFY(hub.docs[newer.id]->isDeleted());
+        for (int i = 0; i < 3; ++i) tablet.round();
+        QCOMPARE(tablet.drafts.keys(), QStringList{older.id});
+        QCOMPARE(tablet.drafts[older.id].content, QString("New words"));
+        QCOMPARE(tablet.drafts[older.id].attachments.size(), 1);
+        QCOMPARE(tablet.drafts[older.id].attachments[0].path, pic.path);
+    }
+
     void aCopyEditedElsewhereDuringTheRoundIsNotDeleted() {
         FakeHub hub;
         Device tablet(hub);

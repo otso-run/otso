@@ -104,6 +104,7 @@ private:
     void finishLocal(std::shared_ptr<Round> round, const QString &id, const Draft &draft, const QSet<QString> &acked);
     QString keyOf(const QString &id) const { return (key ? key(id) : shortId(id)).toUpper(); }
     void pairCopies(std::shared_ptr<Round> round);
+    void keepMediaOfMergedCopies(std::shared_ptr<Round> round);
     void groupCopies(std::shared_ptr<Round> round);
     void adopt(std::shared_ptr<Round> round);
     void mergeCopy(std::shared_ptr<Round> round);

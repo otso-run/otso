@@ -224,6 +224,11 @@ struct DraftHubSync::Round {
     quint64 started = 0;
 };
 
+static bool hasMediaOnlyHere(const Draft &draft) {
+    for (const Attachment &a : draft.attachments) if (!a.path.isEmpty() && a.remoteUrl.isEmpty()) return true;
+    return false;
+}
+
 void DraftHubSync::sync(const QList<Draft> &drafts, const QString &open, Apply apply, std::function<void(Result)> done) {
     auto round = std::make_shared<Round>();
     for (const Draft &d : drafts) { round->local[d.id.toUpper()] = d; round->localIds << d.id.toUpper(); }
@@ -263,6 +268,7 @@ void DraftHubSync::step(std::shared_ptr<Round> round) {
             if (problem) { fail(*problem); return; }
             for (const auto &s : list) { round->remote[s.id.toUpper()] = s; round->remoteIds << s.id.toUpper(); }
             pairCopies(round);
+            keepMediaOfMergedCopies(round);
             round->phase = 10;
             round->index = 0;
             step(round);
@@ -297,8 +303,20 @@ void DraftHubSync::step(std::shared_ptr<Round> round) {
         const bool unpushed = wrote || m_store->synced(id) != before;
         const auto there = round->remote.find(id);
         if (there != round->remote.end() && there->deleted && !unpushed) {
-            // Deleted on another device, and not changed here since: delete it here too.
-            if (round->apply(Change{true, id, {}, draft})) { round->result.removed << id; forget(id); }
+            // Made one with a copy that stays, which the tablet doesn't have yet: it waits for that copy to arrive
+            // (below), so the next round moves the drawings only the tablet has into it first.
+            if (hasMediaOnlyHere(draft))
+                for (const auto &s : round->remote)
+                    if (!s.deleted && s.id.toUpper() != id && keyOf(s.id.toUpper()) == keyOf(id) && !round->local.contains(s.id.toUpper())) { next(); return; }
+            // Deleted on another device, and not changed here since: delete it here too. Files the copy that stays
+            // took over (above) are kept.
+            Change c{true, id, {}, draft};
+            for (const QString &other : round->localIds)
+                if (other != id && keyOf(other) == keyOf(id))
+                    for (const Attachment &a : round->local[other].attachments)
+                        for (const Attachment &mine : draft.attachments)
+                            if (!mine.path.isEmpty() && a.path == mine.path) c.keepMedia = true;
+            if (round->apply(c)) { round->result.removed << id; forget(id); }
             next();
             return;
         }
@@ -366,6 +384,43 @@ void DraftHubSync::step(std::shared_ptr<Round> round) {
     if (round->phase == 4) {
         if (round->index >= round->copies.size()) { round->done(round->result); return; }
         mergeCopy(round);
+    }
+}
+
+// Another device may have made copies of one draft into one and deleted the others. A drawing or recording only the
+// tablet has, in a copy that went, joins the copy that stays here before that copy is removed: it was never on the
+// hub, so the other device couldn't keep it. The next round sends it to the hub.
+void DraftHubSync::keepMediaOfMergedCopies(std::shared_ptr<Round> round) {
+    QStringList ids = round->localIds;
+    ids.sort();
+    for (const QString &id : ids) {
+        const auto there = round->remote.find(id);
+        if (id == round->open || there == round->remote.end() || !there->deleted || !hasMediaOnlyHere(round->local[id])) continue;
+        QString keeper;
+        for (const QString &other : ids) {
+            const auto s = round->remote.find(other);
+            if (other != id && other != round->open && keyOf(other) == keyOf(id) && s != round->remote.end() && !s->deleted
+                && (keeper.isEmpty() || other < keeper)) keeper = other;
+        }
+        if (keeper.isEmpty()) continue;
+        const Draft before = round->local[keeper];
+        Draft with = before;
+        QSet<QString> have;
+        for (const Attachment &a : with.attachments) have << a.id.left(8).toLower();
+        bool changed = false;
+        for (const Attachment &a : round->local[id].attachments) {
+            if (a.path.isEmpty() || !a.remoteUrl.isEmpty()) continue;
+            const QString key = a.id.left(8).toLower();
+            if (!have.contains(key)) { have << key; with.attachments << a; changed = true; continue; }
+            // One the copy that stays lists without its file gets this one's.
+            for (Attachment &mine : with.attachments)
+                if (mine.path.isEmpty() && mine.id.left(8).toLower() == key) { mine.path = a.path; changed = true; }
+        }
+        if (!changed || !round->apply(Change{false, keeper, with, before})) continue;
+        for (int i = round->result.saved.size() - 1; i >= 0; --i) if (round->result.saved[i].id == keeper) round->result.saved.removeAt(i);
+        round->result.saved << with;
+        round->local[keeper] = with;
+        m_settled.remove(keeper);
     }
 }
 
