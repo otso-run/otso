@@ -503,9 +503,15 @@ void DraftHubSync::mergeCopy(std::shared_ptr<Round> round) {
             QSet<QString> have;
             for (const Attachment &a : kept.attachments) have << a.id.left(8).toLower();
             Draft with = kept;
+            bool changed = false;
+            // One the draft lists without a file here gets this copy's file.
+            for (Attachment &mine : with.attachments)
+                if (mine.path.isEmpty())
+                    for (const Attachment &a : copy.attachments)
+                        if (!a.path.isEmpty() && a.id.left(8).toLower() == mine.id.left(8).toLower()) { mine.path = a.path; changed = true; break; }
             for (const Attachment &a : copy.attachments)
-                if (!have.contains(a.id.left(8).toLower()) && !a.path.isEmpty() && a.remoteUrl.isEmpty()) { have << a.id.left(8).toLower(); with.attachments << a; }
-            if (with.attachments.size() > kept.attachments.size()) {
+                if (!have.contains(a.id.left(8).toLower()) && !a.path.isEmpty() && a.remoteUrl.isEmpty()) { have << a.id.left(8).toLower(); with.attachments << a; changed = true; }
+            if (changed) {
                 if (!round->apply(Change{false, keeper, with, kept})) { next(); return; }
                 for (int i = round->result.saved.size() - 1; i >= 0; --i) if (round->result.saved[i].id == keeper) round->result.saved.removeAt(i);
                 round->result.saved << with;
@@ -573,6 +579,13 @@ void DraftHubSync::mergeCopy(std::shared_ptr<Round> round) {
             if (std::optional<DraftDoc> theirs = DraftDoc::load(reply)) { acked = headSet(*theirs); doc.merge(*theirs); }
             keepDocument(keeper, doc, acked);
             std::optional<Draft> merged = doc.read(keeper, &local);
+            // A drawing or recording only the tablet has, which the newer words don't list, stays with the draft.
+            if (merged) {
+                QSet<QString> have;
+                for (const Attachment &a : merged->attachments) have << a.id.left(8).toLower();
+                for (const Attachment &a : local.attachments)
+                    if (!have.contains(a.id.left(8).toLower()) && !a.path.isEmpty() && a.remoteUrl.isEmpty()) { have << a.id.left(8).toLower(); merged->attachments << a; }
+            }
             if (!merged || !round->apply(Change{false, keeper, *merged, kept})) { round->blocked << keeper; next(); return; }
             round->result.saved << *merged;
             m_store->setBase(keeper, doc.save());

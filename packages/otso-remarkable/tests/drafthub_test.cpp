@@ -242,6 +242,31 @@ private slots:
         QCOMPARE(tablet.drafts[older.id].content, QString("Hello brave world"));
     }
 
+    void theCopyThatStaysKeepsItsOwnDrawingWhenNewerWordsComeIn() {
+        FakeHub hub;
+        Device tablet(hub);
+        Attachment pic = Attachment::make("/tmp/otso-test-drawing.png", "image/png");
+        Draft older = article("Old words");
+        older.id = "ABCDEF12-0000-4000-8000-000000000001";
+        older.attachments << pic;
+        Draft newer = article("New words");
+        newer.id = "ABCDEF12-0000-4000-8000-000000000002";
+        for (const auto &[d, at] : {std::pair{older, 1000}, std::pair{newer, 2000}}) {
+            auto doc = std::make_unique<DraftDoc>();
+            doc->write(d, at);
+            hub.docs[d.id] = std::move(doc);
+        }
+        tablet.sync.key = [](const QString &id) { return id; };   // copies not matched yet, as before this fix
+        tablet.round();
+        tablet.sync.key = [](const QString &id) { return id.left(8).toUpper(); };
+        tablet.drafts[older.id].attachments[0].path = pic.path;   // the drawing's file is on the tablet
+        tablet.round();
+        QCOMPARE(tablet.drafts.keys(), QStringList{older.id});
+        QCOMPARE(tablet.drafts[older.id].content, QString("New words"));
+        QCOMPARE(tablet.drafts[older.id].attachments.size(), 1);
+        QCOMPARE(tablet.drafts[older.id].attachments[0].path, pic.path);
+    }
+
     void aCopyEditedElsewhereDuringTheRoundIsNotDeleted() {
         FakeHub hub;
         Device tablet(hub);
