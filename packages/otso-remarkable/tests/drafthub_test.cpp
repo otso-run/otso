@@ -510,6 +510,36 @@ private slots:
         QCOMPARE(tablet.drafts[older.id].attachments[0].path, pic.path);
     }
 
+    // The copy that stays already has the newest words, so nothing is written into it; another device deletes it just
+    // as the tablet is about to delete the other copy. That copy stays, so the draft isn't lost everywhere.
+    void theLastLiveCopyIsNotDeletedWhenTheOneThatStaysWentMeanwhile() {
+        FakeHub hub;
+        Device tablet(hub);
+        Draft older = article("New words");
+        older.id = "ABCDEF12-0000-4000-8000-000000000001";
+        Draft newer = older;
+        newer.id = "ABCDEF12-0000-4000-8000-000000000002";
+        newer.content = "Old words";
+        for (const auto &[d, created, changed] : {std::tuple{older, 1000, 3000}, std::tuple{newer, 2000, 2000}}) {
+            auto doc = std::make_unique<DraftDoc>();
+            doc->write(d, created);
+            if (changed != created) doc->write(d, changed);
+            hub.docs[d.id] = std::move(doc);
+        }
+        tablet.sync.key = [](const QString &id) { return id; };   // copies not matched yet
+        tablet.round();
+        tablet.sync.key = [](const QString &id) { return id.left(8).toUpper(); };
+        // Deleted after the round's listing and the tablet's own sends of it, before the other copy goes.
+        int reads = 0;
+        hub.meanwhile = [&](const QString &id) {
+            if (!(id == older.id && ++reads == 3) && id != newer.id) return false;
+            hub.docs[older.id]->markDeleted(4500);
+            return true;
+        };
+        tablet.round();
+        QVERIFY(!hub.docs[newer.id]->isDeleted());
+    }
+
     void aCopyEditedElsewhereDuringTheRoundIsNotDeleted() {
         FakeHub hub;
         Device tablet(hub);

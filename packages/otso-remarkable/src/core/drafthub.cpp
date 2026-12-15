@@ -583,6 +583,16 @@ void DraftHubSync::mergeCopy(std::shared_ptr<Round> round) {
         || touchedSince(keeper, round->started) || touchedSince(other, round->started)) { next(); return; }
     const Draft copy = round->latest[other];
     if (!step.write) {
+        // The copy that stays deleted on another device since this round listed it: the copies are left for the next
+        // round, so the last live one isn't deleted too.
+        m_hub->document(keeper, [this, round, keeper, other, copy, next, fail](QByteArray keeperBytes, std::optional<HubProblem> keeperProblem) {
+        if (m_cancelled) { round->done(round->result); return; }
+        if (keeperProblem) { fail(*keeperProblem); return; }
+        if (std::optional<DraftDoc> keeperOnHub = DraftDoc::load(keeperBytes); !keeperOnHub || keeperOnHub->isDeleted()) {
+            round->blocked << keeper;
+            next();
+            return;
+        }
         // A copy changed on another device since this round read it is left for the next round, which reads the
         // change first: its words aren't deleted unseen.
         m_hub->document(other, [this, round, keeper, other, copy, next, fail](QByteArray bytes, std::optional<HubProblem> problem) {
@@ -622,6 +632,7 @@ void DraftHubSync::mergeCopy(std::shared_ptr<Round> round) {
                 forget(other);
                 next();
             });
+        });
         });
         return;
     }
