@@ -61,7 +61,8 @@ object DraftDocs {
     }
 
     /** Each attachment's file in the folder, which also names it in the document. */
-    private fun files(draft: Draft): List<String> = DraftExport.paths(draft, "").attachments
+    /** Each attachment's file, the key that names it in a document. */
+    fun files(draft: Draft): List<String> = DraftExport.paths(draft, "").attachments
 
     /**
      * Changes [doc] to hold [draft], with the smallest edits: text changes become splices, and a meta key is only

@@ -18,6 +18,8 @@ class FakeHub : Transport {
     val requests = mutableListOf<String>()
     /** Merges of this draft fail, as when the connection drops mid-round. */
     var failing: String? = null
+    /** Runs once, before a draft is read or merged: another device's change landing while a round runs. */
+    var meanwhile: (suspend (String) -> Unit)? = null
 
     override suspend fun send(request: HttpRequest): HttpResponse {
         requests += "${request.method} ${path(request.url)}"
@@ -32,6 +34,7 @@ class FakeHub : Transport {
             return ok(request, obj("drafts" to JsonArray(list)).toString())
         }
         val id = parts[0].uppercase()
+        if (request.method == "GET" || request.method == "POST") meanwhile?.let { meanwhile = null; it(id) }
         val doc = docs[id]
         return when (request.method) {
             "GET" -> if (doc == null) HttpResponse(404, request.url) else HttpResponse(200, request.url, body = doc.save())
@@ -226,6 +229,34 @@ class DraftHubTest {
         assertEquals("New words", changes.saved.single { it.id == older.id }.content)
         assertTrue(DraftDocs.isDeleted(hub.docs[newer.id]!!))
         assertEquals("New words", DraftDocs.read(hub.docs[older.id]!!, older.id)!!.content)
+    }
+
+    @Test fun twoDevicesMakingCopiesOneAtOnceWriteTheWordsOnce() = blocking {
+        val hub = FakeHub()
+        val older = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Hello world", attachments = emptyList())
+        val newer = older.copy(id = "ABCDEF12-0000-4000-8000-000000000002", content = "Hello brave world")
+        hub.docs[older.id] = Document().also { DraftDocs.write(it, older, now = 1000) }
+        hub.docs[newer.id] = Document().also { DraftDocs.write(it, newer, now = 2000) }
+        val phone = device(hub)
+        val tablet = device(hub)
+        val onPhone = phone.sync(emptyList(), now = 3000).saved
+        val onTablet = tablet.sync(emptyList(), now = 3000).saved
+        // The phone makes the copies one while the tablet's round is under way.
+        hub.meanwhile = { phone.sync(onPhone, now = 4000) }
+        tablet.sync(onTablet, now = 5000)
+        assertEquals("Hello brave world", DraftDocs.read(hub.docs[older.id]!!, older.id)!!.content)
+        assertTrue(DraftDocs.isDeleted(hub.docs[newer.id]!!))
+    }
+
+    @Test fun anAdoptedCopyKeepsAPictureOnlyThisDeviceHas() = blocking {
+        val hub = FakeHub()
+        val theirs = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Edited on the tablet", attachments = emptyList())
+        device(hub).sync(listOf(theirs))
+        val picture = Attachment(id = "BBBBBBBB-0000-4000-8000-000000000000", data = byteArrayOf(4), filename = "b.png", mimeType = "image/png")
+        val mine = theirs.copy(id = "ABCDEF12-0000-4000-8000-0000000000AA", content = "Day one", attachments = listOf(picture))
+        val adopted = device(hub).sync(listOf(mine)).saved.single()
+        assertEquals("Edited on the tablet", adopted.content)
+        assertEquals(listOf(4.toByte()), adopted.attachments.single().data.toList())
     }
 
     @Test fun theNewestOfThreeCopiesWinsAndKeepsItsPictureBytes() = blocking {

@@ -291,7 +291,13 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
                 merge(targetId, doc)
             }
             keepDocument(targetId, doc)
-            val adopted = synchronized(doc) { DraftDocs.read(doc, targetId, mine) } ?: continue
+            val read = synchronized(doc) { DraftDocs.read(doc, targetId, mine) } ?: continue
+            // A picture or recording only this device has, not uploaded anywhere, stays with the draft: its bytes are
+            // only in this device's copy, which the hub's id replaces. The next round sends it to the hub.
+            val have = DraftDocs.files(read).toSet()
+            val onlyHere = DraftDocs.files(mine).zip(mine.attachments)
+                .filter { (file, a) -> file !in have && a.data.isNotEmpty() && a.remoteURL == null }.map { it.second }
+            val adopted = read.copy(attachments = read.attachments + onlyHere)
             // Either way neither id is sent or imported again this round; a refused change is tried on the next.
             handled += id
             handled += targetId
@@ -322,6 +328,11 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             val keeper = group.minWith(compareBy({ synchronized(document(it)) { DraftDocs.created(document(it)) } }, { it }))
             var kept = latest[keeper] ?: continue
             val keeperDoc = document(keeper)
+            // Another device may be making these copies one right now: with the hub's latest copy that stays, its
+            // change time shows when the newest words are already in it, so they aren't written in twice.
+            val fresh = hub.document(keeper)?.let { runCatching { Document.load(it) }.getOrNull() }
+            if (fresh != null) try { synchronized(keeperDoc) { keeperDoc.merge(fresh) } } finally { fresh.free() }
+            if (synchronized(keeperDoc) { DraftDocs.isDeleted(keeperDoc) }) continue
             val others = group.filter { it != keeper && latest[it]?.kind == kept.kind }.sorted()
             // The most recently changed copy's words win: picked before anything is written, since writing into the
             // copy that stays makes it the newest.
