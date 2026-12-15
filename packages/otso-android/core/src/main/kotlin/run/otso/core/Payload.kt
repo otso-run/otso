@@ -11,6 +11,9 @@ object Payload {
     private fun require(value: String, message: String) { if (value.isBlank()) throw OtsoException(message) }
 
     fun validate(d: Draft) {
+        // A photo added on another device reaches this one through the drafts hub without its bytes until it's uploaded.
+        if (d.attachments.any { it.remoteURL == null && it.data.isEmpty() })
+            throw OtsoException("A photo or recording on this draft was added on another device and isn’t uploaded yet. Publish from that device, or remove it here.")
         when (d.kind) {
             PostKind.NOTE -> require(d.content, "Write something before publishing.")
             PostKind.PHOTO -> if (d.attachments.none { !it.isAudio } && d.field("photo-url").isEmpty()) throw OtsoException("Add a photo first.")

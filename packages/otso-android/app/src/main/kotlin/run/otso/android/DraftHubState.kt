@@ -1,0 +1,231 @@
+package run.otso.android
+
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+import run.otso.core.Account
+import run.otso.core.Draft
+import run.otso.core.DraftDocs
+import run.otso.core.DraftHub
+import run.otso.core.DraftHubSignIn
+import run.otso.core.DraftHubSync
+import run.otso.core.LiveDraft
+import java.util.concurrent.TimeUnit
+
+/**
+ * Drafts through the person's own drafts hub (packages/otso-drafts-hub): every device keeps each draft as an
+ * Automerge document, changes merge instead of making copies, and a draft open on two devices updates live as
+ * either one types. It signs in with the site's token, so it never asks for a sign-in of its own. When it's on,
+ * the hub keeps the GitHub copy and this phone's own GitHub sync rests.
+ */
+class DraftHubState(
+    private val storage: Storage,
+    private val scope: CoroutineScope,
+    private val account: () -> Account?,
+    private val openDraft: () -> String?,
+    private val drafts: () -> List<Draft>,
+    /** Called after drafts were added, changed or removed from the hub. */
+    private val pulled: () -> Unit,
+) {
+    var url by mutableStateOf(storage.prefs.getString("draftHub", null))
+        private set
+    var syncing by mutableStateOf(false)
+        private set
+    var synced by mutableStateOf(storage.long("draftHubSynced"))
+        private set
+    var problem by mutableStateOf<String?>(null)
+        private set
+    /** The open draft is connected for live editing. */
+    var live by mutableStateOf(false)
+        private set
+
+    val isOn: Boolean get() = url != null && account() != null
+
+    private val http = OkHttpClient.Builder().pingInterval(30, TimeUnit.SECONDS).build()
+    private val main = Handler(Looper.getMainLooper())
+    private var engine: Pair<String, DraftHubSync>? = null
+    private var pending: Job? = null
+    private var again = false
+    private var events: WebSocket? = null
+    private var listening = false
+
+    private fun token(): String? = account()?.me?.let { storage.secrets.token(it) }
+
+    private fun hub(): DraftHubSync? {
+        val address = url ?: return null
+        engine?.let { if (it.first == address) return it.second }
+        return DraftHubSync(DraftHub(address, ::token), storage.draftDocs).also { engine = address to it }
+    }
+
+    fun setURL(value: String?) {
+        val next = value?.trim()?.ifEmpty { null }?.let(DraftHub::normalize)
+        if (next == url) return
+        storage.prefs.edit().apply { if (next == null) remove("draftHub") else putString("draftHub", next) }.apply()
+        url = next
+        problem = null
+        stopListening()
+        if (next != null) { schedule(); listen() }
+    }
+
+    /** A draft was deleted or published here. */
+    fun deleted(id: String) { if (isOn) hub()?.deleted(id) }
+
+    /** Syncs soon; several changes in a row make one pass. */
+    fun schedule(after: Long = 800) {
+        if (!isOn) return
+        if (syncing) { again = true; return }
+        pending?.cancel()
+        pending = scope.launch { delay(after); run() }
+    }
+
+    private suspend fun run() {
+        val sync = hub() ?: return
+        syncing = true
+        val local = drafts()
+        val open = openDraft()
+        try {
+            val changes = withContext(Dispatchers.IO) {
+                val result = sync.sync(local, open)
+                result.saved.forEach { storage.drafts.save(it) }
+                result.removed.forEach { storage.drafts.delete(it) }
+                result
+            }
+            problem = null
+            synced = System.currentTimeMillis().also { storage.setLong("draftHubSynced", it) }
+            if (changes.saved.isNotEmpty() || changes.removed.isNotEmpty()) pulled()
+        } catch (e: CancellationException) { throw e } catch (e: DraftHubSignIn) {
+            problem = e.message
+        } catch (e: Exception) {
+            problem = e.message ?: "Couldn’t reach the drafts hub."
+        } finally {
+            syncing = false
+        }
+        if (again) { again = false; schedule() }
+    }
+
+    // Every device hears when any draft changes, while the app is open.
+
+    fun listen() {
+        listening = true
+        if (!isOn || events != null) return
+        val auth = DraftHub(url!!, ::token)
+        val header = auth.authorization() ?: return
+        events = http.newWebSocket(Request.Builder().url(auth.eventsURL().replaceFirst("ws", "http")).header("Authorization", header).build(),
+            object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) { main.post { schedule(300) } }
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { main.post { retryListening(webSocket) } }
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { main.post { retryListening(webSocket) } }
+            })
+    }
+
+    private fun retryListening(socket: WebSocket) {
+        if (events !== socket) return
+        events = null
+        if (listening) main.postDelayed({ if (listening) listen() }, 15_000)
+    }
+
+    fun stopListening() {
+        listening = false
+        events?.close(1000, null)
+        events = null
+    }
+
+    /**
+     * Live editing for the draft open in the composer. [arrived] gets the draft as it reads after another device's
+     * change, on the main thread. Every call must come from the main thread.
+     */
+    fun connect(draft: Draft, current: () -> Draft, arrived: (Draft) -> Unit): Live? {
+        val sync = hub() ?: return null
+        if (!isOn) return null
+        return Live(sync, draft.id, current, arrived)
+    }
+
+    inner class Live(private val sync: DraftHubSync, private val id: String, private val current: () -> Draft, private val arrived: (Draft) -> Unit) {
+        private var socket: WebSocket? = null
+        private var open = true
+        private var delay = 1_000L
+        private val doc = sync.document(id)
+        private val session = LiveDraft(id, doc) { message -> socket?.send(message.toByteString()) }
+        private var started = false
+
+        // A new, empty draft only reaches the hub once something is typed into it.
+        init { if (!DraftDocs.isEmpty(doc) || !current().isBlank) start() }
+
+        private fun start() { started = true; connect() }
+
+        private fun connect() {
+            val hub = DraftHub(url ?: return, ::token)
+            val header = hub.authorization() ?: return
+            val request = Request.Builder().url(hub.socketURL(id).replaceFirst("ws", "http")).header("Authorization", header).build()
+            socket = http.newWebSocket(request, object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    main.post {
+                        if (socket !== webSocket) return@post
+                        delay = 1_000L
+                        live = true
+                        // What was typed while offline goes first.
+                        session.edit(current())
+                        session.connected()
+                    }
+                }
+                override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                    val data = bytes.toByteArray()
+                    main.post {
+                        if (socket !== webSocket) return@post
+                        // Typing not yet written goes in first, so the merge keeps it.
+                        val mine = current()
+                        session.edit(mine)
+                        session.receive(data, mine)?.let(arrived)
+                    }
+                }
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { main.post { dropped(webSocket, response?.code) } }
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { main.post { dropped(webSocket, null) } }
+            })
+        }
+
+        private fun dropped(webSocket: WebSocket, status: Int?) {
+            if (socket !== webSocket) return
+            socket = null
+            live = false
+            if (status == 401 || status == 403) { problem = DraftHubSignIn().message; return }
+            if (!open) return
+            main.postDelayed({ if (open && socket == null) connect() }, delay)
+            delay = (delay * 2).coerceAtMost(30_000)
+        }
+
+        /** A change typed here. */
+        fun edit(draft: Draft) {
+            if (!open) return
+            if (!started) { if (draft.isBlank) return; start() }
+            session.edit(draft)
+        }
+
+        fun close() {
+            if (!open) return
+            open = false
+            if (!started) return
+            session.edit(current())
+            val inSync = socket != null && session.inSync
+            socket?.close(1000, null)
+            socket = null
+            live = false
+            scope.launch(Dispatchers.IO) { runCatching { sync.keep(id, inSync) } }
+        }
+    }
+}

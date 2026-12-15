@@ -1,0 +1,222 @@
+package run.otso.core
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.automerge.Document
+import org.automerge.SyncState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.file.Files
+
+/** The hub's HTTP API, in memory, with Automerge doing the merging as the Durable Object does. */
+class FakeHub : Transport {
+    val docs = mutableMapOf<String, Document>()
+    var token = "t"
+    val requests = mutableListOf<String>()
+
+    override suspend fun send(request: HttpRequest): HttpResponse {
+        requests += "${request.method} ${path(request.url)}"
+        if (request.header("Authorization") != "Bearer $token") return HttpResponse(401, request.url)
+        val parts = path(request.url).removePrefix("/v1/drafts").trim('/').split('/').filter { it.isNotEmpty() }
+        if (parts.isEmpty()) {
+            val list = docs.map { (id, doc) ->
+                obj("id" to JsonPrimitive(id), "title" to JsonPrimitive(DraftDocs.read(doc, id)?.title.orEmpty()),
+                    "modified" to JsonPrimitive(DraftDocs.modified(doc)), "deleted" to JsonPrimitive(DraftDocs.isDeleted(doc)),
+                    "heads" to JsonArray(DraftDocs.heads(doc).map(::JsonPrimitive)))
+            }
+            return ok(request, obj("drafts" to JsonArray(list)).toString())
+        }
+        val id = parts[0].uppercase()
+        val doc = docs[id]
+        return when (request.method) {
+            "GET" -> if (doc == null) HttpResponse(404, request.url) else HttpResponse(200, request.url, body = doc.save())
+            "POST" -> {
+                val incoming = Document.load(request.body!!)
+                val target = docs.getOrPut(id) { Document() }
+                target.merge(incoming)
+                HttpResponse(200, request.url, body = target.save())
+            }
+            "DELETE" -> { doc?.let { DraftDocs.delete(it) }; HttpResponse(if (doc == null) 404 else 204, request.url) }
+            else -> HttpResponse(405, request.url)
+        }
+    }
+}
+
+class DraftHubTest {
+    private fun device(hub: FakeHub, token: String = "t") =
+        DraftHubSync(DraftHub("https://hub.example/v1/drafts/", { token }, hub), FileDraftDocStore(Files.createTempDirectory("docs").toFile()))
+
+    private val full = Draft(
+        id = "0A1B2C3D-0000-4000-8000-000000000001", kind = PostKind.ARTICLE, title = "Trip notes", content = "Day one 😀\n\nDay two",
+        target = "https://example.com/a", tags = "travel, notes", slug = "trip", visibility = "unlisted", channel = "blog",
+        syndication = listOf("https://bsky.app", "https://mastodon.example"), location = "geo:1,2", published = "2026-12-15T10:00:00-05:00",
+        remoteDraft = true, isHTML = false, fields = mapOf("rating" to "5", "summary" to "Short"),
+        legs = listOf(Leg(transitType = "train", operatorName = "Amtrak", number = "171", origin = "NYP", destination = "BOS")),
+        attachments = listOf(Attachment(id = "ABCDEF12-0000-4000-8000-000000000000", data = byteArrayOf(1, 2, 3), filename = "a.jpg",
+            mimeType = "image/jpeg", alt = "A view", remoteURL = "https://example.com/media/a.jpg")),
+        editURL = "https://example.com/posts/1", accountURL = "https://example.com/", modified = 1000,
+    )
+
+    @Test fun draftRoundTripsThroughItsDocument() {
+        val doc = Document()
+        assertTrue(DraftDocs.write(doc, full, now = 1000))
+        val read = DraftDocs.read(doc, full.id, full)!!
+        assertEquals(full, read)
+        assertFalse("writing the same draft again changes nothing", DraftDocs.write(doc, full, now = 2000))
+    }
+
+    @Test fun metaUsesTheMarkdownFileKeys() {
+        val meta = DraftDocs.meta(full)
+        assertEquals(listOf("target", "tags", "slug", "published", "visibility", "channel", "location", "syndicate-to", "post-status", "fields",
+            "legs", "attachments", "edits", "site"), meta.keys.toList())
+        assertEquals(JsonPrimitive("media/0a1b2c3d-abcdef12.jpg"), ((meta["attachments"] as JsonArray)[0] as JsonObject)["file"])
+    }
+
+    @Test fun anotherDevicesAttachmentKeepsItsAddressAndFileName() {
+        val doc = Document()
+        DraftDocs.write(doc, full)
+        val elsewhere = DraftDocs.read(doc, full.id)!!
+        assertEquals(0, elsewhere.attachments[0].data.size)
+        assertEquals("https://example.com/media/a.jpg", elsewhere.attachments[0].remoteURL)
+        assertTrue(elsewhere.attachments[0].id.startsWith("ABCDEF12"))
+        // Writing it back from that device leaves the attachment as it was.
+        assertFalse(DraftDocs.write(doc, elsewhere))
+    }
+
+    @Test fun anAttachmentStillOnAnotherDeviceCantBePublished() {
+        val doc = Document()
+        DraftDocs.write(doc, full.copy(attachments = full.attachments.map { it.copy(remoteURL = null) }))
+        val elsewhere = DraftDocs.read(doc, full.id)!!
+        assertTrue(assertFails<OtsoException> { Payload.validate(elsewhere) }.message!!.contains("another device"))
+    }
+
+    @Test fun simultaneousTypingMerges() {
+        val a = Document()
+        DraftDocs.write(a, full.copy(content = "Hello world"))
+        val b = a.fork()
+        DraftDocs.write(a, full.copy(content = "Hello brave world"))
+        DraftDocs.write(b, full.copy(content = "Hello world, again 😀"))
+        a.merge(b)
+        assertEquals("Hello brave world, again 😀", DraftDocs.read(a, full.id)!!.content)
+    }
+
+    @Test fun splicesNeverSplitAnEmoji() {
+        val doc = Document()
+        DraftDocs.write(doc, full.copy(content = "a😀b"))
+        DraftDocs.write(doc, full.copy(content = "a😃b"))
+        assertEquals("a😃b", DraftDocs.read(doc, full.id)!!.content)
+        DraftDocs.write(doc, full.copy(content = "😃b!"))
+        assertEquals("😃b!", DraftDocs.read(doc, full.id)!!.content)
+    }
+
+    @Test fun caretMovesWithTextInsertedBeforeIt() {
+        assertEquals(9, TextDiff.moveCaret("abc def", "abc XXdef", 7))
+        assertEquals(2, TextDiff.moveCaret("abc def", "abc defXX", 2))
+        assertEquals(3, TextDiff.moveCaret("abc def", "abc", 5))
+    }
+
+    @Test fun hubAddressIsNormalized() {
+        assertEquals("https://hub.example", DraftHub.normalize("hub.example/v1/drafts/"))
+        val hub = DraftHub("https://hub.example", { "t" })
+        assertEquals("wss://hub.example/v1/drafts/ABC/sync", hub.socketURL("ABC"))
+    }
+
+    @Test fun draftsReachEveryDeviceAndEditsMerge() = blocking {
+        val hub = FakeHub()
+        val phone = device(hub)
+        val tablet = device(hub)
+        val draft = full.copy(content = "First line")
+        assertEquals(DraftHubSync.Changes(emptyList(), emptyList()), phone.sync(listOf(draft)))
+
+        val arrived = tablet.sync(emptyList()).saved.single()
+        assertEquals("First line", arrived.content)
+
+        // Both change it before syncing again.
+        val phoneDraft = draft.copy(content = "First line\nfrom the phone")
+        val tabletDraft = arrived.copy(content = "Typed on the tablet: First line", title = "Trip")
+        tablet.sync(listOf(tabletDraft))
+        val onPhone = phone.sync(listOf(phoneDraft)).saved.single()
+        assertEquals("Typed on the tablet: First line\nfrom the phone", onPhone.content)
+        assertEquals("Trip", onPhone.title)
+        val onTablet = tablet.sync(listOf(tabletDraft)).saved.single()
+        assertEquals(onPhone.content, onTablet.content)
+
+        // Nothing changed: no merge request at all.
+        hub.requests.clear()
+        assertEquals(DraftHubSync.Changes(emptyList(), emptyList()), phone.sync(listOf(onPhone)))
+        assertEquals(listOf("GET /v1/drafts"), hub.requests)
+    }
+
+    @Test fun deletionsReachEveryDeviceUnlessChangedSince() = blocking {
+        val hub = FakeHub()
+        val phone = device(hub)
+        val tablet = device(hub)
+        phone.sync(listOf(full))
+        val copy = tablet.sync(emptyList()).saved.single()
+
+        phone.deleted(full.id)
+        phone.sync(emptyList())
+        assertTrue(DraftDocs.isDeleted(hub.docs.getValue(full.id)))
+        assertEquals(listOf(full.id), tablet.sync(listOf(copy)).removed)
+
+        // A deleted draft that was changed on another device in the meantime comes back everywhere.
+        val other = full.copy(id = "0A1B2C3D-0000-4000-8000-000000000002")
+        phone.sync(listOf(other))
+        val otherOnTablet = tablet.sync(emptyList()).saved.single()
+        phone.deleted(other.id)
+        phone.sync(emptyList())
+        val kept = tablet.sync(listOf(otherOnTablet.copy(content = "Still writing"))).saved
+        assertTrue(kept.isEmpty() || kept.single().content == "Still writing")
+        assertFalse(DraftDocs.isDeleted(hub.docs.getValue(other.id)))
+        assertEquals("Still writing", phone.sync(emptyList()).saved.single().content)
+    }
+
+    @Test fun theOpenDraftIsLeftToTheLiveSession() = blocking {
+        val hub = FakeHub()
+        val phone = device(hub)
+        phone.sync(listOf(full), open = full.id)
+        assertTrue(hub.docs.isEmpty())
+    }
+
+    @Test fun refusedTokenAsksToSignIn() = blocking {
+        val hub = FakeHub()
+        assertFails<DraftHubSignIn> { blocking { device(hub, token = "old").sync(listOf(full)) } }
+        Unit
+    }
+
+    @Test fun liveSessionsSeeEachOthersTyping() {
+        // The hub's side: one document, a sync state per socket, relaying as the Durable Object does.
+        val room = Document()
+        val states = mutableMapOf<String, SyncState>()
+        val sessions = mutableMapOf<String, LiveDraft>()
+        val latest = mutableMapOf<String, Draft?>()
+        fun relay(from: String) {
+            for ((peer, state) in states) {
+                while (true) {
+                    val message = room.generateSyncMessage(state).orElse(null) ?: break
+                    latest[peer] = sessions.getValue(peer).receive(message, latest[peer]) ?: latest[peer]
+                }
+            }
+        }
+        fun connect(name: String, doc: Document) {
+            states[name] = SyncState()
+            sessions[name] = LiveDraft(full.id, doc) { message -> room.receiveSyncMessage(states.getValue(name), message); relay(name) }
+            sessions.getValue(name).connected()
+            relay(name)
+        }
+        val phoneDoc = Document()
+        DraftDocs.write(phoneDoc, full.copy(content = "Dictated"))
+        connect("phone", phoneDoc)
+        connect("tablet", Document())
+        assertEquals("Dictated", latest["tablet"]?.content)
+
+        sessions.getValue("tablet").edit(latest.getValue("tablet")!!.copy(content = "Typed. Dictated"))
+        assertEquals("Typed. Dictated", latest["phone"]?.content)
+        sessions.getValue("phone").edit(latest.getValue("phone")!!.copy(content = "Typed. Dictated more"))
+        assertEquals("Typed. Dictated more", latest["tablet"]?.content)
+        assertTrue(sessions.getValue("phone").inSync)
+    }
+}
