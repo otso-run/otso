@@ -16,6 +16,8 @@ class FakeHub : Transport {
     val docs = mutableMapOf<String, Document>()
     var token = "t"
     val requests = mutableListOf<String>()
+    /** Merges of this draft fail, as when the connection drops mid-round. */
+    var failing: String? = null
 
     override suspend fun send(request: HttpRequest): HttpResponse {
         requests += "${request.method} ${path(request.url)}"
@@ -34,6 +36,7 @@ class FakeHub : Transport {
         return when (request.method) {
             "GET" -> if (doc == null) HttpResponse(404, request.url) else HttpResponse(200, request.url, body = doc.save())
             "POST" -> {
+                if (id == failing) return HttpResponse(503, request.url)
                 val incoming = Document.load(request.body!!)
                 val target = docs.getOrPut(id) { Document() }
                 target.merge(incoming)
@@ -172,6 +175,58 @@ class DraftHubTest {
         assertTrue(kept.isEmpty() || kept.single().content == "Still writing")
         assertFalse(DraftDocs.isDeleted(hub.docs.getValue(other.id)))
         assertEquals("Still writing", phone.sync(emptyList()).saved.single().content)
+    }
+
+    @Test fun aCopyThatIsBehindNeverUndoesOtherDevicesEdits() = blocking {
+        val hub = FakeHub()
+        val phone = device(hub)
+        val tablet = device(hub)
+        val draft = full.copy(content = "One")
+        phone.sync(listOf(draft))
+        val onTablet = tablet.sync(emptyList()).saved.single()
+        tablet.sync(listOf(onTablet.copy(content = "One two")))
+
+        // The phone's copy changed while the round ran, so the app turns the merged draft away...
+        val refused = phone.sync(listOf(draft)) { false }
+        assertTrue(refused.saved.isEmpty())
+        // ...and the next round, still with the old copy, merges again instead of undoing "two".
+        val merged = phone.sync(listOf(draft.copy(content = "Zero. One"))).saved.single()
+        assertEquals("Zero. One two", merged.content)
+        assertEquals("Zero. One two", DraftDocs.read(hub.docs.getValue(draft.id), draft.id)!!.content)
+    }
+
+    @Test fun draftsMergedBeforeAFailureAreKept() = blocking {
+        val hub = FakeHub()
+        val phone = device(hub)
+        val tablet = device(hub)
+        val first = full.copy(content = "First")
+        val second = full.copy(id = "0A1B2C3D-0000-4000-8000-000000000002", content = "Second")
+        phone.sync(listOf(first, second))
+        val copies = tablet.sync(emptyList()).saved.associateBy { it.id }
+        tablet.sync(listOf(copies.getValue(first.id).copy(content = "First, edited"), copies.getValue(second.id)))
+
+        hub.failing = second.id
+        val applied = mutableListOf<Draft>()
+        assertFails<OtsoException> { blocking { phone.sync(listOf(first, second.copy(content = "Second, edited"))) { applied += (it as DraftHubSync.Change.Save).draft; true } } }
+        assertEquals("First, edited", applied.single().content)
+
+        hub.failing = null
+        phone.sync(listOf(applied.single(), second.copy(content = "Second, edited")))
+        assertEquals("First, edited", DraftDocs.read(hub.docs.getValue(first.id), first.id)!!.content)
+        assertEquals("Second, edited", DraftDocs.read(hub.docs.getValue(second.id), second.id)!!.content)
+    }
+
+    @Test fun openingADraftBringsInWhatOtherDevicesWrote() = blocking {
+        val hub = FakeHub()
+        val phone = device(hub)
+        val tablet = device(hub)
+        phone.sync(listOf(full.copy(content = "Start")))
+        val onTablet = tablet.sync(emptyList()).saved.single()
+        tablet.sync(listOf(onTablet.copy(content = "Start, from the tablet")))
+        // The tablet's change reached the phone's document, but not yet its copy of the draft.
+        phone.sync(listOf(full.copy(content = "Start"))) { false }
+        val opened = phone.open(full.copy(content = "Typed: Start"))
+        assertEquals("Typed: Start, from the tablet", opened?.content)
     }
 
     @Test fun theOpenDraftIsLeftToTheLiveSession() = blocking {

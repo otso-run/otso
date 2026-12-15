@@ -100,15 +100,11 @@ class DraftHubState(
         val local = drafts()
         val open = openDraft()
         try {
-            val changes = withContext(Dispatchers.IO) {
-                val result = sync.sync(local, open)
-                result.saved.forEach { storage.drafts.save(it) }
-                result.removed.forEach { storage.drafts.delete(it) }
-                result
+            withContext(Dispatchers.IO) {
+                sync.sync(local, open) { change -> withContext(Dispatchers.Main) { apply(change) } }
             }
             problem = null
             synced = System.currentTimeMillis().also { storage.setLong("draftHubSynced", it) }
-            if (changes.saved.isNotEmpty() || changes.removed.isNotEmpty()) pulled()
         } catch (e: CancellationException) { throw e } catch (e: DraftHubSignIn) {
             problem = e.message
         } catch (e: Exception) {
@@ -117,6 +113,23 @@ class DraftHubState(
             syncing = false
         }
         if (again) { again = false; schedule() }
+    }
+
+    /**
+     * Makes one change from the hub on this phone, unless the draft changed here while the round ran or is open in
+     * the composer. Then it waits, and the next round merges again.
+     */
+    private fun apply(change: DraftHubSync.Change): Boolean {
+        if (openDraft()?.uppercase() == change.id.uppercase()) return false
+        val stored = runCatching { storage.drafts.load() }.getOrElse { return false }
+        val current = stored.firstOrNull { it.id.uppercase() == change.id.uppercase() }
+        if (current != change.previous) return false
+        when (change) {
+            is DraftHubSync.Change.Save -> storage.drafts.save(change.draft)
+            is DraftHubSync.Change.Remove -> storage.drafts.delete(change.previous.id)
+        }
+        pulled()
+        return true
     }
 
     // Every device hears when any draft changes, while the app is open.
@@ -167,7 +180,12 @@ class DraftHubState(
         // A new, empty draft only reaches the hub once something is typed into it.
         init { if (!DraftDocs.isEmpty(doc) || !current().isBlank) start() }
 
-        private fun start() { started = true; connect() }
+        private fun start() {
+            started = true
+            // Edits made here while away go in, and what other devices wrote since comes back.
+            sync.open(current())?.let(arrived)
+            connect()
+        }
 
         private fun connect() {
             val hub = DraftHub(url ?: return, ::token)
