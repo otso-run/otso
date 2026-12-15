@@ -383,26 +383,33 @@ public final class DraftHubSync {
                   var kept = latest[keeper] else { continue }
             let keeperDoc = document(keeper)
             let others = group.filter { $0 != keeper }.sorted(by: { $0.uuidString < $1.uuidString })
-            // The newest copy that differs, judged by each copy's own last change before anything is rewritten.
+            // The newest copy, judged by each copy's own last change before anything is rewritten. It only needs
+            // writing when it says something different from the one that stays.
             let keptChanged = DraftDocs.modified(keeperDoc)
-            let newer = others.compactMap { other -> (copy: Draft, changed: Int64)? in
+            let newest = others.compactMap { other -> (copy: Draft, changed: Int64)? in
                 guard var copy = latest[other], copy.kind == kept.kind else { return nil }
                 copy.id = keeper
                 copy.original = kept.original
                 let changed = DraftDocs.modified(document(other))
-                return DraftDocs.fingerprint(copy) != DraftDocs.fingerprint(kept) && changed > keptChanged ? (copy, changed) : nil
+                return changed > keptChanged ? (copy, changed) : nil
             }.max(by: { $0.changed < $1.changed })
-            if let newer {
+            if let newer = newest, DraftDocs.fingerprint(newer.copy) != DraftDocs.fingerprint(kept) {
                 try DraftDocs.write(keeperDoc, newer.copy, now: now)
                 try await merge(keeper, keeperDoc)
                 keepDocument(keeper, keeperDoc)
-                // Photos and recordings added on this device live only in the copies' files here, which go below.
+                // Photos and recordings added on this device live only in the copies' files here, which go below:
+                // each file takes the bytes any copy has for it.
                 var local = newer.copy
                 for source in [kept] + others.compactMap({ latest[$0] }) {
                     var mine = source
                     mine.id = keeper
-                    let have = Set(DraftDocs.files(local))
-                    local.attachments += zip(DraftDocs.files(mine), mine.attachments).filter { !have.contains($0.0) && !$0.1.data.isEmpty }.map(\.1)
+                    for (file, attachment) in zip(DraftDocs.files(mine), mine.attachments) where !attachment.data.isEmpty {
+                        if let at = DraftDocs.files(local).firstIndex(of: file) {
+                            if local.attachments[at].data.isEmpty { local.attachments[at].data = attachment.data }
+                        } else {
+                            local.attachments.append(attachment)
+                        }
+                    }
                 }
                 // The copies only go once the one that stays holds the newest version.
                 guard let next = DraftDocs.read(keeperDoc, id: keeper, local: local), apply(.save(next, previous: kept)) else { continue }
