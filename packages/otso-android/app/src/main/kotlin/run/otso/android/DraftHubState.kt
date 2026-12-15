@@ -177,8 +177,11 @@ class DraftHubState(
         /** Made once the draft reaches the hub, from the document as the composer then shows it. */
         private var session: LiveDraft? = null
 
-        // A new, empty draft only reaches the hub once something is typed into it.
-        init { if (!DraftDocs.isEmpty(doc) || !current().isBlank) start() }
+        private val initial = current()
+
+        // A new, empty draft, or a post opened for editing but not yet changed, only reaches the hub once something
+        // is typed into it.
+        init { if (!DraftDocs.isEmpty(doc) || (!initial.isBlank && storage.drafts.load().any { it.id == id })) start() }
 
         private fun start() {
             // Edits made here while away go in, and what other devices wrote since comes back.
@@ -243,7 +246,7 @@ class DraftHubState(
         /** A change typed here. */
         fun edit(draft: Draft) {
             if (!open) return
-            if (session == null) { if (draft.isBlank) return; start() }
+            if (session == null) { if (draft.isBlank || draft == initial) return; start() }
             write(draft)
         }
 
