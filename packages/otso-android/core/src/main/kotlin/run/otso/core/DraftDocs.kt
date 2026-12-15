@@ -67,10 +67,10 @@ object DraftDocs {
      * Changes [doc] to hold [draft], with the smallest edits: text changes become splices, and a meta key is only
      * written when its value differs. Returns true when anything changed.
      *
-     * A deleted draft only comes back when [draft] changes something, or when [revive] says so: an open composer
-     * saving the very contents another device deleted must not undo that deletion.
+     * A deleted draft only comes back when [draft] changes something: an open composer saving the very contents
+     * another device deleted must not undo that deletion.
      */
-    fun write(doc: Document, draft: Draft, now: Long = System.currentTimeMillis(), revive: Boolean = false): Boolean {
+    fun write(doc: Document, draft: Draft, now: Long = System.currentTimeMillis()): Boolean {
         var changed = false
         doc.startTransaction().use { tx ->
             fun scalar(key: String, value: String) {
@@ -88,12 +88,22 @@ object DraftDocs {
             for (key in current.keys - wanted.keys) { tx.delete(metaId, key); changed = true }
             for ((key, value) in wanted) if (current[key] != value) { put(tx, metaId, key, value); changed = true }
 
-            if ((changed || revive) && tx.get(root, "deleted").orElse(null).let { it is AmValue.Bool && it.value }) { tx.set(root, "deleted", false); changed = true }
+            if (changed && tx.get(root, "deleted").orElse(null).let { it is AmValue.Bool && it.value }) { tx.set(root, "deleted", false); changed = true }
             if (tx.get(root, "created").orElse(null) == null) { tx.set(root, "created", NewValue.integer(now)); changed = true }
             if (changed) tx.set(root, "modified", NewValue.integer(now))
             if (changed) tx.commit() else tx.rollback()
         }
         return changed
+    }
+
+    /** Brings a deleted draft back exactly as the document holds it, other devices' last edits included. */
+    fun revive(doc: Document, now: Long = System.currentTimeMillis()) {
+        if (!isDeleted(doc)) return
+        doc.startTransaction().use { tx ->
+            tx.set(root, "deleted", false)
+            tx.set(root, "modified", NewValue.integer(now))
+            tx.commit()
+        }
     }
 
     /** Marks the draft deleted, as the hub does for DELETE. Its history stays. */

@@ -12,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -76,6 +77,10 @@ class DraftHubState(
     fun setURL(value: String?) {
         val next = value?.trim()?.ifEmpty { null }?.let(DraftHub::normalize)
         if (next == url) return
+        if (next != null && next.toHttpUrlOrNull()?.takeIf { it.scheme == "https" || it.scheme == "http" } == null) {
+            problem = "That isn’t a web address the phone can reach."
+            return
+        }
         storage.prefs.edit().apply { if (next == null) remove("draftHub") else putString("draftHub", next) }.apply()
         url = next
         problem = null
@@ -139,7 +144,10 @@ class DraftHubState(
         if (!isOn || events != null) return
         val auth = DraftHub(url!!, ::token)
         val header = auth.authorization() ?: return
-        events = http.newWebSocket(Request.Builder().url(auth.eventsURL().replaceFirst("ws", "http")).header("Authorization", header).build(),
+        // An address saved by an older version may not parse: that is a settings problem, not a crash.
+        val request = runCatching { Request.Builder().url(auth.eventsURL().replaceFirst("ws", "http")).header("Authorization", header).build() }
+            .getOrElse { problem = "The drafts hub address isn’t valid."; return }
+        events = http.newWebSocket(request,
             object : WebSocketListener() {
                 override fun onMessage(webSocket: WebSocket, text: String) { main.post { schedule(300) } }
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { main.post { retryListening(webSocket) } }
@@ -196,7 +204,8 @@ class DraftHubState(
         private fun connect() {
             val hub = DraftHub(url ?: return, ::token)
             val header = hub.authorization() ?: return
-            val request = Request.Builder().url(hub.socketURL(id).replaceFirst("ws", "http")).header("Authorization", header).build()
+            val request = runCatching { Request.Builder().url(hub.socketURL(id).replaceFirst("ws", "http")).header("Authorization", header).build() }
+                .getOrElse { problem = "The drafts hub address isn’t valid."; return }
             socket = http.newWebSocket(request, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     main.post {

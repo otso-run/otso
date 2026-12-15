@@ -177,6 +177,24 @@ class DraftHubTest {
         assertEquals("Still writing", phone.sync(emptyList()).saved.single().content)
     }
 
+    @Test fun aDraftKeptAfterAnotherDeviceDeletedItKeepsThatDevicesLastEdits() = blocking {
+        val hub = FakeHub()
+        val phone = device(hub)
+        val tablet = device(hub)
+        phone.sync(listOf(full))
+        val copy = tablet.sync(emptyList()).saved.single()
+        // The phone adds a paragraph, then deletes the draft.
+        phone.sync(listOf(full.copy(content = full.content + "\n\nDay three")))
+        phone.deleted(full.id)
+        phone.sync(emptyList())
+        // The tablet, behind, had changed only the title.
+        tablet.sync(listOf(copy.copy(title = "Trip notes, final")))
+        val kept = DraftDocs.read(hub.docs.getValue(full.id), full.id)!!
+        assertFalse(DraftDocs.isDeleted(hub.docs.getValue(full.id)))
+        assertEquals("Trip notes, final", kept.title)
+        assertEquals(full.content + "\n\nDay three", kept.content)
+    }
+
     @Test fun aCopyThatIsBehindNeverUndoesOtherDevicesEdits() = blocking {
         val hub = FakeHub()
         val phone = device(hub)

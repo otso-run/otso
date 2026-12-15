@@ -210,7 +210,7 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
                         continue
                     }
                     // Changed here after another device deleted it: keep it, everywhere.
-                    synchronized(doc) { DraftDocs.write(doc, draft, now, revive = true) }
+                    synchronized(doc) { DraftDocs.revive(doc, now) }
                     merge(id, doc)
                 }
             }
