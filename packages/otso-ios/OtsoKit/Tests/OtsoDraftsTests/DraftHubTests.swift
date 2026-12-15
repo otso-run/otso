@@ -308,6 +308,20 @@ final class DraftHubTests: XCTestCase {
         XCTAssertTrue(texts.contains("Older copy"))
     }
 
+    func testAnAdoptedCopyKeepsAPhotoOnlyThisDeviceHas() async throws {
+        let hub = FakeHub()
+        let tablet = device(hub), phone = device(hub)
+        let onTablet = importedCopy(copy(full) { $0.content = "Edited on the tablet" }, "-1111-4111-8111-111111111111")
+        _ = try await tablet.sync([onTablet])
+        var photo = Attachment(data: Data([4]), filename: "b.png", mimeType: "image/png")
+        photo.id = UUID(uuidString: "BBBBBBBB-0000-4000-8000-000000000000")!
+        let onPhone = importedCopy(copy(full) { $0.attachments.append(photo) }, "-2222-4222-8222-222222222222")
+        let changes = try await phone.sync([onPhone])
+        let adopted = try XCTUnwrap(changes.saved.first)
+        XCTAssertEqual(adopted.content, "Edited on the tablet")
+        XCTAssertEqual(adopted.attachments.map(\.data), [Data([1, 2, 3]), Data([4])])
+    }
+
     func testCopiesAlreadyOnTheHubBecomeOne() async throws {
         let hub = FakeHub()
         let phone = device(hub)

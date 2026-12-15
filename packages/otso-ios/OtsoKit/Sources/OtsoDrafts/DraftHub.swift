@@ -358,8 +358,13 @@ public final class DraftHubSync {
             guard !DraftDocs.isDeleted(doc) else { continue }
             var mine = draft
             mine.id = target.id
-            guard let theirs = DraftDocs.read(doc, id: target.id, local: mine) else { continue }
+            guard var theirs = DraftDocs.read(doc, id: target.id, local: mine) else { continue }
             if DraftDocs.fingerprint(mine) != DraftDocs.fingerprint(theirs) {
+                // A photo or recording only this device has, not uploaded anywhere, stays with the draft: its bytes
+                // are only in this device's copy, which the hub's id replaces.
+                let have = Set(DraftDocs.files(theirs))
+                theirs.attachments += zip(DraftDocs.files(mine), mine.attachments)
+                    .filter { !have.contains($0.0) && !$0.1.data.isEmpty && $0.1.remoteURL == nil }.map(\.1)
                 try DraftDocs.write(doc, mine, now: now)
                 try DraftDocs.write(doc, theirs, now: now)
                 try await merge(target.id, doc)
