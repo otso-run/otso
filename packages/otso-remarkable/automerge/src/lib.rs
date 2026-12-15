@@ -217,13 +217,71 @@ fn update_map(doc: &mut AutoCommit, obj: &ObjId, wanted: &Map<String, Json>) -> 
         if current.get(key) == Some(value) {
             continue;
         }
-        if let Json::Object(entries) = value {
-            if let Some((Value::Object(ObjType::Map), child)) = doc.get(obj, key.as_str())? {
+        match (value, doc.get(obj, key.as_str())?) {
+            (Json::Object(entries), Some((Value::Object(ObjType::Map), child))) => {
                 changed |= update_map(doc, &child, entries)?;
                 continue;
             }
+            (Json::Array(items), Some((Value::Object(ObjType::List), child))) if keyed(items).is_some() => {
+                changed |= update_list(doc, &child, items)?;
+                continue;
+            }
+            _ => {}
         }
         put(doc, obj, Place::Key(key), value)?;
+        changed = true;
+    }
+    Ok(changed)
+}
+
+/// The `file` of each entry, when every entry is a map with a distinct one, as in `attachments`.
+fn keyed(items: &[Json]) -> Option<Vec<&str>> {
+    let keys: Option<Vec<&str>> = items.iter().map(|item| item.get("file").and_then(Json::as_str)).collect();
+    let keys = keys?;
+    let distinct: std::collections::HashSet<&str> = keys.iter().copied().collect();
+    (distinct.len() == keys.len()).then_some(keys)
+}
+
+/// Makes the list at `obj` hold `wanted`, a list of maps told apart by `file` (pictures and drawings). Entries
+/// are changed in place, removed or inserted one by one rather than the list being replaced, so two devices
+/// changing or adding different pictures at the same time both keep their change.
+fn update_list(doc: &mut AutoCommit, obj: &ObjId, wanted: &[Json]) -> Result<bool, automerge::AutomergeError> {
+    let keys = keyed(wanted).unwrap_or_default();
+    let file_at = |doc: &AutoCommit, i: usize| -> Option<String> {
+        match doc.get(obj, i).ok().flatten() {
+            Some((Value::Object(ObjType::Map), id)) => match doc.get(&id, "file").ok().flatten() {
+                Some((Value::Scalar(s), _)) => match s.as_ref() { ScalarValue::Str(t) => Some(t.to_string()), _ => None },
+                _ => None,
+            },
+            _ => None,
+        }
+    };
+    let mut changed = false;
+    // Entries that are gone, or that aren't maps with a file, or repeat one seen before.
+    let mut seen = std::collections::HashSet::new();
+    let mut i = 0;
+    while i < doc.length(obj) {
+        match file_at(doc, i) {
+            Some(file) if keys.contains(&file.as_str()) && seen.insert(file.clone()) => i += 1,
+            _ => {
+                doc.delete(obj, i)?;
+                changed = true;
+            }
+        }
+    }
+    // What is left is in the list's order; walk the wanted order, moving (delete + insert) only what's out of place.
+    for (i, (item, key)) in wanted.iter().zip(&keys).enumerate() {
+        let here = file_at(doc, i);
+        if here.as_deref() == Some(*key) {
+            if let (Json::Object(entries), Some((Value::Object(ObjType::Map), child))) = (item, doc.get(obj, i)?) {
+                changed |= update_map(doc, &child, entries)?;
+            }
+            continue;
+        }
+        if let Some(at) = (i + 1..doc.length(obj)).find(|&j| file_at(doc, j).as_deref() == Some(*key)) {
+            doc.delete(obj, at)?;
+        }
+        put(doc, obj, Place::Index(i), item)?;
         changed = true;
     }
     Ok(changed)
