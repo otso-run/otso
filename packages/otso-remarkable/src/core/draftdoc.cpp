@@ -82,7 +82,8 @@ static QStringList strings(const QJsonValue &v) {
 // from the 8 characters that name it in the file, so the same picture keeps the same id everywhere.
 static QString attachmentId(const QString &file) {
     const QString name = file.section('/', -1).section('.', 0, 0);
-    const QString suffix = name.section('-', -1).toUpper();
+    // Its case is kept: the draft's text and fields name the picture by these characters, and match exactly.
+    const QString suffix = name.section('-', -1);
     return suffix.size() == 8 ? suffix + "-0000-4000-8000-000000000000" : suffix;
 }
 

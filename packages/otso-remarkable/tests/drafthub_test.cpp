@@ -209,6 +209,42 @@ private slots:
         QCOMPARE(tablet.round().saved.size(), 1);
     }
 
+    void aDraftSavedDuringARoundIsNotTakenBack() {
+        FakeHub hub;
+        Device a(hub);
+        const Draft v1 = article("First");
+        a.drafts[v1.id] = v1;
+        a.round();
+        // A round starts with the tablet's copy as it was, and while it waits on the hub the composer opens
+        // the draft and saves newer text.
+        std::optional<DraftHubSync::Result> result;
+        a.sync.sync(a.drafts.values(), QString(), [](const DraftHubSync::Change &) { return false; },
+                    [&](DraftHubSync::Result r) { result = r; });
+        Draft v2 = v1;
+        v2.content = "First, then second";
+        a.sync.open(v1, 3000);
+        DraftDoc &doc = a.sync.document(v1.id);
+        doc.write(v2, 4000);
+        a.sync.keep(v1.id, false, doc.save());
+        QTRY_VERIFY(result.has_value());
+        QCOMPARE(a.sync.document(v1.id).read(v1.id)->content, v2.content);
+    }
+
+    void picturesFromOtherDevicesKeepTheirKeys() {
+        DraftDoc doc;
+        Draft d = article("![a drawing](otso-attachment:ab12cd34)");
+        Attachment pic;
+        pic.id = "ab12cd34-1111-4111-8111-111111111111";
+        pic.mimeType = "image/png";
+        pic.filename = "drawing-ab12cd34.png";
+        pic.remoteUrl = QUrl("https://example.com/media/drawing-ab12cd34.png");
+        d.attachments << pic;
+        QVERIFY(doc.write(d, 1000));
+        const Draft back = *doc.read(d.id);
+        QCOMPARE(back.attachments.size(), 1);
+        QVERIFY(back.attachments[0].id.startsWith("ab12cd34"));
+    }
+
     void theOpenDraftIsLeftToTheLiveSession() {
         FakeHub hub;
         Device tablet(hub);

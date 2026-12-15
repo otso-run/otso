@@ -95,6 +95,12 @@ private:
     DraftHubClient *m_hub;
     DraftDocStore *m_store;
     std::map<QString, std::unique_ptr<DraftDoc>> m_docs;
+    // When the composer last opened, saved or deleted each draft, on a counter rounds start from: a round
+    // leaves alone a draft touched after it began, since its copy of that draft is out of date.
+    void touch(const QString &id) { m_touched[id.toUpper()] = ++m_clock; }
+    bool touchedSince(const QString &id, quint64 start) const { return m_touched.value(id.toUpper()) > start; }
+    quint64 m_clock = 0;
+    QMap<QString, quint64> m_touched;
 };
 
 // Live editing of the draft open in the composer: Automerge sync messages over the draft's socket to the

@@ -153,6 +153,7 @@ DraftDoc &DraftHubSync::document(const QString &id) {
 }
 
 std::optional<Draft> DraftHubSync::open(const Draft &draft, qint64 now) {
+    touch(draft.id);
     DraftDoc &doc = document(draft.id);
     absorb(draft.id, doc, draft, now);
     std::optional<Draft> next = doc.read(draft.id, &draft);
@@ -161,13 +162,14 @@ std::optional<Draft> DraftHubSync::open(const Draft &draft, qint64 now) {
 }
 
 void DraftHubSync::keep(const QString &id, bool inSync, const QByteArray &base) {
+    touch(id);
     DraftDoc &doc = document(id);
     m_store->save(id, doc.save());
     m_store->setBase(id, base);
     if (inSync) m_store->setSynced(id, headSet(doc));
 }
 
-void DraftHubSync::deleted(const QString &id) { m_store->setPendingDelete(id.toUpper(), true); }
+void DraftHubSync::deleted(const QString &id) { touch(id); m_store->setPendingDelete(id.toUpper(), true); }
 
 // Writes the tablet's copy into the document as edits against the base, so a copy that is behind never
 // undoes what other devices wrote. Returns true when it changed anything.
@@ -209,6 +211,7 @@ struct DraftHubSync::Round {
     QMap<QString, DraftHubClient::Summary> remote;
     int phase = 0, index = 0;
     qint64 now = 0;
+    quint64 started = 0;
 };
 
 void DraftHubSync::sync(const QList<Draft> &drafts, const QString &open, Apply apply, std::function<void(Result)> done) {
@@ -219,6 +222,7 @@ void DraftHubSync::sync(const QList<Draft> &drafts, const QString &open, Apply a
     round->done = std::move(done);
     round->pending = m_store->pendingDeletes();
     round->now = QDateTime::currentMSecsSinceEpoch();
+    round->started = m_clock;
     step(round);
 }
 
@@ -256,7 +260,8 @@ void DraftHubSync::step(std::shared_ptr<Round> round) {
     if (round->phase == 2) {
         if (round->index >= round->localIds.size()) { round->phase = 3; round->index = 0; step(round); return; }
         const QString id = round->localIds[round->index];
-        if (id == round->open) { next(); return; }
+        // Open in the composer, or opened, saved or deleted since the round began: the round's copy is stale.
+        if (id == round->open || touchedSince(id, round->started)) { next(); return; }
         const Draft draft = round->local[id];
         DraftDoc &doc = document(id);
         const QSet<QString> before = headSet(doc);
@@ -297,7 +302,7 @@ void DraftHubSync::step(std::shared_ptr<Round> round) {
         while (round->index < round->remoteIds.size()) {
             const QString id = round->remoteIds[round->index];
             const auto &s = round->remote[id];
-            if (round->local.contains(id) || id == round->open || round->pending.contains(id) || s.deleted) { round->index++; continue; }
+            if (round->local.contains(id) || id == round->open || touchedSince(id, round->started) || round->pending.contains(id) || s.deleted) { round->index++; continue; }
             m_hub->document(id, [this, round, id, fail, next](QByteArray bytes, std::optional<HubProblem> problem) {
                 if (problem) { fail(*problem); return; }
                 std::optional<DraftDoc> fetched = DraftDoc::load(bytes);
