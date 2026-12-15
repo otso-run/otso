@@ -309,23 +309,31 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             val keeper = group.minWith(compareBy({ synchronized(document(it)) { DraftDocs.created(document(it)) } }, { it }))
             var kept = latest[keeper] ?: continue
             val keeperDoc = document(keeper)
-            for (other in group.sorted()) {
-                if (other == keeper) continue
-                val copy = latest[other] ?: continue
-                if (copy.kind != kept.kind) continue
-                val asKept = copy.copy(id = keeper, original = kept.original)
-                val newer = synchronized(document(other)) { DraftDocs.modified(document(other)) } > synchronized(keeperDoc) { DraftDocs.modified(keeperDoc) }
-                if (DraftDocs.fingerprint(asKept) != DraftDocs.fingerprint(kept) && newer) {
+            val others = group.filter { it != keeper && latest[it]?.kind == kept.kind }.sorted()
+            // The most recently changed copy's words win: picked before anything is written, since writing into the
+            // copy that stays makes it the newest.
+            val modified = others.associateWith { synchronized(document(it)) { DraftDocs.modified(document(it)) } }
+            val newest = others.maxWithOrNull(compareBy({ modified.getValue(it) }, { it }))
+            val newestCopy = newest?.let { latest[it] }
+            if (newest != null && newestCopy != null && modified.getValue(newest) > synchronized(keeperDoc) { DraftDocs.modified(keeperDoc) }) {
+                val asKept = newestCopy.copy(id = keeper, original = kept.original)
+                if (DraftDocs.fingerprint(asKept) != DraftDocs.fingerprint(kept)) {
                     synchronized(keeperDoc) { DraftDocs.write(keeperDoc, asKept, now) }
                     merge(keeper, keeperDoc)
                     keepDocument(keeper, keeperDoc)
-                    val next = synchronized(keeperDoc) { DraftDocs.read(keeperDoc, keeper, kept) } ?: continue
-                    // The copy only goes once the one that stays holds its version.
+                    // Pictures not uploaded yet live only in this device's copies: the one that stays keeps their bytes.
+                    val ids = kept.attachments.map { it.id }.toSet()
+                    val local = kept.copy(attachments = kept.attachments + others.flatMap { latest[it]?.attachments.orEmpty() }.filter { it.id !in ids }.distinctBy { it.id })
+                    val next = synchronized(keeperDoc) { DraftDocs.read(keeperDoc, keeper, local) } ?: continue
+                    // The copies only go once the one that stays holds the newest version.
                     if (!apply(Change.Save(next, kept))) continue
                     saved += next
                     synchronized(keeperDoc) { store.setBase(keeper, keeperDoc.save()) }
                     kept = next
                 }
+            }
+            for (other in others) {
+                val copy = latest[other] ?: continue
                 if (!apply(Change.Remove(other, copy))) continue
                 removed += other
                 store.setPendingDelete(other, true)

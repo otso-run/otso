@@ -228,6 +228,23 @@ class DraftHubTest {
         assertEquals("New words", DraftDocs.read(hub.docs[older.id]!!, older.id)!!.content)
     }
 
+    @Test fun theNewestOfThreeCopiesWinsAndKeepsItsPictureBytes() = blocking {
+        val hub = FakeHub()
+        val base = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "One", attachments = emptyList())
+        val picture = Attachment(id = "12345678-0000-4000-8000-000000000000", data = byteArrayOf(7, 7), filename = "p.jpg", mimeType = "image/jpeg")
+        val copies = listOf(base, base.copy(id = "ABCDEF12-0000-4000-8000-000000000002", content = "Two"),
+            base.copy(id = "ABCDEF12-0000-4000-8000-000000000003", content = "Three", attachments = listOf(picture)))
+        copies.forEachIndexed { i, d -> hub.docs[d.id] = Document().also { DraftDocs.write(it, d, now = 1000L * (i + 1)) } }
+        val tablet = device(hub)
+        // This device has every copy, the third with its picture's bytes (not uploaded yet).
+        val here = tablet.sync(emptyList(), now = 5000).saved.map { d -> copies.single { it.id == d.id }.let { c -> d.copy(attachments = c.attachments) } }
+        val changes = tablet.sync(here, now = 6000)
+        val kept = changes.saved.single { it.id == base.id }
+        assertEquals("Three", kept.content)
+        assertEquals(listOf(7.toByte(), 7.toByte()), kept.attachments.single().data.toList())
+        assertEquals(setOf(copies[1].id, copies[2].id), changes.removed.toSet())
+    }
+
     @Test fun deletionsReachEveryDeviceUnlessChangedSince() = blocking {
         val hub = FakeHub()
         val phone = device(hub)
