@@ -129,6 +129,19 @@ public enum DraftDocs {
     /// When the draft last changed, in milliseconds since 1970, or 0.
     public static func modified(_ doc: Document) -> Int64 { number(get(doc, "modified")) ?? 0 }
 
+    /// When the draft was first written to its document, in milliseconds since 1970, or 0.
+    public static func created(_ doc: Document) -> Int64 { number(get(doc, "created")) ?? 0 }
+
+    /// What a draft holds, apart from its id and when it was saved: two copies with the same fingerprint are the same draft.
+    public static func fingerprint(_ draft: Draft) -> Data {
+        var d = draft
+        d.id = UUID(uuidString: "00000000-0000-4000-8000-000000000000")!
+        let value = JSONValue.object(["type": .string(d.kind.rawValue), "title": .string(d.title), "body": .string(d.content), "meta": .object(meta(d))])
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return (try? encoder.encode(value)) ?? Data()
+    }
+
     /// A key of the document's root, or nil when it is missing or can't be read.
     private static func get(_ doc: Document, _ key: String) -> Value? {
         guard let value = try? doc.get(obj: root, key: key) else { return nil }

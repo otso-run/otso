@@ -182,13 +182,30 @@ public final class DraftHubSync {
     public enum Change {
         case save(Draft, previous: Draft?)
         case remove(UUID, previous: Draft)
-        public var id: UUID { switch self { case .save(let draft, _): return draft.id; case .remove(let id, _): return id } }
-        public var previous: Draft? { switch self { case .save(_, let previous): return previous; case .remove(_, let previous): return previous } }
+        /// This device's copy of a draft the hub already has under another id: `previous` goes, `draft` takes its place.
+        case replace(Draft, previous: Draft)
+        /// The draft the change is about on this device.
+        public var id: UUID {
+            switch self {
+            case .save(let draft, _): return draft.id
+            case .remove(let id, _): return id
+            case .replace(_, let previous): return previous.id
+            }
+        }
+        public var previous: Draft? {
+            switch self {
+            case .save(_, let previous): return previous
+            case .remove(_, let previous), .replace(_, let previous): return previous
+            }
+        }
     }
 
     public let hub: DraftHub
     private let store: DraftDocStore
     private var docs: [UUID: Document] = [:]
+    /// Each draft as the last round left it here. A draft that is still the same, on a hub that still holds the same
+    /// document, needs nothing from the next round: no files read or written, no document saved.
+    private var settled: [UUID: Draft] = [:]
     /// The round running now; the next one waits for it.
     private var running: Task<Void, Never>?
 
@@ -242,7 +259,7 @@ public final class DraftHubSync {
     private func round(_ drafts: [Draft], open: UUID?, now: Date, apply: (Change) -> Bool) async throws -> Changes {
         var changes = Changes()
         let pending = store.pendingDeletes()
-        let local = Dictionary(drafts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var local = Dictionary(drafts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
 
         for id in pending {
             if local[id] != nil { store.setPendingDelete(id, false); continue }
@@ -253,14 +270,34 @@ public final class DraftHubSync {
             forget(id)
         }
         let remote = Dictionary(try await hub.list().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        /// Drafts this round already settled by matching copies.
+        var handled = Set<UUID>()
+        try await adoptCopies(&local, remote: remote, pending: pending, open: open, now: now, handled: &handled, changes: &changes, apply: apply)
+        /// Each draft as this device now has it, for finding copies of one draft on the hub.
+        var latest: [UUID: Draft] = [:]
+        /// Copies another device removed whose photos' bytes are only here.
+        var donors: [UUID: Draft] = [:]
 
         for (id, draft) in local.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
-            if id == open { continue }
+            if id == open || handled.contains(id) { continue }
             let doc = document(id)
+            if let last = settled[id], same(last, draft), let there = remote[id], !there.deleted, there.heads == DraftDocs.heads(doc) {
+                latest[id] = draft
+                continue
+            }
+            settled[id] = nil
             let before = DraftDocs.heads(doc)
             let wrote = try absorb(id, doc, draft, now)
-            let unpushed = wrote || store.synced(id) != before
             let there = remote[id]
+            let unpushed = wrote || store.synced(id) != before
+            // Another device removed this copy, unchanged here, because it is one of several copies of one draft. A
+            // photo or recording whose bytes are only here goes into the copy that stays before this one goes; its
+            // words, which lost, are left as they are.
+            if let there, there.deleted, !unpushed, draft.attachments.contains(where: { !$0.data.isEmpty && $0.remoteURL == nil }),
+               remote.values.contains(where: { $0.id != id && !$0.deleted && DraftHubSync.short($0.id) == DraftHubSync.short(id) }) {
+                donors[id] = draft
+                continue
+            }
             if let there, there.deleted, !unpushed {
                 // Deleted on another device, and not changed here since: delete it here too.
                 if apply(.remove(id, previous: draft)) { changes.removed.append(id); forget(id) }
@@ -284,11 +321,18 @@ public final class DraftHubSync {
             if same(next, draft) || apply(.save(next, previous: draft)) {
                 if !same(next, draft) { changes.saved.append(next) }
                 store.setBase(id, doc.save())
+                // What the device holds now: the draft as saved, when nothing needed saving.
+                latest[id] = same(next, draft) ? draft : next
+                settled[id] = next
+            } else {
+                latest[id] = draft
             }
         }
 
+        try await mergeCopies(latest, donors: donors, remote: remote, open: open, now: now, changes: &changes, apply: apply)
+
         for (id, there) in remote.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
-            if local[id] != nil || id == open || pending.contains(id) || there.deleted { continue }
+            if local[id] != nil || handled.contains(id) || id == open || pending.contains(id) || there.deleted { continue }
             guard let bytes = try await hub.document(id), let fetched = try? Document(bytes), !DraftDocs.isDeleted(fetched) else { continue }
             // A composer opened since the round began may already share this draft's document, so the hub's copy
             // goes into it rather than replacing it.
@@ -299,6 +343,174 @@ public final class DraftHubSync {
             if apply(.save(draft, previous: nil)) { changes.saved.append(draft); store.setBase(id, doc.save()) }
         }
         return changes
+    }
+
+    /// The 8 characters of an id that name a draft's file in the folder (`<title>-<8>.md`). A draft imported from the
+    /// folder gets an id that starts with them, so every device's copy of one file shares them.
+    static func short(_ id: UUID) -> String { String(id.uuidString.prefix(8)) }
+
+    /// Before this device sends a draft the hub has never seen, it looks for the same draft already there: a copy that
+    /// another device imported from the same file in a GitHub folder, so its id shares the first 8 characters. Such a
+    /// draft takes the hub's id instead of becoming a second draft. When the two differ, the hub's version stays and
+    /// this device's is written into the draft's history first, so neither is lost.
+    private func adoptCopies(_ local: inout [UUID: Draft], remote: [UUID: DraftHub.Summary], pending: Set<UUID>, open: UUID?, now: Date,
+                             handled: inout Set<UUID>, changes: inout Changes, apply: (Change) -> Bool) async throws {
+        let unclaimed = remote.values.filter { !$0.deleted && local[$0.id] == nil && !pending.contains($0.id) && $0.id != open }
+        var candidates = Dictionary(grouping: unclaimed, by: { DraftHubSync.short($0.id) })
+        for (id, draft) in local.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
+            // This device's version may already be on the hub as a deleted draft of its own, kept as history by an
+            // adoption that stopped before it took the hub's id here.
+            let kept = remote[id].map(\.deleted) == true
+            guard id != open, remote[id] == nil || kept, store.synced(id) == nil, var options = candidates[DraftHubSync.short(id)], !options.isEmpty else { continue }
+            // Two copies with the same short id: the one with the same title first.
+            options.sort { ($0.title == draft.title ? 0 : 1, $0.id.uuidString) < ($1.title == draft.title ? 0 : 1, $1.id.uuidString) }
+            let target = options.removeFirst()
+            candidates[DraftHubSync.short(id)] = options
+            guard let bytes = try await hub.document(target.id), let fetched = try? Document(bytes) else { continue }
+            let doc = document(target.id)
+            try doc.merge(other: fetched)
+            guard !DraftDocs.isDeleted(doc) else { continue }
+            var mine = draft
+            mine.id = target.id
+            guard var theirs = DraftDocs.read(doc, id: target.id, local: mine) else { continue }
+            if DraftDocs.fingerprint(mine) != DraftDocs.fingerprint(theirs) {
+                // This device's version goes to the hub as its own deleted draft under this device's id, so it
+                // stays in the hub's history. The hub's draft is taken as it is: two devices adopting
+                // it at once must not each write their version and then the hub's back into it, because those
+                // writes are splices that merge into doubled text.
+                // It goes up already deleted, so it is never a live copy, even if this round stops right after. When
+                // an earlier round already sent it, the draft may have been edited here since: the history then gets
+                // this version too.
+                var own = Document()
+                if kept, let bytes = try await hub.document(id), let fetched = try? Document(bytes) { own = fetched }
+                let sent = kept ? DraftDocs.read(own, id: id, local: draft) : nil
+                if sent.map({ DraftDocs.fingerprint($0) != DraftDocs.fingerprint(draft) }) ?? true {
+                    try DraftDocs.write(own, draft, now: now)
+                    try DraftDocs.delete(own, now: now)
+                    _ = try await hub.merge(id, own.save())
+                }
+                // A photo or recording only this device has, not uploaded anywhere, stays with the draft: its bytes
+                // are only in this device's copy, which the hub's id replaces. Adding it is not an edit to the
+                // words, so the hub's draft keeps the time it last changed: stamped now, an older copy would look
+                // newest when copies of one draft become one.
+                let have = Set(DraftDocs.files(theirs))
+                let only = zip(DraftDocs.files(mine), mine.attachments)
+                    .filter { !have.contains($0.0) && !$0.1.data.isEmpty && $0.1.remoteURL == nil }.map(\.1)
+                if !only.isEmpty {
+                    theirs.attachments += only
+                    let changed = DraftDocs.modified(doc)
+                    try DraftDocs.write(doc, theirs, now: changed > 0 ? Date(timeIntervalSince1970: Double(changed) / 1000) : now)
+                    try await merge(target.id, doc)
+                }
+            }
+            keepDocument(target.id, doc)
+            guard let adopted = DraftDocs.read(doc, id: target.id, local: mine) else { continue }
+            // Either way neither id is sent or imported again this round; a refused change is tried on the next.
+            handled.insert(id)
+            handled.insert(target.id)
+            if apply(.replace(adopted, previous: draft)) {
+                changes.saved.append(adopted)
+                changes.removed.append(id)
+                store.setBase(target.id, doc.save())
+                forget(id)
+                local[id] = nil
+                local[target.id] = adopted
+            }
+        }
+    }
+
+    /// Copies of one draft that already reached the hub under different ids, as when devices that had imported the same
+    /// file from a GitHub folder each sent their copy, become one. The copy created first stays; when another copy was
+    /// changed more recently, its version is written into the one that stays. The others are deleted, which keeps their
+    /// history on the hub. Every device picks the same copy to keep.
+    private func mergeCopies(_ latest: [UUID: Draft], donors: [UUID: Draft], remote: [UUID: DraftHub.Summary], open: UUID?, now: Date,
+                             changes: inout Changes, apply: (Change) -> Bool) async throws {
+        let ids = latest.keys.filter { remote[$0] != nil && $0 != open && !DraftDocs.isDeleted(document($0)) }
+        let given = Dictionary(grouping: donors.values, by: { DraftHubSync.short($0.id) })
+        for (short, group) in Dictionary(grouping: ids, by: DraftHubSync.short) where group.count > 1 || given[short] != nil {
+            let gifts = given[short] ?? []
+            guard let keeper = group.min(by: { (DraftDocs.created(document($0)), $0.uuidString) < (DraftDocs.created(document($1)), $1.uuidString) }),
+                  let shown = latest[keeper] else { continue }
+            let keeperDoc = document(keeper)
+            // Another device may be making these copies one right now: what it already wrote into the copy that stays
+            // comes in first, so the newest version isn't written in twice (Automerge would keep both insertions).
+            if let bytes = try await hub.document(keeper), let fetched = try? Document(bytes) {
+                let before = DraftDocs.heads(keeperDoc)
+                try keeperDoc.merge(other: fetched)
+                if DraftDocs.heads(keeperDoc) != before { keepDocument(keeper, keeperDoc) }
+            }
+            guard !DraftDocs.isDeleted(keeperDoc), var kept = DraftDocs.read(keeperDoc, id: keeper, local: shown) else { continue }
+            let others = group.filter { $0 != keeper }.sorted(by: { $0.uuidString < $1.uuidString })
+            // The newest copy, judged by each copy's own last change before anything is rewritten. It only needs
+            // writing when it says something different from the one that stays.
+            let keptChanged = DraftDocs.modified(keeperDoc)
+            let newest = others.compactMap { other -> (copy: Draft, changed: Int64)? in
+                guard var copy = latest[other], copy.kind == kept.kind else { return nil }
+                copy.id = keeper
+                copy.original = kept.original
+                let changed = DraftDocs.modified(document(other))
+                return changed > keptChanged ? (copy, changed) : nil
+            }.max(by: { $0.changed < $1.changed })
+            var local = kept
+            var write = false
+            // The copy that stays keeps the chosen version's own change time, so a later edit to another copy still
+            // counts as newer on the next round.
+            var stamp = Date(timeIntervalSince1970: Double(keptChanged) / 1000)
+            if let newer = newest, DraftDocs.fingerprint(newer.copy) != DraftDocs.fingerprint(kept) {
+                local = newer.copy
+                write = true
+                stamp = Date(timeIntervalSince1970: Double(newer.changed) / 1000)
+            }
+            // Photos and recordings live only in each copy's file here, and the copies go below: each file of the one
+            // that stays takes the bytes any copy has for it, even when the copies' words already match. One that no
+            // other device has (no upload address) and the version that stays lacks is added to it, so it isn't lost.
+            for source in [kept] + others.compactMap({ latest[$0] }) + gifts {
+                var mine = source
+                mine.id = keeper
+                for (file, attachment) in zip(DraftDocs.files(mine), mine.attachments) where !attachment.data.isEmpty {
+                    if let at = DraftDocs.files(local).firstIndex(of: file) {
+                        if local.attachments[at].data.isEmpty { local.attachments[at].data = attachment.data }
+                    } else if attachment.remoteURL == nil {
+                        local.attachments.append(attachment)
+                        write = true
+                    }
+                }
+            }
+            var wrote = false
+            if write {
+                try DraftDocs.write(keeperDoc, local, now: stamp)
+                try await merge(keeper, keeperDoc)
+                keepDocument(keeper, keeperDoc)
+                wrote = true
+            }
+            guard let next = DraftDocs.read(keeperDoc, id: keeper, local: local) else { continue }
+            if wrote || !same(next, shown) {
+                // The copies only go once the one that stays holds the newest version and every photo's bytes.
+                guard apply(.save(next, previous: shown)) else { continue }
+                changes.saved.append(next)
+                store.setBase(keeper, keeperDoc.save())
+                settled[keeper] = nil
+                kept = next
+            }
+            for other in others {
+                guard let copy = latest[other], copy.kind == kept.kind else { continue }
+                // A copy edited on another device since this round read it waits for the next round, which takes
+                // that edit into account.
+                if let bytes = try await hub.document(other), let fresh = try? Document(bytes),
+                   DraftDocs.heads(fresh) != DraftDocs.heads(document(other)) { continue }
+                guard apply(.remove(other, previous: copy)) else { continue }
+                changes.removed.append(other)
+                store.setPendingDelete(other, true)
+                try await hub.delete(other)
+                store.setPendingDelete(other, false)
+                forget(other)
+            }
+            // Already removed on the hub; their photos are in the copy that stays now.
+            for gift in gifts where apply(.remove(gift.id, previous: gift)) {
+                changes.removed.append(gift.id)
+                forget(gift.id)
+            }
+        }
     }
 
     /// Writes this device's copy into the document as edits against `DraftDocStore.base`. Returns true if it changed anything.
@@ -328,6 +540,7 @@ public final class DraftHubSync {
     private func forget(_ id: UUID) {
         store.remove(id)
         docs[id] = nil
+        settled[id] = nil
     }
 
     private func merge(_ id: UUID, _ doc: Document) async throws {
