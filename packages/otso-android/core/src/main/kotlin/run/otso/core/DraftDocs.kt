@@ -85,8 +85,7 @@ object DraftDocs {
             val existing = tx.get(root, "meta").orElse(null) as? AmValue.Map
             val metaId = existing?.id ?: tx.set(root, "meta", ObjectType.MAP).also { changed = true }
             val current = existing?.let { json(tx, it) as? JsonObject } ?: JsonObject(emptyMap())
-            for (key in current.keys - wanted.keys) { tx.delete(metaId, key); changed = true }
-            for ((key, value) in wanted) if (current[key] != value) { put(tx, metaId, key, value); changed = true }
+            changed = update(tx, metaId, current, wanted) or changed
 
             if (changed && tx.get(root, "deleted").orElse(null).let { it is AmValue.Bool && it.value }) { tx.set(root, "deleted", false); changed = true }
             if (tx.get(root, "created").orElse(null) == null) { tx.set(root, "created", NewValue.integer(now)); changed = true }
@@ -210,6 +209,59 @@ object DraftDocs {
     }
 
     // Meta values
+
+    /**
+     * Makes the map [obj] (now [current]) hold [wanted], writing only what differs. A nested map is updated key by
+     * key and a list of pictures entry by entry rather than replaced, so two devices changing different `fields`,
+     * or different pictures, at the same time both keep their change.
+     */
+    private fun update(tx: Transaction, obj: ObjectId, current: JsonObject, wanted: JsonObject): Boolean {
+        var changed = false
+        for (key in current.keys - wanted.keys) { tx.delete(obj, key); changed = true }
+        for ((key, value) in wanted) {
+            val now = current[key]
+            if (now == value) continue
+            val existing = tx.get(obj, key).orElse(null)
+            when {
+                value is JsonObject && now is JsonObject && existing is AmValue.Map -> changed = update(tx, existing.id, now, value) or changed
+                value is JsonArray && existing is AmValue.List && keyed(value) != null -> changed = updateList(tx, existing.id, value) or changed
+                else -> { put(tx, obj, key, value); changed = true }
+            }
+        }
+        return changed
+    }
+
+    /** The `file` of each entry, when every entry is an object with a distinct one, as in `attachments`. */
+    private fun keyed(items: JsonArray): List<String>? {
+        val keys = items.map { ((it as? JsonObject)?.get("file") as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null }
+        return keys.takeIf { it.toSet().size == it.size }
+    }
+
+    /** Makes the list [list] hold [wanted] (entries told apart by `file`), deleting, inserting and updating entries in place. */
+    private fun updateList(tx: Transaction, list: ObjectId, wanted: JsonArray): Boolean {
+        val keys = keyed(wanted) ?: return false
+        fun fileAt(i: Long): String? = (tx.get(list, i).orElse(null) as? AmValue.Map)?.let { str(tx.get(it.id, "file").orElse(null)) }
+        var changed = false
+        val seen = HashSet<String>()
+        var i = 0L
+        while (i < tx.length(list)) {
+            val file = fileAt(i)
+            if (file != null && file in keys && seen.add(file)) i++ else { tx.delete(list, i); changed = true }
+        }
+        wanted.forEachIndexed { index, item ->
+            val at = index.toLong()
+            val key = keys[index]
+            if (fileAt(at) == key) {
+                val entry = tx.get(list, at).orElse(null) as AmValue.Map
+                changed = update(tx, entry.id, json(tx, entry) as JsonObject, item as JsonObject) or changed
+                return@forEachIndexed
+            }
+            (at + 1 until tx.length(list)).firstOrNull { fileAt(it) == key }?.let { tx.delete(list, it) }
+            insert(tx, list, at, item)
+            changed = true
+        }
+        return changed
+    }
 
     private fun put(tx: Transaction, obj: ObjectId, key: String, value: JsonElement) {
         when (value) {

@@ -106,6 +106,27 @@ class DraftHubTest {
         assertEquals("Hello brave world, again 😀", DraftDocs.read(a, full.id)!!.content)
     }
 
+    @Test fun picturesAndFieldsChangedOnTwoDevicesBothStay() {
+        fun picture(name: String, alt: String = "") = Attachment(id = "${name.uppercase().repeat(8)}-0000-4000-8000-000000000000",
+            data = byteArrayOf(1), filename = "$name.jpg", mimeType = "image/jpeg", alt = alt)
+        val base = full.copy(attachments = listOf(picture("a"), picture("b")), fields = mapOf("start" to "9", "end" to "10"))
+        val a = Document()
+        DraftDocs.write(a, base)
+        val b = a.fork()
+        DraftDocs.write(a, base.copy(attachments = listOf(picture("a", "Sea"), picture("b"), picture("c")), fields = mapOf("start" to "8", "end" to "10")))
+        DraftDocs.write(b, base.copy(attachments = listOf(picture("a"), picture("b", "Hill"), picture("d")), fields = mapOf("start" to "9", "end" to "11")))
+        a.merge(b)
+        val read = DraftDocs.read(a, full.id)!!
+        assertEquals(mapOf("start" to "8", "end" to "11"), read.fields)
+        assertEquals(listOf("Sea", "Hill"), read.attachments.take(2).map { it.alt })
+        assertEquals(4, read.attachments.size)
+        // Removing and reordering is written in place, and writing it again changes nothing.
+        val reordered = base.copy(attachments = listOf(picture("b", "Hill"), picture("a", "Sea")))
+        assertTrue(DraftDocs.write(a, reordered))
+        assertEquals(listOf("Hill", "Sea"), DraftDocs.read(a, full.id)!!.attachments.map { it.alt })
+        assertFalse(DraftDocs.write(a, reordered))
+    }
+
     @Test fun splicesNeverSplitAnEmoji() {
         val doc = Document()
         DraftDocs.write(doc, full.copy(content = "a😀b"))
