@@ -1,0 +1,13 @@
+# The voice typing model bundled into the tool (Moonshine Small Streaming, English, MIT license).
+# "moonshine" is the Android library's version (ai.moonshine:moonshine-voice). build.sh downloads each file once into
+# build/moonshine/ and checks its size. Keep the url's folders in step with Dictation.MODEL and Dictation.VERSION.
+moonshine 0.1.6
+url https://download.moonshine.ai/model/small-streaming-en/quantized_26_11_02
+adapter.ort 2870320
+cross_kv.ort 5356496
+decoder_kv.ort 82043616
+encoder.ort 44148536
+frontend.model.ort 26992
+frontend.weights.ort 7769416
+streaming_config.json 512
+tokenizer.bin 249974

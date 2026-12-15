@@ -13,9 +13,10 @@ build service wouldn't take it, because it uses Automerge, which isn't on the SD
 - **Editing:** the draft's title sits in the top bar (tap it to edit) and its text below in reading size, typed on the
   Light keyboard. There is no save button: every keystroke is kept on the phone and sent to the hub. **DONE** or back
   returns to the list.
-- **Voice typing:** the keyboard's microphone key (shown when LightOS has voice typing on) opens the same full-screen
-  text entry the title uses, with the draft's text. Whether LightOS offers dictation there for tools is untested. What you dictate there goes into the draft when it closes, merged with
-  anything other devices typed meanwhile.
+- **Voice typing:** tap the keyboard's microphone key and talk; the words appear at the cursor as they're recognized,
+  and reach your other devices like typing. Tap it again to stop. It runs on the phone with no network, using
+  [Moonshine](https://github.com/moonshine-ai/moonshine) Small Streaming (English). The first time, LightOS asks for
+  the microphone, and the tool takes a few seconds to copy the model out.
 - **Offline:** edits stay on the phone and merge when the hub can be reached again. The editor's heading says
   "offline" while it can't reach the hub.
 
@@ -23,8 +24,10 @@ Only the title and the text are edited here. The rest of a draft (its type, tags
 is left as the other apps wrote it, and published posts are made from the other apps.
 
 Typing uses the Light keyboard built into the SDK rather than the keyboard app, because only that one hands each
-keystroke to the tool as it is typed. The SDK's built-in keyboard has no dictation, which is why voice typing goes
-through the keyboard app.
+keystroke to the tool as it is typed. Neither keyboard offers dictation to tools (LightOS keeps its own for its own
+apps), so the tool brings its own: the Light SDK's microphone capture feeds Moonshine's streaming recognizer. The
+model (about 140 MB, listed in `moonshine-model.txt`) is downloaded by `build.sh` and bundled into the APK, which makes
+it about 220 MB.
 
 ## Signing in
 
@@ -43,7 +46,8 @@ file. You can also type both on the phone under the gear on the list.
 ```
 
 `build.sh` checks out the Light SDK at the commit in `light-sdk.commit` under `build/light-sdk`, puts `tool/` in
-place, adds the Android app's `core` module (the drafts hub client, used as it is) and Automerge, runs the unit tests,
+place, adds the Android app's `core` module (the drafts hub client, used as it is), Automerge and Moonshine with its voice
+model (downloaded once into `build/moonshine`), runs the unit tests,
 and writes `build/otso-drafts-debug.apk`. It needs JDK 17 and the Android SDK (`ANDROID_HOME`). The APK is signed
 with the Light SDK's development key.
 
@@ -71,6 +75,8 @@ Raise `versionCode` in `tool/lighttool.toml` for each new build you install over
 
 - `tool/src/main/kotlin/run/otso/lightphone/`: `DraftText` reads and writes the title and text of a draft's
   Automerge document, `DraftStore` keeps the documents and runs sync rounds with the hub, `LiveEditor` is the live
-  editing socket, `Otso` holds the sign-in and the list, and `Screens` has the list, editor and sign-in screens.
+  editing socket, `Otso` holds the sign-in and the list, `Screens` has the list and sign-in screens, `Editor` the
+  editor, `Dictation` runs the microphone into the speech recognizer, and `DictationText` places what it hears in the
+  text.
 - `tool/src/test/`: unit tests, run by `./build.sh`.
 - `tool/otso.gradle.kts.part`: added to the end of the SDK's own `tool/build.gradle.kts` by `build.sh`.

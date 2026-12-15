@@ -57,24 +57,58 @@ import com.thelightphone.sdk.ui.LightThemeTokens
 import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.sdk.ui.gridUnitsAsDp
+import android.Manifest
+import com.thelightphone.sdk.SimpleLightScreen
+import com.thelightphone.sdk.audio.DefaultLightAudio
+import com.thelightphone.sdk.audio.LightAudio
+import com.thelightphone.sdk.checkPermission
+import com.thelightphone.sdk.rememberPermissionRequestLauncher
+import com.thelightphone.sdk.shared.LightServiceMethod
+import com.thelightphone.sdk.shared.asKotlinResult
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import run.otso.core.TextDiff
 
-class EditorViewModel(id: String) : LightViewModel<Unit>() {
+class EditorViewModel(id: String, audio: LightAudio, filesDir: File) : LightViewModel<Unit>() {
     val body = TextFieldState()
     val title = MutableStateFlow("")
     val status = MutableStateFlow(LiveEditor.Status.Connecting)
-    /** Why voice typing couldn't start, until the next edit. */
+    /** A note under the title (voice typing), until the next edit. */
     val notice = MutableStateFlow<String?>(null)
+    val dictation = Dictation(audio, filesDir)
+    private val dictated = DictationText()
     private val live = LiveEditor(viewModelScope, Otso.store, Otso.signIn.value, id, ::arrived) { status.value = it }
 
     init {
         title.value = live.title
         body.setTextAndPlaceCursorAtEnd(live.body)
         // Every change to the text goes to the document, and from there to the other devices, as it is typed.
-        viewModelScope.launch { snapshotFlow { body.text.toString() }.collect { notice.value = null; live.edit(title.value, it) } }
+        viewModelScope.launch { snapshotFlow { body.text.toString() }.collect { live.edit(title.value, it) } }
+        // What the microphone hears goes in at the caret as it's recognized, and on to the other devices like typing.
+        viewModelScope.launch {
+            var active = false
+            for (heard in dictation.heard) {
+                if (heard == null) { active = false; continue }
+                if (!active) { dictated.begin(body.selection.start); active = true }
+                val edit = dictated.place(body.text.toString(), body.selection.start, heard) ?: continue
+                body.edit {
+                    replace(edit.start, edit.end, edit.text)
+                    selection = TextRange(edit.caret)
+                }
+            }
+        }
+    }
+
+    /** The microphone key: starts listening, or stops. */
+    fun toggleDictation() {
+        notice.value = null
+        if (dictation.listening) dictation.stop() else dictation.start(viewModelScope)
+    }
+
+    override fun onScreenHide(screen: SimpleLightScreen<Unit>) {
+        dictation.stop()
     }
 
     fun rename(value: String) {
@@ -94,22 +128,8 @@ class EditorViewModel(id: String) : LightViewModel<Unit>() {
         }
     }
 
-    /**
-     * The keyboard app gave back [result] for text that read [before] when it opened. What it changed goes into the
-     * text as it reads now, which other devices may have changed meanwhile.
-     */
-    fun dictated(before: String, result: String) {
-        val splice = TextDiff.splice(before, result) ?: return
-        val current = body.text.toString()
-        val start = TextDiff.moveCaret(before, current, splice.start)
-        val end = maxOf(start, TextDiff.moveCaret(before, current, splice.start + splice.removed))
-        body.edit {
-            replace(start, end, splice.inserted)
-            selection = TextRange(start + splice.inserted.length)
-        }
-    }
-
     override fun onCleared() {
+        dictation.close()
         live.close()
         Otso.refresh()
         Otso.schedule()
@@ -117,7 +137,7 @@ class EditorViewModel(id: String) : LightViewModel<Unit>() {
     }
 }
 
-/** The text field's keyboard callback, with the keyboard's microphone key opening voice typing. */
+/** The text field's keyboard callback, with the keyboard's microphone key starting and stopping voice typing. */
 private class VoiceKeyCallback(private val inner: TextFieldKeyboardCallback, private val voice: () -> Unit) :
     Lp3RepeatableKeyboardCallback by inner {
     override fun onSpecialKeyPressed(key: SpecialKey) {
@@ -129,17 +149,18 @@ private class VoiceKeyCallback(private val inner: TextFieldKeyboardCallback, pri
  * One draft: its title in the top bar (tap it to edit), the text below in reading size, and the Light keyboard.
  *
  * Typing uses the keyboard built into the tool, because only that one hands over each keystroke as it is typed, which
- * is what makes the editing live. Voice typing (the microphone) opens the Light keyboard app, which has dictation;
- * what it adds arrives when it closes.
+ * is what makes the editing live. The keyboard's microphone key starts voice typing on the phone ([Dictation]); the
+ * words appear at the caret as they're recognized.
  */
-class EditorScreen(sealedActivity: SealedLightActivity, private val id: String) : LightScreen<Unit, EditorViewModel>(sealedActivity) {
+class EditorScreen(private val sealedActivity: SealedLightActivity, private val id: String) : LightScreen<Unit, EditorViewModel>(sealedActivity) {
     override val viewModelClass: Class<EditorViewModel>
         get() = EditorViewModel::class.java
 
-    override fun createViewModel() = EditorViewModel(id)
+    override fun createViewModel() = EditorViewModel(id, DefaultLightAudio(sealedActivity), lightContext.filesDir)
 
     private var keyboard: Lp3KeyboardViewModel<*>? = null
     private var typing: TextFieldKeyboardCallback? = null
+    private var askForMicrophone: (() -> Unit)? = null
 
     private fun editTitle() {
         editText(title = "Title", text = viewModel.title.value, singleLine = true, submitLabel = "DONE") { result ->
@@ -147,15 +168,18 @@ class EditorScreen(sealedActivity: SealedLightActivity, private val id: String) 
         }
     }
 
-    /**
-     * The keyboard's microphone key: the same full-screen text entry the title uses, which is where LightOS
-     * offers voice typing if it does for tools. What comes back is merged into the text as it reads now.
-     */
+    /** The microphone key. LightOS asks for the microphone the first time. */
     private fun dictate() {
-        val before = viewModel.body.text.toString()
-        val name = viewModel.title.value.ifBlank { "Draft" }
-        editText(title = name, text = before, singleLine = false, submitLabel = "DONE") { result ->
-            if (result is LightTextEditResult.Submitted) viewModel.dictated(before, result.text)
+        if (viewModel.dictation.listening) return viewModel.toggleDictation()
+        viewModel.viewModelScope.launch {
+            val granted = checkPermission(Manifest.permission.RECORD_AUDIO).asKotlinResult
+                .map { it.permissionResult == LightServiceMethod.GetPermission.Result.Granted }
+                .getOrDefault(false)
+            if (granted) viewModel.toggleDictation()
+            else {
+                viewModel.notice.value = "Allow the microphone, then tap the mic again."
+                askForMicrophone?.invoke()
+            }
         }
     }
 
@@ -189,8 +213,14 @@ class EditorScreen(sealedActivity: SealedLightActivity, private val id: String) 
         val title by viewModel.title.collectAsState()
         val status by viewModel.status.collectAsState()
         val notice by viewModel.notice.collectAsState()
-        // The microphone key shows when LightOS has voice typing on.
-        val options = rememberKeyboardOptions(allowDictationKey = true)
+        val listening by viewModel.dictation.state.collectAsState()
+        val voiceProblem by viewModel.dictation.problem.collectAsState()
+        val permission = rememberPermissionRequestLauncher(Manifest.permission.RECORD_AUDIO)
+        askForMicrophone = permission?.let { launcher -> { launcher.launch() } }
+        // The user's keyboard settings, always with the microphone key: voice typing is the tool's own.
+        val system = rememberKeyboardOptions(allowDictationKey = true)
+        val options = remember { MutableStateFlow(system.value.copy(displayVoice = true)) }
+        LaunchedEffect(system) { system.collect { options.value = it.copy(displayVoice = true) } }
         val keyboard = remember { keyboardFor(options) }
         val colors = LightThemeTokens.colors
         val style = LightThemeTokens.typography.paragraph.copy(color = colors.content)
@@ -217,7 +247,11 @@ class EditorScreen(sealedActivity: SealedLightActivity, private val id: String) 
                     leftButton = LightBarButton.LightIcon(LightIcons.BACK, onClick = { goBack() }),
                     center = LightTopBarCenter.Text(title.ifBlank { "Add title" }, onClick = { editTitle() }),
                 )
-                val line = notice ?: when (status) {
+                val line = when (listening) {
+                    Dictation.State.Loading -> "Getting voice typing ready…"
+                    Dictation.State.Listening -> "Listening. Tap the mic to stop."
+                    else -> null
+                } ?: voiceProblem ?: notice ?: when (status) {
                     LiveEditor.Status.Offline -> "Offline. Your typing is kept and syncs later."
                     LiveEditor.Status.SignedOut -> "The hub didn’t accept the token. Sign in again."
                     else -> null
