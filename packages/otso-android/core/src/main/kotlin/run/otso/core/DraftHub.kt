@@ -274,7 +274,9 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
         val candidates = remote.values.filter { !it.deleted && it.id.uppercase() !in local && it.id.uppercase() !in pending && it.id.uppercase() != open }
             .groupBy { short(it.id) }.mapValues { it.value.toMutableList() }
         for ((id, draft) in local.toSortedMap()) {
-            if (id == open || id in remote || store.synced(id) != null) continue
+            // A draft whose id the hub has only as this device's earlier version kept as history (a round that
+            // stopped after sending it) is still a copy to adopt.
+            if (id == open || remote[id]?.deleted == false || store.synced(id) != null) continue
             val options = candidates[short(id)]?.takeIf { it.isNotEmpty() } ?: continue
             // Two copies with the same short id: the one with the same title first.
             options.sortWith(compareBy({ if (it.title == draft.title) 0 else 1 }, { it.id.uppercase() }))
@@ -286,15 +288,16 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             if (synchronized(doc) { DraftDocs.isDeleted(doc) }) continue
             val mine = draft.copy(id = targetId)
             val theirs = synchronized(doc) { DraftDocs.read(doc, targetId, mine) } ?: continue
-            if (DraftDocs.fingerprint(mine) != DraftDocs.fingerprint(theirs)) {
+            if (DraftDocs.fingerprint(mine) != DraftDocs.fingerprint(theirs) && id !in remote) {
                 // This device's version is kept on the hub under its own id, as a deleted draft whose history stays.
                 // The hub's draft itself isn't written to, so two devices adopting at once can't double its words.
+                // It is sent already deleted, in one request, so a live second copy of old words is never left behind.
                 val archive = Document()
                 try {
                     DraftDocs.write(archive, draft, now)
+                    DraftDocs.delete(archive, now)
                     hub.merge(id, archive.save())
                 } finally { archive.free() }
-                hub.delete(id)
             }
             keepDocument(targetId, doc)
             val read = synchronized(doc) { DraftDocs.read(doc, targetId, mine) } ?: continue

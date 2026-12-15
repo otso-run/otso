@@ -212,8 +212,26 @@ class DraftHubTest {
         assertTrue(DraftDocs.isDeleted(hub.docs[mine.id]!!))
         assertEquals("Day one\nDay two", DraftDocs.read(hub.docs[mine.id]!!, mine.id)!!.content)
         assertEquals(1, hub.docs.values.count { !DraftDocs.isDeleted(it) })
+        // It went up already deleted, in one request.
+        assertTrue(hub.requests.none { it.startsWith("DELETE") })
         // The next round has nothing left to settle.
         assertEquals(DraftHubSync.Changes(emptyList(), emptyList()), android.sync(listOf(replace.draft)))
+    }
+
+    @Test fun anAdoptionCutShortFinishesOnTheNextRound() = blocking {
+        val hub = FakeHub()
+        val theirs = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Day one", attachments = emptyList())
+        device(hub).sync(listOf(theirs))
+        val mine = theirs.copy(id = "ABCDEF12-0000-4000-8000-0000000000AA", content = "Day one\nDay two")
+        // A round sent this device's version as history and stopped before the app took the hub's id.
+        hub.docs[mine.id] = Document().also { DraftDocs.write(it, mine, now = 2000); DraftDocs.delete(it, now = 2000) }
+        val posts = hub.requests.count { it.startsWith("POST") }
+        val android = device(hub)
+        val changes = android.sync(listOf(mine))
+        assertEquals(listOf(mine.id), changes.removed)
+        assertEquals("Day one", changes.saved.single().content)
+        assertEquals(posts, hub.requests.count { it.startsWith("POST") })
+        assertTrue(DraftDocs.isDeleted(hub.docs[mine.id]!!))
     }
 
     @Test fun copiesAlreadyOnTheHubBecomeOne() = blocking {
