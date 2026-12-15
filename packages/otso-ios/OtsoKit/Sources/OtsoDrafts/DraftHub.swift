@@ -358,7 +358,10 @@ public final class DraftHubSync {
         let unclaimed = remote.values.filter { !$0.deleted && local[$0.id] == nil && !pending.contains($0.id) && $0.id != open }
         var candidates = Dictionary(grouping: unclaimed, by: { DraftHubSync.short($0.id) })
         for (id, draft) in local.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
-            guard id != open, remote[id] == nil, store.synced(id) == nil, var options = candidates[DraftHubSync.short(id)], !options.isEmpty else { continue }
+            // This device's version may already be on the hub as a deleted draft of its own, kept as history by an
+            // adoption that stopped before it took the hub's id here.
+            let kept = remote[id].map(\.deleted) == true
+            guard id != open, remote[id] == nil || kept, store.synced(id) == nil, var options = candidates[DraftHubSync.short(id)], !options.isEmpty else { continue }
             // Two copies with the same short id: the one with the same title first.
             options.sort { ($0.title == draft.title ? 0 : 1, $0.id.uuidString) < ($1.title == draft.title ? 0 : 1, $1.id.uuidString) }
             let target = options.removeFirst()
@@ -371,14 +374,34 @@ public final class DraftHubSync {
             mine.id = target.id
             guard var theirs = DraftDocs.read(doc, id: target.id, local: mine) else { continue }
             if DraftDocs.fingerprint(mine) != DraftDocs.fingerprint(theirs) {
+                // This device's version goes to the hub as its own deleted draft under this device's id, so it
+                // stays in the hub's history. The hub's draft is taken as it is: two devices adopting
+                // it at once must not each write their version and then the hub's back into it, because those
+                // writes are splices that merge into doubled text.
+                // It goes up already deleted, so it is never a live copy, even if this round stops right after. When
+                // an earlier round already sent it, the draft may have been edited here since: the history then gets
+                // this version too.
+                var own = Document()
+                if kept, let bytes = try await hub.document(id), let fetched = try? Document(bytes) { own = fetched }
+                let sent = kept ? DraftDocs.read(own, id: id, local: draft) : nil
+                if sent.map({ DraftDocs.fingerprint($0) != DraftDocs.fingerprint(draft) }) ?? true {
+                    try DraftDocs.write(own, draft, now: now)
+                    try DraftDocs.delete(own, now: now)
+                    _ = try await hub.merge(id, own.save())
+                }
                 // A photo or recording only this device has, not uploaded anywhere, stays with the draft: its bytes
-                // are only in this device's copy, which the hub's id replaces.
+                // are only in this device's copy, which the hub's id replaces. Adding it is not an edit to the
+                // words, so the hub's draft keeps the time it last changed: stamped now, an older copy would look
+                // newest when copies of one draft become one.
                 let have = Set(DraftDocs.files(theirs))
-                theirs.attachments += zip(DraftDocs.files(mine), mine.attachments)
+                let only = zip(DraftDocs.files(mine), mine.attachments)
                     .filter { !have.contains($0.0) && !$0.1.data.isEmpty && $0.1.remoteURL == nil }.map(\.1)
-                try DraftDocs.write(doc, mine, now: now)
-                try DraftDocs.write(doc, theirs, now: now)
-                try await merge(target.id, doc)
+                if !only.isEmpty {
+                    theirs.attachments += only
+                    let changed = DraftDocs.modified(doc)
+                    try DraftDocs.write(doc, theirs, now: changed > 0 ? Date(timeIntervalSince1970: Double(changed) / 1000) : now)
+                    try await merge(target.id, doc)
+                }
             }
             keepDocument(target.id, doc)
             guard let adopted = DraftDocs.read(doc, id: target.id, local: mine) else { continue }

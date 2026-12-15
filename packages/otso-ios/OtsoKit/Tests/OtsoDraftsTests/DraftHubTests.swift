@@ -291,23 +291,6 @@ final class DraftHubTests: XCTestCase {
         XCTAssertEqual(again, DraftHubSync.Changes())
     }
 
-    func testAnAdoptedCopyThatDiffersKeepsTheHubsVersionAndItsOwnInHistory() async throws {
-        let hub = FakeHub()
-        let tablet = device(hub), phone = device(hub)
-        let onTablet = importedCopy(copy(full) { $0.content = "Edited on the tablet" }, "-1111-4111-8111-111111111111")
-        _ = try await tablet.sync([onTablet])
-        let changes = try await phone.sync([importedCopy(copy(full) { $0.content = "Older copy" }, "-2222-4222-8222-222222222222")])
-        XCTAssertEqual(changes.saved.first?.content, "Edited on the tablet")
-        XCTAssertEqual(hub.docs.count, 1)
-        // The phone's version is in the draft's history.
-        let doc = try XCTUnwrap(hub.docs[onTablet.id])
-        let texts = try doc.getHistory().compactMap { hash -> String? in
-            let past = try doc.forkAt(heads: [hash])
-            return DraftDocs.read(past, id: onTablet.id)?.content
-        }
-        XCTAssertTrue(texts.contains("Older copy"))
-    }
-
     func testAnAdoptedCopyKeepsAPhotoOnlyThisDeviceHas() async throws {
         let hub = FakeHub()
         let tablet = device(hub), phone = device(hub)
@@ -320,6 +303,88 @@ final class DraftHubTests: XCTestCase {
         let adopted = try XCTUnwrap(changes.saved.first)
         XCTAssertEqual(adopted.content, "Edited on the tablet")
         XCTAssertEqual(adopted.attachments.map(\.data), [Data([1, 2, 3]), Data([4])])
+    }
+
+    func testAdoptingAHubDraftLeavesItUnchangedAndKeepsThisDevicesVersionInHistory() async throws {
+        let hub = FakeHub()
+        let tablet = device(hub), phone = device(hub)
+        let onTablet = importedCopy(copy(full) { $0.content = "Edited on the tablet" }, "-1111-4111-8111-111111111111")
+        _ = try await tablet.sync([onTablet], now: Date(timeIntervalSince1970: 10))
+        let before = DraftDocs.heads(hub.docs[onTablet.id]!)
+        let onPhone = importedCopy(copy(full) { $0.content = "Edited on the phone" }, "-2222-4222-8222-222222222222")
+        let changes = try await phone.sync([onPhone], now: Date(timeIntervalSince1970: 20))
+        XCTAssertEqual(changes.saved.map(\.content), ["Edited on the tablet"])
+        XCTAssertEqual(changes.removed, [onPhone.id])
+        // Nothing was written into the hub's draft, so devices adopting it at once can't double its words.
+        XCTAssertEqual(DraftDocs.heads(hub.docs[onTablet.id]!), before)
+        // The phone's version is in the hub's history, under its own id, deleted.
+        let mine = try XCTUnwrap(hub.docs[onPhone.id])
+        XCTAssertTrue(DraftDocs.isDeleted(mine))
+        XCTAssertEqual(DraftDocs.read(mine, id: onPhone.id)?.content, "Edited on the phone")
+    }
+
+    func testAnAdoptionThatStoppedAfterKeepingThisDevicesVersionFinishesOnTheNextRound() async throws {
+        let hub = FakeHub()
+        let tablet = device(hub), phone = device(hub)
+        let onTablet = importedCopy(copy(full) { $0.content = "Edited on the tablet" }, "-1111-4111-8111-111111111111")
+        _ = try await tablet.sync([onTablet], now: Date(timeIntervalSince1970: 10))
+        let before = DraftDocs.heads(hub.docs[onTablet.id]!)
+        // The phone kept its version on the hub, deleted, then stopped before taking the hub's id.
+        let onPhone = importedCopy(copy(full) { $0.content = "Edited on the phone" }, "-2222-4222-8222-222222222222")
+        let history = Document()
+        try DraftDocs.write(history, onPhone, now: Date(timeIntervalSince1970: 20))
+        try DraftDocs.delete(history, now: Date(timeIntervalSince1970: 20))
+        hub.seed(onPhone.id, history)
+        let changes = try await phone.sync([onPhone], now: Date(timeIntervalSince1970: 30))
+        XCTAssertEqual(changes.saved.map(\.content), ["Edited on the tablet"])
+        XCTAssertEqual(changes.removed, [onPhone.id])
+        XCTAssertEqual(DraftDocs.heads(hub.docs[onTablet.id]!), before)
+        XCTAssertEqual(DraftDocs.heads(hub.docs[onPhone.id]!), DraftDocs.heads(history))
+    }
+
+    func testAnAdoptionRetriedAfterAnEditHereKeepsThatEditInHistory() async throws {
+        let hub = FakeHub()
+        let tablet = device(hub), phone = device(hub)
+        let onTablet = importedCopy(copy(full) { $0.content = "Edited on the tablet" }, "-1111-4111-8111-111111111111")
+        _ = try await tablet.sync([onTablet], now: Date(timeIntervalSince1970: 10))
+        let onPhone = importedCopy(copy(full) { $0.content = "Edited on the phone" }, "-2222-4222-8222-222222222222")
+        // The first try sent the phone's version, then the draft changed here, so the phone refused the replacement.
+        _ = try await phone.sync([onPhone], now: Date(timeIntervalSince1970: 20)) { _ in false }
+        XCTAssertTrue(DraftDocs.isDeleted(hub.docs[onPhone.id]!))
+        let edited = copy(onPhone) { $0.content = "Edited on the phone, then more" }
+        let changes = try await phone.sync([edited], now: Date(timeIntervalSince1970: 30))
+        XCTAssertEqual(changes.saved.map(\.content), ["Edited on the tablet"])
+        let history = try XCTUnwrap(hub.docs[onPhone.id])
+        XCTAssertTrue(DraftDocs.isDeleted(history))
+        XCTAssertEqual(DraftDocs.read(history, id: onPhone.id)?.content, "Edited on the phone, then more")
+    }
+
+    func testAdoptingAnOlderCopyDoesNotMakeItsWordsWinOverANewerOne() async throws {
+        let hub = FakeHub()
+        let copies = [("-1111-4111-8111-111111111111", "Older words", 10.0), ("-2222-4222-8222-222222222222", "Newer words", 20)]
+        for (rest, words, time) in copies {
+            let draft = importedCopy(copy(full) { $0.content = words }, rest)
+            let doc = Document()
+            try DraftDocs.write(doc, draft, now: Date(timeIntervalSince1970: time))
+            hub.seed(draft.id, doc)
+        }
+        // This device imported the same file too, and adopts the older hub copy.
+        let phone = device(hub)
+        let mine = importedCopy(copy(full) { $0.content = "Words here" }, "-3333-4333-8333-333333333333")
+        let first = try await phone.sync([mine], now: Date(timeIntervalSince1970: 30))
+        let older = importedCopy(full, copies[0].0).id
+        XCTAssertEqual(DraftDocs.modified(hub.docs[older]!), 10_000)
+        var held: [UUID: Draft] = [:]
+        func take(_ changes: DraftHubSync.Changes) {
+            for draft in changes.saved { held[draft.id] = draft }
+            for id in changes.removed { held[id] = nil }
+        }
+        take(first)
+        // The next rounds pull the newer copy and make the copies one.
+        take(try await phone.sync(Array(held.values), now: Date(timeIntervalSince1970: 40)))
+        take(try await phone.sync(Array(held.values), now: Date(timeIntervalSince1970: 50)))
+        XCTAssertEqual(DraftDocs.read(hub.docs[older]!, id: older)?.content, "Newer words")
+        XCTAssertEqual(hub.docs.values.filter { !DraftDocs.isDeleted($0) }.count, 1)
     }
 
     func testCopiesAlreadyOnTheHubBecomeOne() async throws {
