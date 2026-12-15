@@ -378,9 +378,13 @@ public final class DraftHubSync {
                 // stays in the hub's history. The hub's draft is taken as it is: two devices adopting
                 // it at once must not each write their version and then the hub's back into it, because those
                 // writes are splices that merge into doubled text.
-                // It goes up already deleted, so it is never a live copy, even if this round stops right after.
-                if !kept {
-                    let own = Document()
+                // It goes up already deleted, so it is never a live copy, even if this round stops right after. When
+                // an earlier round already sent it, the draft may have been edited here since: the history then gets
+                // this version too.
+                var own = Document()
+                if kept, let bytes = try await hub.document(id), let fetched = try? Document(bytes) { own = fetched }
+                let sent = kept ? DraftDocs.read(own, id: id, local: draft) : nil
+                if sent.map({ DraftDocs.fingerprint($0) != DraftDocs.fingerprint(draft) }) ?? true {
                     try DraftDocs.write(own, draft, now: now)
                     try DraftDocs.delete(own, now: now)
                     _ = try await hub.merge(id, own.save())
