@@ -42,6 +42,8 @@ final class AppStore {
     let auth = AuthService()
     /// The copy of drafts kept in a GitHub repository, when the person turns it on.
     let github = GitHubBackup()
+    /// The person's own drafts hub, when they set one up. While it's on, GitHub sync rests and the hub keeps the GitHub copy.
+    let hub = DraftHubState()
     /// The Otso server on the person's Mac, when paired with `otso pair`.
     let otso = OtsoServerStore()
 
@@ -58,6 +60,9 @@ final class AppStore {
     init() {
         github.openDraft = { [weak self] in self?.composer?.id }
         github.pulled = { [weak self] in self?.reloadDrafts(sync: false) }
+        hub.account = { [weak self] in self?.account }
+        hub.openDraft = { [weak self] in self?.composer?.id }
+        hub.pulled = { [weak self] in self?.reloadDrafts(sync: false) }
         reloadDrafts()
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--fixture") {
@@ -82,6 +87,7 @@ final class AppStore {
         try Keychain.save(token, for: account.me.absoluteString)
         try SharedStorage.write(account, key: "account")
         self.account = account
+        hub.listen(); hub.schedule()
         loadLibrary()
         await refresh(asking: true)
     }
@@ -98,6 +104,7 @@ final class AppStore {
         try Keychain.save(token, for: me.absoluteString)
         try SharedStorage.write(account, key: "account")
         self.account = account; self.config = config
+        hub.listen(); hub.schedule()
         loadLibrary()
         await refresh(asking: true)
     }
@@ -325,6 +332,8 @@ final class AppStore {
         guard let account else { return }
         let token = try? Keychain.token(for: account.me.absoluteString)
         syncTask?.cancel(); syncTask = nil
+        // The events socket signed in as this site; the next site's sign-in opens its own.
+        hub.stopListening()
         libraryStore?.delete(); library = Library()
         // The next site signed in to is asked again.
         syncEnabled = nil; SharedStorage.defaults.removeObject(forKey: "syncEnabled")
@@ -345,7 +354,12 @@ final class AppStore {
     func reloadDrafts(sync: Bool = true) {
         do { drafts = try SharedStorage.drafts.load() } catch { self.error = error.localizedDescription }
         // Every change to drafts, including ones from the share extension, passes through here.
-        if sync { github.schedule() }
+        if sync { if hub.isOn { hub.schedule() } else { github.schedule() } }
+    }
+
+    /// The composer closed. A newer version of its draft, held back while it was open, is read now.
+    func composerClosed() {
+        if hub.isOn { hub.schedule() } else { github.composerClosed() }
     }
 
     func save(_ draft: Draft) throws {
@@ -354,7 +368,7 @@ final class AppStore {
     }
 
     func remove(_ draft: Draft) {
-        do { try SharedStorage.drafts.delete(draft.id); reloadDrafts() } catch { self.error = error.localizedDescription }
+        do { try SharedStorage.drafts.delete(draft.id); hub.deleted(draft.id); reloadDrafts() } catch { self.error = error.localizedDescription }
     }
 
     func compose(_ kind: PostKind) {
@@ -404,7 +418,7 @@ final class AppStore {
         let url: URL
         if draft.editURL != nil { url = try await client.update(draft, preferences: preferences) }
         else { url = try await client.create(draft, preferences: preferences, thread: config.thread, formEncoded: SharedStorage.defaults.bool(forKey: "formEncoded")) }
-        try SharedStorage.drafts.delete(draft.id); reloadDrafts()
+        try SharedStorage.drafts.delete(draft.id); hub.deleted(draft.id); reloadDrafts()
         receipts.insert(Receipt(draft: draft, url: url), at: 0)
         try SharedStorage.write(receipts, key: "receipts")
         // An update keeps the post's identity even if the server answers with another Location.

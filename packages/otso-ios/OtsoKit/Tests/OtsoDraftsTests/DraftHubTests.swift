@@ -1,0 +1,324 @@
+import XCTest
+import Automerge
+import OtsoKit
+@testable import OtsoDrafts
+
+/// The hub's HTTP API, in memory, with Automerge doing the merging as the Durable Object does.
+final class FakeHub: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _docs: [UUID: Document] = [:]
+    var token = "t"
+    var requests: [String] = []
+    /// Merges of this draft fail, as when the connection drops mid-round.
+    var failing: UUID?
+
+    var docs: [UUID: Document] { lock.lock(); defer { lock.unlock() }; return _docs }
+
+    func handle(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
+        lock.lock(); defer { lock.unlock() }
+        let url = request.url!
+        let method = request.httpMethod ?? "GET"
+        requests.append("\(method) \(url.path)")
+        func respond(_ status: Int, _ body: Data = Data()) -> (Data, HTTPURLResponse) {
+            (body, HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
+        }
+        guard request.value(forHTTPHeaderField: "Authorization") == "Bearer \(token)" else { return respond(401) }
+        let parts = url.path.replacingOccurrences(of: "/v1/drafts", with: "").split(separator: "/")
+        guard let first = parts.first else {
+            let list: [JSONValue] = _docs.map { id, doc in
+                .object(["id": .string(id.uuidString), "title": .string(DraftDocs.read(doc, id: id)?.title ?? ""),
+                         "modified": .number(Double(DraftDocs.modified(doc))), "deleted": .bool(DraftDocs.isDeleted(doc)),
+                         "heads": .array(DraftDocs.heads(doc).map(JSONValue.string))])
+            }
+            return respond(200, try JSONValue.object(["drafts": .array(list)]).encoded())
+        }
+        let id = UUID(uuidString: String(first))!
+        let doc = _docs[id]
+        switch method {
+        case "GET": return doc.map { respond(200, $0.save()) } ?? respond(404)
+        case "POST":
+            if id == failing { return respond(503) }
+            let incoming = try Document(request.httpBody!)
+            let target = doc ?? Document()
+            try target.merge(other: incoming)
+            _docs[id] = target
+            return respond(200, target.save())
+        case "DELETE":
+            guard let doc else { return respond(404) }
+            try DraftDocs.delete(doc)
+            return respond(204)
+        default: return respond(405)
+        }
+    }
+}
+
+@MainActor
+final class DraftHubTests: XCTestCase {
+    private func folder() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("docs-" + UUID().uuidString)
+    }
+
+    private func device(_ hub: FakeHub, token: String = "t", folder: URL? = nil) -> DraftHubSync {
+        let client = DraftHub(url: "https://hub.example/v1/drafts/", token: { token }, transport: { try hub.handle($0) })
+        return DraftHubSync(hub: client, store: FileDraftDocStore(folder: folder ?? self.folder()))
+    }
+
+    private let full: Draft = {
+        var d = Draft(kind: .article)
+        d.id = UUID(uuidString: "0A1B2C3D-0000-4000-8000-000000000001")!
+        d.title = "Trip notes"; d.content = "Day one 😀\n\nDay two"
+        d.target = "https://example.com/a"; d.tags = "travel, notes"; d.slug = "trip"; d.visibility = "unlisted"; d.channel = "blog"
+        d.syndication = ["https://bsky.app", "https://mastodon.example"]; d.location = "geo:1,2"; d.published = "2026-12-15T10:00:00-05:00"
+        d.remoteDraft = true; d.fields = ["rating": "5", "summary": "Short"]
+        var leg = Leg(origin: "NYP", destination: "BOS"); leg.transitType = "train"; leg.operatorName = "Amtrak"; leg.number = "171"
+        d.legs = [leg]
+        var photo = Attachment(data: Data([1, 2, 3]), filename: "a.jpg", mimeType: "image/jpeg", alt: "A view")
+        photo.id = UUID(uuidString: "ABCDEF12-0000-4000-8000-000000000000")!
+        photo.remoteURL = URL(string: "https://example.com/media/a.jpg")
+        d.attachments = [photo]
+        var social = SocialCopy(); social.shared = ["First post", "Second"]; social.linkBack = false
+        d.socialCopy = social
+        d.editURL = URL(string: "https://example.com/posts/1"); d.accountURL = URL(string: "https://example.com/")
+        d.modified = Date(timeIntervalSince1970: 1)
+        return d
+    }()
+
+    private func copy(_ draft: Draft, _ change: (inout Draft) -> Void) -> Draft { var d = draft; change(&d); return d }
+
+    func testDraftRoundTripsThroughItsDocument() throws {
+        let doc = Document()
+        XCTAssertTrue(try DraftDocs.write(doc, full, now: Date(timeIntervalSince1970: 1)))
+        XCTAssertEqual(DraftDocs.read(doc, id: full.id, local: full), full)
+        XCTAssertFalse(try DraftDocs.write(doc, full, now: Date(timeIntervalSince1970: 2)), "writing the same draft again changes nothing")
+    }
+
+    func testMetaUsesTheMarkdownFileKeys() {
+        let meta = DraftDocs.meta(full)
+        XCTAssertEqual(Set(meta.keys), ["target", "tags", "slug", "published", "visibility", "channel", "location", "syndicate-to", "post-status",
+                                        "fields", "legs", "attachments", "social-copy", "edits", "site"])
+        XCTAssertEqual(meta["attachments"]?.array?.first?.object?["file"], .string("media/0a1b2c3d-abcdef12.jpg"))
+        XCTAssertEqual(meta["social-copy"]?.object?["shared"], .array([.string("First post"), .string("Second")]))
+    }
+
+    func testSocialTextIsAlwaysWrittenSoClearingItReachesOtherDevices() throws {
+        let doc = Document()
+        try DraftDocs.write(doc, full)
+        XCTAssertEqual(DraftDocs.read(doc, id: full.id)?.socialCopy?.shared, ["First post", "Second"])
+        let cleared = copy(full) { $0.socialCopy = nil }
+        XCTAssertEqual(DraftDocs.meta(cleared)["social-copy"], .object([:]))
+        try DraftDocs.write(doc, cleared)
+        XCTAssertNil(DraftDocs.read(doc, id: full.id, local: full)?.socialCopy)
+        // A device that doesn't know social text leaves the key out, and this device keeps its own.
+        let meta = try XCTUnwrap(try doc.get(obj: .ROOT, key: "meta"))
+        guard case .Object(let id, _) = meta else { return XCTFail() }
+        try doc.delete(obj: id, key: "social-copy")
+        XCTAssertEqual(DraftDocs.read(doc, id: full.id, local: full)?.socialCopy, full.socialCopy)
+    }
+
+    func testAnotherDevicesAttachmentKeepsItsAddressAndFileName() throws {
+        let doc = Document()
+        try DraftDocs.write(doc, full)
+        let elsewhere = try XCTUnwrap(DraftDocs.read(doc, id: full.id))
+        XCTAssertEqual(elsewhere.attachments[0].data.count, 0)
+        XCTAssertEqual(elsewhere.attachments[0].remoteURL?.absoluteString, "https://example.com/media/a.jpg")
+        XCTAssertTrue(elsewhere.attachments[0].id.uuidString.hasPrefix("ABCDEF12"))
+        // Writing it back from that device leaves the attachment as it was.
+        XCTAssertFalse(try DraftDocs.write(doc, elsewhere))
+    }
+
+    func testAnAttachmentStillOnAnotherDeviceCantBePublished() throws {
+        let doc = Document()
+        try DraftDocs.write(doc, copy(full) { $0.attachments[0].remoteURL = nil })
+        let elsewhere = try XCTUnwrap(DraftDocs.read(doc, id: full.id))
+        XCTAssertThrowsError(try Payload.validate(elsewhere)) { XCTAssertTrue($0.localizedDescription.contains("another device")) }
+    }
+
+    func testSimultaneousTypingMerges() throws {
+        let a = Document()
+        try DraftDocs.write(a, copy(full) { $0.content = "Hello world" })
+        let b = a.fork()
+        try DraftDocs.write(a, copy(full) { $0.content = "Hello brave world" })
+        try DraftDocs.write(b, copy(full) { $0.content = "Hello world, again 😀" })
+        try a.merge(other: b)
+        XCTAssertEqual(DraftDocs.read(a, id: full.id)?.content, "Hello brave world, again 😀")
+    }
+
+    func testFieldsAndPicturesChangedOnTwoDevicesBothKeepTheirChange() throws {
+        let a = Document()
+        try DraftDocs.write(a, full)
+        let b = a.fork()
+        try DraftDocs.write(a, copy(full) { $0.fields["summary"] = "Longer"; $0.attachments[0].alt = "A wide view" })
+        var second = Attachment(data: Data([4]), filename: "b.png", mimeType: "image/png")
+        second.id = UUID(uuidString: "12345678-0000-4000-8000-000000000000")!
+        try DraftDocs.write(b, copy(full) { $0.fields["rating"] = "4"; $0.attachments.append(second) })
+        try a.merge(other: b)
+        let merged = try XCTUnwrap(DraftDocs.read(a, id: full.id))
+        XCTAssertEqual(merged.fields, ["rating": "4", "summary": "Longer"])
+        XCTAssertEqual(merged.attachments.map(\.alt), ["A wide view", ""])
+        XCTAssertEqual(merged.attachments.count, 2)
+    }
+
+    func testEmojiSurviveEdits() throws {
+        let doc = Document()
+        try DraftDocs.write(doc, copy(full) { $0.content = "a😀b" })
+        try DraftDocs.write(doc, copy(full) { $0.content = "a😃b" })
+        XCTAssertEqual(DraftDocs.read(doc, id: full.id)?.content, "a😃b")
+        try DraftDocs.write(doc, copy(full) { $0.content = "😃b!" })
+        XCTAssertEqual(DraftDocs.read(doc, id: full.id)?.content, "😃b!")
+    }
+
+    func testCaretMovesWithTextInsertedBeforeIt() {
+        XCTAssertEqual(TextDiff.moveCaret("abc def", "abc XXdef", 7), 9)
+        XCTAssertEqual(TextDiff.moveCaret("abc def", "abc defXX", 2), 2)
+        XCTAssertEqual(TextDiff.moveCaret("abc def", "abc", 5), 3)
+    }
+
+    func testHubAddressIsNormalizedAndSocketsSignInWithASubprotocol() {
+        XCTAssertEqual(DraftHub.normalize("hub.example/v1/drafts/"), "https://hub.example")
+        let hub = DraftHub(url: "https://hub.example", token: { "t?k/e+n" })
+        XCTAssertEqual(hub.socketURL(full.id)?.absoluteString, "wss://hub.example/v1/drafts/\(full.id.uuidString)/sync")
+        XCTAssertEqual(hub.eventsURL()?.absoluteString, "wss://hub.example/v1/drafts/events")
+        // base64url of "t?k/e+n", as bearerProtocol in @otso/drafts-hub/protocol writes it.
+        XCTAssertEqual(hub.socketProtocols, ["otso-drafts", "otso.bearer.dD9rL2Urbg"])
+    }
+
+    func testDraftsReachEveryDeviceAndEditsMerge() async throws {
+        let hub = FakeHub()
+        let phone = device(hub), tablet = device(hub)
+        let draft = copy(full) { $0.content = "First line" }
+        let none = try await phone.sync([draft])
+        XCTAssertEqual(none, DraftHubSync.Changes())
+
+        let arrived = try await tablet.sync([]).saved
+        XCTAssertEqual(arrived.map(\.content), ["First line"])
+
+        // Both change it before syncing again.
+        let phoneDraft = copy(draft) { $0.content = "First line\nfrom the phone" }
+        let tabletDraft = copy(arrived[0]) { $0.content = "Typed on the tablet: First line"; $0.title = "Trip" }
+        _ = try await tablet.sync([tabletDraft])
+        let onPhone = try await phone.sync([phoneDraft]).saved
+        XCTAssertEqual(onPhone.first?.content, "Typed on the tablet: First line\nfrom the phone")
+        XCTAssertEqual(onPhone.first?.title, "Trip")
+        let onTablet = try await tablet.sync([tabletDraft]).saved
+        XCTAssertEqual(onTablet.first?.content, onPhone.first?.content)
+
+        // Nothing changed: no merge request at all.
+        hub.requests.removeAll()
+        let again = try await phone.sync(onPhone)
+        XCTAssertEqual(again, DraftHubSync.Changes())
+        XCTAssertEqual(hub.requests, ["GET /v1/drafts"])
+    }
+
+    func testDeletionsReachEveryDeviceUnlessChangedSince() async throws {
+        let hub = FakeHub()
+        let phone = device(hub), tablet = device(hub)
+        _ = try await phone.sync([full])
+        let copied = try await tablet.sync([]).saved[0]
+
+        phone.deleted(full.id)
+        _ = try await phone.sync([])
+        XCTAssertTrue(DraftDocs.isDeleted(hub.docs[full.id]!))
+        let removed = try await tablet.sync([copied]).removed
+        XCTAssertEqual(removed, [full.id])
+
+        // A deleted draft that was changed on another device in the meantime comes back everywhere.
+        let other = copy(full) { $0.id = UUID(uuidString: "0A1B2C3D-0000-4000-8000-000000000002")! }
+        _ = try await phone.sync([other])
+        let otherOnTablet = try await tablet.sync([]).saved[0]
+        phone.deleted(other.id)
+        _ = try await phone.sync([])
+        _ = try await tablet.sync([copy(otherOnTablet) { $0.content = "Still writing" }])
+        XCTAssertFalse(DraftDocs.isDeleted(hub.docs[other.id]!))
+        let back = try await phone.sync([]).saved
+        XCTAssertEqual(back.map(\.content), ["Still writing"])
+    }
+
+    func testACopyThatIsBehindNeverUndoesOtherDevicesEdits() async throws {
+        let hub = FakeHub()
+        let phone = device(hub), tablet = device(hub)
+        let draft = copy(full) { $0.content = "One" }
+        _ = try await phone.sync([draft])
+        let onTablet = try await tablet.sync([]).saved[0]
+        _ = try await tablet.sync([copy(onTablet) { $0.content = "One two" }])
+
+        // The phone's copy changed while the round ran, so the app turns the merged draft away...
+        let refused = try await phone.sync([draft]) { _ in false }
+        XCTAssertTrue(refused.saved.isEmpty)
+        // ...and the next round, still with the old copy, merges again instead of undoing "two".
+        let merged = try await phone.sync([copy(draft) { $0.content = "Zero. One" }]).saved
+        XCTAssertEqual(merged.first?.content, "Zero. One two")
+        XCTAssertEqual(DraftDocs.read(hub.docs[draft.id]!, id: draft.id)?.content, "Zero. One two")
+    }
+
+    func testAnEditSurvivesAFailedPushAndARestart() async throws {
+        let hub = FakeHub()
+        let saved = folder()
+        _ = try await device(hub, folder: saved).sync([copy(full) { $0.content = "Hello" }])
+        hub.failing = full.id
+        do { _ = try await device(hub, folder: saved).sync([copy(full) { $0.content = "Hello world" }]); XCTFail() } catch {}
+        hub.failing = nil
+        // A new instance, as after the app restarts, with the edit still in the saved draft.
+        _ = try await device(hub, folder: saved).sync([copy(full) { $0.content = "Hello world" }])
+        XCTAssertEqual(DraftDocs.read(hub.docs[full.id]!, id: full.id)?.content, "Hello world")
+    }
+
+    func testTheOpenDraftIsLeftToTheLiveSession() async throws {
+        let hub = FakeHub()
+        _ = try await device(hub).sync([full], open: full.id)
+        XCTAssertTrue(hub.docs.isEmpty)
+    }
+
+    func testRefusedTokenAsksToSignIn() async {
+        do { _ = try await device(FakeHub(), token: "old").sync([full]); XCTFail() }
+        catch { XCTAssertTrue(error is DraftHubSignIn) }
+    }
+
+    func testTheComposerNeverUndoesChangesThatReachedItsDocumentAnotherWay() throws {
+        let doc = Document()
+        try DraftDocs.write(doc, copy(full) { $0.content = "Hello" })
+        let live = LiveDraft(id: full.id, doc: doc) { _ in }
+        // A background round merges another device's edit into the same document.
+        let other = doc.fork()
+        try DraftDocs.write(other, copy(full) { $0.content = "Hello there" })
+        try doc.merge(other: other)
+        // The composer still shows "Hello", and the person types.
+        let shown = try live.edit(copy(full) { $0.content = "Oh, Hello" })
+        XCTAssertEqual(shown?.content, "Oh, Hello there")
+        XCTAssertEqual(DraftDocs.read(doc, id: full.id)?.content, "Oh, Hello there")
+        XCTAssertEqual(DraftDocs.read(try Document(try live.snapshot(shown!)), id: full.id)?.content, "Oh, Hello there")
+    }
+
+    func testLiveSessionsSeeEachOthersTyping() throws {
+        // The hub's side: one document, a sync state per socket, relaying as the Durable Object does.
+        let room = Document()
+        var states: [String: SyncState] = [:]
+        var sessions: [String: LiveDraft] = [:]
+        var latest: [String: Draft] = [:]
+        func relay() throws {
+            for (peer, state) in states {
+                while let message = room.generateSyncMessage(state: state) {
+                    if let draft = try sessions[peer]!.receive(message, local: latest[peer]) { latest[peer] = draft }
+                }
+            }
+        }
+        func connect(_ name: String, _ doc: Document) throws {
+            states[name] = SyncState()
+            sessions[name] = LiveDraft(id: full.id, doc: doc) { message in
+                try? room.receiveSyncMessage(state: states[name]!, message: message)
+                try? relay()
+            }
+            sessions[name]!.connected()
+            try relay()
+        }
+        let phoneDoc = Document()
+        try DraftDocs.write(phoneDoc, copy(full) { $0.content = "Dictated" })
+        try connect("phone", phoneDoc)
+        try connect("tablet", Document())
+        XCTAssertEqual(latest["tablet"]?.content, "Dictated")
+
+        _ = try sessions["tablet"]!.edit(copy(latest["tablet"]!) { $0.content = "Typed. Dictated" })
+        XCTAssertEqual(latest["phone"]?.content, "Typed. Dictated")
+        _ = try sessions["phone"]!.edit(copy(latest["phone"]!) { $0.content = "Typed. Dictated more" })
+        XCTAssertEqual(latest["tablet"]?.content, "Typed. Dictated more")
+    }
+}
