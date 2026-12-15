@@ -124,6 +124,8 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Fixed
 
+- The drafts hub no longer fails on drafts written by the Android app, whose id and type it read as objects instead of text, which broke the draft's GitHub snapshot path and the list of drafts. [#149](https://github.com/otso-run/otso/pull/149)
+
 - When GitHub stops accepting the app's sign-in for Drafts on GitHub, the iPhone, iPad, Mac and Android apps now say so and offer Sign In Again under Settings → Drafts on GitHub, which keeps your repository, folder and synced drafts. Before, the only way back was to sign out and set it all up again. GitHub keeps ten sign-ins per account for Otso and drops the least recently used one when another device or a reinstall signs in, which is what made the sign-in seem to expire. [#146](https://github.com/otso-run/otso/pull/146)
 - `otso ingest apple-privacy` reads Game Center and Apple Account sign-ins from the export Apple sends today. Game Center lists games under a different key and writes dates as month/day/year in UTC, and sign-ins have a "Logged In Date" column, so both used to import nothing. [#143](https://github.com/otso-run/otso/pull/143)
 - `otso ingest` no longer fails on a zip that unzip extracts with a warning, such as a Tumblr export whose posts are stored with a leading slash. [#145](https://github.com/otso-run/otso/pull/145)
