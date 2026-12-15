@@ -211,10 +211,10 @@ void GitHubSync::setFolder(const QString &folder) {
 
 // MARK: Syncing
 
-void GitHubSync::soon() { if (isOn()) m_soon.start(); }
+void GitHubSync::soon() { if (isOn() && !(paused && paused())) m_soon.start(); }
 
 void GitHubSync::syncNow() {
-    if (!isOn()) return;
+    if (!isOn() || (paused && paused())) return;
     m_soon.stop();
     if (m_busy) { m_again = true; return; }
     m_busy = true; m_pulled = m_pushed = 0;

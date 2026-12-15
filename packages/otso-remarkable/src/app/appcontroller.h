@@ -2,6 +2,7 @@
 #include "net.h"
 #include "outbox.h"
 #include "githubsync.h"
+#include "drafthubapp.h"
 #include "setupserver.h"
 #include "store.h"
 #include <QElapsedTimer>
@@ -24,6 +25,7 @@ class AppController : public QObject {
     QML_SINGLETON
 
     Q_PROPERTY(GitHubSync *github READ github CONSTANT)
+    Q_PROPERTY(DraftHubApp *hub READ hub CONSTANT)
     Q_PROPERTY(bool signedIn READ signedIn NOTIFY accountChanged)
     Q_PROPERTY(QString site READ site NOTIFY accountChanged)
     Q_PROPERTY(bool canDelete READ canDelete NOTIFY accountChanged)
@@ -117,6 +119,7 @@ public:
 
     QVariantMap draft() const;
     GitHubSync *github() { return &m_github; }
+    DraftHubApp *hub() { return &m_hub; }
     bool editing() const { return m_current && !m_current->editUrl.isEmpty(); }
     bool loadingPost() const { return m_loadingPost; }
 
@@ -269,6 +272,7 @@ private:
     Http m_http;
     Outbox m_outbox;
     GitHubSync m_github;
+    DraftHubApp m_hub;
     int m_ticks = 0;
     SetupServer m_setup;
     std::optional<Account> m_account;

@@ -28,6 +28,7 @@ public:
     GitHubSync(Store *store, Http *http, QObject *parent = nullptr);
     // Set by the app: the draft open in the editor is never replaced under the cursor.
     std::function<QString()> openDraft;
+    std::function<bool()> paused;           // the drafts hub has taken over
     std::function<void()> draftsChanged;
     std::function<void(const QString &)> log;
 

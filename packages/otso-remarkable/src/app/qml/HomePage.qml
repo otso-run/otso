@@ -165,8 +165,10 @@ Page {
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             Btn { visible: root.searching; text: "✕"; name: "Close search"; small: true; onClicked: root.closeSearch() }
             // Drafts on GitHub: sync now (pull and push). Dimmed while a sync runs.
-            Btn { visible: !root.searching && !root.showingPosts && App.github.state === "on"; icon: "refresh"; name: "Sync drafts with GitHub"
-                  small: true; enabled: !App.github.busy; onClicked: App.github.syncNow() }
+            Btn { visible: !root.searching && !root.showingPosts && (App.hub.isOn || App.github.state === "on"); icon: "refresh"
+                  name: App.hub.isOn ? "Sync drafts with the hub" : "Sync drafts with GitHub"
+                  small: true; enabled: !(App.hub.isOn ? App.hub.busy : App.github.busy)
+                  onClicked: App.hub.isOn ? App.hub.syncNow() : App.github.syncNow() }
             Btn { icon: "search"; name: "Search"; small: true; onClicked: root.searching ? root.runSearch(search.text) : root.openSearch() }
         }
     }

@@ -8,7 +8,18 @@ Column {
     // editor: a binding that set the editor's text on every key made it lay out and redraw the whole
     // note each time.
     property string text
-    onTextChanged: if (edit.text !== text) edit.text = text
+    onTextChanged: if (edit.text !== text) adopt(text)
+    // Changes only the part that differs, so the cursor stays where it was when another device's typing
+    // arrives (the drafts hub) and only the changed lines are laid out again.
+    function adopt(t) {
+        const old = edit.text
+        let a = 0
+        while (a < old.length && a < t.length && old.charCodeAt(a) === t.charCodeAt(a)) a++
+        let b = 0
+        while (b < old.length - a && b < t.length - a && old.charCodeAt(old.length - 1 - b) === t.charCodeAt(t.length - 1 - b)) b++
+        if (old.length - b > a) edit.remove(a, old.length - b)
+        if (t.length - b > a) edit.insert(a, t.substring(a, t.length - b))
+    }
     property string placeholder
     property string path
     property bool mono: false

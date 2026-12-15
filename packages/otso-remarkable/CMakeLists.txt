@@ -8,12 +8,39 @@ option(OTSO_APP "Build the app" ON)
 find_package(Qt6 REQUIRED COMPONENTS Core Network Quick)
 qt_standard_project_setup(REQUIRES 6.5)
 
+# Automerge, for the drafts hub: a small Rust library (automerge/) with a C API, built with cargo.
+# A cross build (the tablet) targets armv7-unknown-linux-gnueabihf; rustup must have that target.
+set(OTSO_RUST_TARGET "" CACHE STRING "Rust target triple for the Automerge library (empty: the host)")
+if(NOT OTSO_RUST_TARGET AND CMAKE_CROSSCOMPILING)
+  set(OTSO_RUST_TARGET armv7-unknown-linux-gnueabihf)
+endif()
+set(OTSO_AM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/automerge)
+set(OTSO_AM_OUT ${CMAKE_CURRENT_BINARY_DIR}/automerge)
+if(OTSO_RUST_TARGET)
+  set(OTSO_AM_LIB ${OTSO_AM_OUT}/${OTSO_RUST_TARGET}/release/libotso_automerge.a)
+  set(OTSO_AM_ARGS --target ${OTSO_RUST_TARGET})
+else()
+  set(OTSO_AM_LIB ${OTSO_AM_OUT}/release/libotso_automerge.a)
+  set(OTSO_AM_ARGS)
+endif()
+find_program(CARGO cargo HINTS $ENV{HOME}/.cargo/bin REQUIRED)
+add_custom_command(OUTPUT ${OTSO_AM_LIB}
+  COMMAND ${CARGO} build --release --lib --locked --manifest-path ${OTSO_AM_DIR}/Cargo.toml --target-dir ${OTSO_AM_OUT} ${OTSO_AM_ARGS}
+  DEPENDS ${OTSO_AM_DIR}/src/lib.rs ${OTSO_AM_DIR}/Cargo.toml ${OTSO_AM_DIR}/Cargo.lock
+  COMMENT "Building the Automerge library with cargo")
+add_custom_target(otso_automerge_build DEPENDS ${OTSO_AM_LIB})
+add_library(otso_automerge STATIC IMPORTED)
+set_target_properties(otso_automerge PROPERTIES IMPORTED_LOCATION ${OTSO_AM_LIB} INTERFACE_INCLUDE_DIRECTORIES ${OTSO_AM_DIR}/include)
+add_dependencies(otso_automerge otso_automerge_build)
+find_package(Threads REQUIRED)
+
 # The Micropub, IndieAuth, storage and queue code, with no interface: tested on a computer.
 add_library(otso_core STATIC
   src/core/model.cpp src/core/text.cpp src/core/social.cpp src/core/payload.cpp src/core/post.cpp
-  src/core/net.cpp src/core/store.cpp src/core/draftsync.cpp src/core/outbox.cpp src/core/setupserver.cpp)
+  src/core/net.cpp src/core/store.cpp src/core/draftsync.cpp src/core/outbox.cpp src/core/setupserver.cpp
+  src/core/draftdoc.cpp src/core/drafthub.cpp)
 target_include_directories(otso_core PUBLIC src/core)
-target_link_libraries(otso_core PUBLIC Qt6::Core Qt6::Network)
+target_link_libraries(otso_core PUBLIC Qt6::Core Qt6::Network otso_automerge Threads::Threads ${CMAKE_DL_LIBS} m)
 
 if(OTSO_APP)
 qt_add_executable(otso src/app/main.cpp)
@@ -27,7 +54,7 @@ set_source_files_properties(src/app/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TY
 qt_add_qml_module(otso URI Otso VERSION 1.0
   SOURCES
     src/app/appcontroller.h src/app/appcontroller.cpp src/app/pencanvas.h src/app/pencanvas.cpp
-    src/app/fastmode.h src/app/fastmode.cpp src/app/markdown.h src/app/markdown.cpp src/app/textboost.h src/app/textboost.cpp src/app/wifi.h src/app/wifi.cpp src/app/powerkey.h src/app/powerkey.cpp src/app/githubsync.h src/app/githubsync.cpp
+    src/app/fastmode.h src/app/fastmode.cpp src/app/markdown.h src/app/markdown.cpp src/app/textboost.h src/app/textboost.cpp src/app/wifi.h src/app/wifi.cpp src/app/powerkey.h src/app/powerkey.cpp src/app/githubsync.h src/app/githubsync.cpp src/app/drafthubapp.h src/app/drafthubapp.cpp
   QML_FILES
     src/app/qml/Main.qml src/app/qml/Theme.qml src/app/qml/Btn.qml src/app/qml/Field.qml src/app/qml/Area.qml
     src/app/qml/HomePage.qml src/app/qml/ComposerPage.qml src/app/qml/DetailsPage.qml src/app/qml/DrawingPage.qml
@@ -51,6 +78,15 @@ target_compile_definitions(otso PRIVATE OTSO_VERSION="${PROJECT_VERSION}" OTSO_B
 # TextBoost reaches into QQuickTextEdit (private API, Qt 6.10) to stop whole-document repaints while typing.
 find_package(Qt6 REQUIRED COMPONENTS QuickPrivate DBus)
 target_link_libraries(otso PRIVATE otso_core Qt6::Quick Qt6::QuickPrivate Qt6::DBus ${CMAKE_DL_LIBS})
+# Live editing of the open draft through the drafts hub needs Qt WebSockets; without it, drafts still sync in rounds.
+find_package(Qt6 QUIET COMPONENTS WebSockets)
+if(Qt6WebSockets_FOUND)
+  target_link_libraries(otso PRIVATE Qt6::WebSockets)
+  target_compile_definitions(otso PRIVATE OTSO_WEBSOCKETS)
+  message(STATUS "Drafts hub: live editing on (Qt WebSockets found)")
+else()
+  message(STATUS "Drafts hub: live editing off (no Qt WebSockets)")
+endif()
 # iA Writer fonts (SIL Open Font License 1.1, see fonts/LICENSE.md), unmodified, built into the app.
 file(GLOB OTSO_FONTS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} fonts/*.ttf)
 qt_add_resources(otso otso_fonts PREFIX "/" FILES ${OTSO_FONTS})
@@ -64,7 +100,7 @@ endif()
 if(OTSO_TESTS)
   find_package(Qt6 REQUIRED COMPONENTS Test)
   enable_testing()
-  foreach(t payload_test post_test net_test outbox_test setup_test draftsync_test)
+  foreach(t payload_test post_test net_test outbox_test setup_test draftsync_test drafthub_test)
     add_executable(${t} tests/${t}.cpp tests/fakesite.cpp)
     target_include_directories(${t} PRIVATE tests)
     target_link_libraries(${t} PRIVATE otso_core Qt6::Test)
