@@ -64,6 +64,11 @@ qint64 DraftDoc::modified() const {
     return s.isEmpty() ? 0 : qint64(QJsonDocument::fromJson(s.toUtf8()).object()["modified"].toDouble());
 }
 
+qint64 DraftDoc::created() const {
+    const QString s = takeString(otso_doc_read(m_doc));
+    return s.isEmpty() ? 0 : qint64(QJsonDocument::fromJson(s.toUtf8()).object()["created"].toDouble());
+}
+
 static QString text(const QJsonValue &v) {
     return v.isString() ? v.toString() : v.isDouble() ? QString::number(v.toDouble()) : v.isBool() ? (v.toBool() ? "true" : "false") : QString();
 }
@@ -256,5 +261,11 @@ QJsonObject json(const Draft &d) {
 }
 
 bool same(const Draft &a, const Draft &b) { return json(a) == json(b); }
+
+QJsonObject fingerprint(const Draft &d) {
+    QJsonObject o = json(d);
+    o.remove("id");
+    return o;
+}
 
 }

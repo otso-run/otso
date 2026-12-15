@@ -67,7 +67,13 @@ public:
         QString id;
         Draft draft;                    // the new copy, for a save
         std::optional<Draft> previous;  // the copy the round started from; none for a new draft
+        // The tablet's copy `id` is a draft the hub has under another id: `draft` (with the hub's id) takes its place.
+        bool replace = false;
     };
+    // Which GitHub file a draft came from: the 8 characters that end its file name (`<title>-<8>.md`), which other
+    // devices' copies of that file start their ids with. By default the first 8 characters of the id.
+    std::function<QString(const QString &id)> key;
+    static QString shortId(const QString &id) { return id.left(8).toUpper(); }
     // Makes one change on the tablet, unless the draft changed there meanwhile. False leaves it for the next round.
     using Apply = std::function<bool(const Change &)>;
     struct Result { QList<Draft> saved; QStringList removed; std::optional<HubProblem> problem; };
@@ -92,6 +98,11 @@ private:
     struct Round;
     void step(std::shared_ptr<Round> round);
     void finishLocal(std::shared_ptr<Round> round, const QString &id, const Draft &draft, const QSet<QString> &acked);
+    QString keyOf(const QString &id) const { return (key ? key(id) : shortId(id)).toUpper(); }
+    void pairCopies(std::shared_ptr<Round> round);
+    void groupCopies(std::shared_ptr<Round> round);
+    void adopt(std::shared_ptr<Round> round);
+    void mergeCopy(std::shared_ptr<Round> round);
     bool absorb(const QString &id, DraftDoc &doc, const Draft &draft, qint64 now);
     // Saves the document, and `acked` as the heads the hub is known to have: only those count as sent.
     void keepDocument(const QString &id, DraftDoc &doc, const QSet<QString> &acked);

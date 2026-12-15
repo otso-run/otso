@@ -41,6 +41,7 @@ public:
     std::function<std::optional<Draft>()> current;      // the composer's draft as it stands now
     std::function<void()> draftsChanged;
     std::function<void(const QString &)> log;
+    std::function<QString(const QString &)> fileKey;    // the GitHub file a draft came from (DraftHubSync::key)
 
     void soon(int ms = 800);
     void deleted(const QString &id);

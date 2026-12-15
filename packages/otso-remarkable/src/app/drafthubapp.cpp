@@ -94,7 +94,10 @@ DraftHubSync *DraftHubApp::engine() {
     if (!isOn()) return nullptr;
     if (!m_docs) m_docs = std::make_unique<DraftDocStore>(QDir(m_store->root()).filePath("automerge"));
     if (!m_client) m_client = std::make_unique<DraftHubClient>(m_http, m_url, [this] { return m_store->token(); });
-    if (!m_sync) m_sync = std::make_unique<DraftHubSync>(m_client.get(), m_docs.get());
+    if (!m_sync) {
+        m_sync = std::make_unique<DraftHubSync>(m_client.get(), m_docs.get());
+        if (fileKey) m_sync->key = fileKey;
+    }
     return m_sync.get();
 }
 
@@ -157,7 +160,11 @@ bool DraftHubApp::apply(const DraftHubSync::Change &c) {
     if (stored.has_value() != c.previous.has_value()) return false;
     if (stored && !DraftDocs::same(*stored, *c.previous)) return false;
     if (c.remove) m_store->deleteDraft(stored->id);
-    else m_store->saveDraft(c.draft, false);
+    else if (c.replace) {
+        // The hub's id takes over; the pictures stay where they are, the new copy points at them.
+        m_store->saveDraft(c.draft, false);
+        m_store->deleteDraft(stored->id, false);
+    } else m_store->saveDraft(c.draft, false);
     if (draftsChanged) draftsChanged();
     return true;
 }

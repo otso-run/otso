@@ -96,7 +96,9 @@ struct Device {
         std::optional<DraftHubSync::Result> result;
         sync.sync(drafts.values(), open, [this](const DraftHubSync::Change &c) {
             if (c.id == open.toUpper()) return false;
-            if (c.remove) drafts.remove(c.id); else drafts[c.id] = c.draft;
+            if (c.remove) drafts.remove(c.id);
+            else if (c.replace) { drafts.remove(c.id); drafts[c.draft.id] = c.draft; }
+            else drafts[c.id] = c.draft;
             return true;
         }, [&](DraftHubSync::Result r) { result = r; });
         QElapsedTimer timer;
@@ -131,6 +133,55 @@ private slots:
         QVERIFY(DraftDocs::same(back, d));
         QCOMPARE(back.tags, QString("travel, notes"));
         QCOMPARE(doc.modified(), qint64(1000));
+    }
+
+    // The tablet imported a GitHub file under an id of its own; the phone's copy of that file is already on the hub.
+    void aCopyImportedFromTheSameFileTakesTheHubsDraftInstead() {
+        FakeHub hub;
+        Device phone(hub), tablet(hub);
+        Draft theirs = article("Day one");
+        theirs.id = "ABCDEF12-0000-4000-8000-000000000001";
+        phone.drafts[theirs.id] = theirs;
+        phone.round();
+        Draft mine = theirs;
+        mine.id = "9F9F9F9F-0000-4000-8000-0000000000AA";
+        mine.content = "Day one\n\nDay two";
+        tablet.drafts[mine.id] = mine;
+        tablet.sync.key = [](const QString &id) { return id.startsWith("9F9F9F9F") ? QString("abcdef12") : id.left(8); };
+        const auto r = tablet.round();
+        QVERIFY(!r.problem);
+        QCOMPARE(r.removed, QStringList{mine.id});
+        QCOMPARE(tablet.drafts.keys(), QStringList{theirs.id});
+        // One draft on the hub: its version stays, the tablet's went into its history first.
+        QCOMPARE(int(hub.docs.size()), 1);
+        QCOMPARE(hub.docs.begin()->second->read(theirs.id)->content, QString("Day one"));
+        // Nothing left to settle.
+        const auto again = tablet.round();
+        QVERIFY(again.saved.isEmpty() && again.removed.isEmpty());
+    }
+
+    // Before this fix the tablet and the phone each sent their copy of one GitHub file.
+    void copiesAlreadyOnTheHubBecomeOne() {
+        FakeHub hub;
+        Device phone(hub), tablet(hub);
+        Draft mine = article("Old words");
+        mine.id = "9F9F9F9F-0000-4000-8000-0000000000AA";
+        tablet.drafts[mine.id] = mine;
+        tablet.round();
+        Draft theirs = mine;
+        theirs.id = "ABCDEF12-0000-4000-8000-000000000001";
+        theirs.content = "New words";
+        phone.drafts[theirs.id] = theirs;
+        phone.round();
+        QCOMPARE(int(hub.docs.size()), 2);
+        tablet.sync.key = [](const QString &id) { return id.startsWith("9F9F9F9F") ? QString("ABCDEF12") : id.left(8); };
+        tablet.round();
+        // The copy every other device matches stays, and the tablet's goes (its history stays on the hub).
+        QCOMPARE(tablet.drafts.keys(), QStringList{theirs.id});
+        QCOMPARE(tablet.drafts[theirs.id].content, QString("New words"));
+        QVERIFY(hub.docs[mine.id]->isDeleted());
+        phone.round();
+        QCOMPARE(phone.drafts.keys(), QStringList{theirs.id});
     }
 
     void addressesAreNormalized() {

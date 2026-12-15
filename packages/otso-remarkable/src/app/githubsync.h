@@ -36,6 +36,8 @@ public:
     QString login() const { return m_login; }
     QString repository() const { return m_mirror.repository; }
     QString folder() const { return m_mirror.folder; }
+    // The 8 characters that end the name of the file a draft came from (`<title>-<8>.md`), or the id's first 8.
+    QString fileKey(const QString &id) const;
     QString userCode() const { return m_userCode; }
     QString verificationUrl() const { return m_verification; }
     QVariantList repositories() const { return m_repositories; }
