@@ -115,7 +115,14 @@ void DraftHubApp::run() {
     m_busy = true;
     emit changed();
     const int round = m_generation;
-    sync->sync(m_store->drafts(), openDraft ? openDraft() : QString(),
+    // The open draft is left to its live socket only while that is connected; otherwise the round sends it
+    // too (apply() still won't change it under the composer, and edits arriving reach it through the session).
+#ifdef OTSO_WEBSOCKETS
+    const bool live = m_socket && m_socket->isValid();
+#else
+    const bool live = false;
+#endif
+    sync->sync(m_store->drafts(), live && openDraft ? openDraft() : QString(),
         [this, round](const DraftHubSync::Change &c) { return round == m_generation && apply(c); },
         [this, round, sync](DraftHubSync::Result result) {
             if (round != m_generation) {
