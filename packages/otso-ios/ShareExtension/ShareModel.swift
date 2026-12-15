@@ -184,8 +184,17 @@ final class ShareModel {
 
     func setKind(_ kind: PostKind) {
         // A like or repost of a Bluesky or Mastodon post is copied only to that network, so the site likes it there.
-        if [.like, .repost].contains(kind), socialNetwork != nil {
+        if [.like, .repost].contains(kind), let network = socialNetwork {
             draft.makeActivity(kind, targets: config.targets, preferences: preferences)
+            if !configLoaded {
+                // Picked before the site's targets arrived: choose the network's target once they do, unless the choice was changed meanwhile.
+                let id = draft.id
+                Task {
+                    await serverTask?.value
+                    guard draft.id == id, draft.kind == kind, draft.syndication.isEmpty, draft.visibility.isEmpty || draft.visibility == "public" else { return }
+                    draft.syndication = network.targets(in: config.targets).map(\.uid)
+                }
+            }
             return
         }
         if kind == .note, !draft.target.isEmpty, !draft.content.contains(draft.target) {

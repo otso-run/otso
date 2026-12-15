@@ -311,8 +311,16 @@ private fun ShareSheet(store: AppStore, initial: Draft?, onFinish: () -> Unit) {
                                 // A link shared as a note goes into the note.
                                 if (kind == PostKind.NOTE && d.target.isNotEmpty() && d.target !in d.content) next = next.copy(content = listOf(d.content, d.target).filter { it.isNotEmpty() }.joinToString("\n\n"))
                                 // A like or repost of a Bluesky or Mastodon post is copied only to that network, so the site likes it there.
-                                draft = if ((kind == PostKind.LIKE || kind == PostKind.REPOST) && d.socialNetwork != null) d.asActivity(kind, store.config.targets, store.preferences)
+                                val network = d.socialNetwork
+                                draft = if ((kind == PostKind.LIKE || kind == PostKind.REPOST) && network != null) d.asActivity(kind, store.config.targets, store.preferences)
                                     else next.prepared(kind, store.preferences)
+                                if ((kind == PostKind.LIKE || kind == PostKind.REPOST) && network != null && store.config.targets.isEmpty()) scope.launch {
+                                    // Picked before the site's targets arrived: choose the network's target once they do, unless the choice was changed meanwhile.
+                                    store.loadConfig()
+                                    val current = draft
+                                    if (current != null && current.kind == kind && current.syndication.isEmpty() && (current.visibility.isEmpty() || current.visibility == "public"))
+                                        draft = current.copy(syndication = network.targets(store.config.targets).map { it.uid })
+                                }
                                 haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             })
                         }
