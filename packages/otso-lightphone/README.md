@@ -10,16 +10,21 @@ build service wouldn't take it, because it uses Automerge, which isn't on the SD
 ## What it does
 
 - **Drafts:** every draft on the hub, newest first. Tap one to open it, or **NEW** to start one.
-- **Editing:** the draft's text, full screen with the Light keyboard, and **TITLE** for its title. There is no save
-  button: every keystroke is kept on the phone and sent to the hub. **DONE** or back returns to the list.
+- **Editing:** the draft's title sits in the top bar (tap it to edit) and its text below in reading size, typed on the
+  Light keyboard. There is no save button: every keystroke is kept on the phone and sent to the hub. **DONE** or back
+  returns to the list.
+- **Voice typing:** the microphone (in the bottom bar, and on the keyboard when LightOS has voice typing on) opens the
+  Light keyboard app with the draft's text. What you dictate there goes into the draft when it closes, merged with
+  anything other devices typed meanwhile.
 - **Offline:** edits stay on the phone and merge when the hub can be reached again. The editor's heading says
   "offline" while it can't reach the hub.
 
 Only the title and the text are edited here. The rest of a draft (its type, tags, fields, pictures and social text)
 is left as the other apps wrote it, and published posts are made from the other apps.
 
-The tool uses the Light keyboard built into the SDK, not the keyboard app, because only that one hands each keystroke
-to the tool as it is typed.
+Typing uses the Light keyboard built into the SDK rather than the keyboard app, because only that one hands each
+keystroke to the tool as it is typed. The SDK's built-in keyboard has no dictation, which is why voice typing goes
+through the keyboard app.
 
 ## Signing in
 
