@@ -434,6 +434,26 @@ final class DraftHubTests: XCTestCase {
         XCTAssertEqual(kept.attachments.map(\.data), [Data([1, 2, 3]), Data([4])])
     }
 
+    func testAPhotoOnlyAnotherDeviceHasSurvivesThatDeviceRemovingItsCopy() async throws {
+        let hub = FakeHub()
+        let tablet = device(hub), phone = device(hub)
+        var photo = Attachment(data: Data([4]), filename: "b.png", mimeType: "image/png")
+        photo.id = UUID(uuidString: "BBBBBBBB-0000-4000-8000-000000000000")!
+        let first = importedCopy(full, "-1111-4111-8111-111111111111")
+        let second = importedCopy(copy(full) { $0.attachments.append(photo) }, "-2222-4222-8222-222222222222")
+        _ = try await tablet.sync([first, second], now: Date(timeIntervalSince1970: 10))
+        // The phone has both copies, without the photo's bytes, and makes them one.
+        let pulled = try await phone.sync([], now: Date(timeIntervalSince1970: 20)).saved
+        _ = try await phone.sync(pulled, now: Date(timeIntervalSince1970: 30))
+        XCTAssertTrue(DraftDocs.isDeleted(hub.docs[second.id]!))
+        // The tablet, the only device with the photo, keeps it in the copy that stays.
+        let changes = try await tablet.sync([first, second], now: Date(timeIntervalSince1970: 40))
+        XCTAssertEqual(changes.removed, [second.id])
+        let kept = try XCTUnwrap(changes.saved.last { $0.id == first.id })
+        XCTAssertEqual(kept.attachments.map(\.data), [Data([1, 2, 3]), Data([4])])
+        XCTAssertTrue(DraftDocs.isDeleted(hub.docs[second.id]!))
+    }
+
     func testAPhotoOnlyOnTheNewerCopyKeepsItsBytesWhenCopiesBecomeOne() async throws {
         let hub = FakeHub()
         let phone = device(hub)

@@ -286,8 +286,13 @@ public final class DraftHubSync {
             settled[id] = nil
             let before = DraftDocs.heads(doc)
             let wrote = try absorb(id, doc, draft, now)
-            let unpushed = wrote || store.synced(id) != before
             let there = remote[id]
+            // Another device removed this copy because it is one of several copies of one draft. A photo or recording
+            // whose bytes are only here goes into the copy that stays first: this copy comes back, and below it is
+            // made one with the others like any copy.
+            let rescue = there?.deleted == true && draft.attachments.contains { !$0.data.isEmpty && $0.remoteURL == nil }
+                && remote.values.contains { $0.id != id && !$0.deleted && DraftHubSync.short($0.id) == DraftHubSync.short(id) }
+            let unpushed = wrote || rescue || store.synced(id) != before
             if let there, there.deleted, !unpushed {
                 // Deleted on another device, and not changed here since: delete it here too.
                 if apply(.remove(id, previous: draft)) { changes.removed.append(id); forget(id) }
