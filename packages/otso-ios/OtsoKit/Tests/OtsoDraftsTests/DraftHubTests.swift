@@ -13,6 +13,8 @@ final class FakeHub: @unchecked Sendable {
     var failing: UUID?
 
     var docs: [UUID: Document] { lock.lock(); defer { lock.unlock() }; return _docs }
+    /// A draft that another device sent earlier.
+    func seed(_ id: UUID, _ doc: Document) { lock.lock(); defer { lock.unlock() }; _docs[id] = doc }
 
     func handle(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
         lock.lock(); defer { lock.unlock() }
@@ -260,6 +262,247 @@ final class DraftHubTests: XCTestCase {
         // A new instance, as after the app restarts, with the edit still in the saved draft.
         _ = try await device(hub, folder: saved).sync([copy(full) { $0.content = "Hello world" }])
         XCTAssertEqual(DraftDocs.read(hub.docs[full.id]!, id: full.id)?.content, "Hello world")
+    }
+
+    /// The same file imported from a GitHub folder on two devices: the ids share their first 8 characters only.
+    private func importedCopy(_ draft: Draft, _ rest: String) -> Draft {
+        copy(draft) { $0.id = UUID(uuidString: String(draft.id.uuidString.prefix(8)) + rest)! }
+    }
+
+    func testACopyImportedOnAnotherDeviceTakesTheHubsIDInsteadOfBecomingASecondDraft() async throws {
+        let hub = FakeHub()
+        let tablet = device(hub), phone = device(hub)
+        let onTablet = importedCopy(full, "-1111-4111-8111-111111111111")
+        let onPhone = importedCopy(full, "-2222-4222-8222-222222222222")
+        _ = try await tablet.sync([onTablet])
+        var replaced: [(Draft, Draft)] = []
+        let changes = try await phone.sync([onPhone]) { change in
+            if case .replace(let draft, let previous) = change { replaced.append((draft, previous)) }
+            return true
+        }
+        XCTAssertEqual(hub.docs.count, 1)
+        XCTAssertEqual(changes.removed, [onPhone.id])
+        XCTAssertEqual(changes.saved.map(\.id), [onTablet.id])
+        XCTAssertEqual(replaced.first?.1.id, onPhone.id)
+        // This device's photo bytes stay with the draft.
+        XCTAssertEqual(changes.saved.first?.attachments.first?.data, Data([1, 2, 3]))
+        // Nothing more to do on the next round.
+        let again = try await phone.sync(changes.saved)
+        XCTAssertEqual(again, DraftHubSync.Changes())
+    }
+
+    func testAnAdoptedCopyThatDiffersKeepsTheHubsVersionAndItsOwnInHistory() async throws {
+        let hub = FakeHub()
+        let tablet = device(hub), phone = device(hub)
+        let onTablet = importedCopy(copy(full) { $0.content = "Edited on the tablet" }, "-1111-4111-8111-111111111111")
+        _ = try await tablet.sync([onTablet])
+        let changes = try await phone.sync([importedCopy(copy(full) { $0.content = "Older copy" }, "-2222-4222-8222-222222222222")])
+        XCTAssertEqual(changes.saved.first?.content, "Edited on the tablet")
+        XCTAssertEqual(hub.docs.count, 1)
+        // The phone's version is in the draft's history.
+        let doc = try XCTUnwrap(hub.docs[onTablet.id])
+        let texts = try doc.getHistory().compactMap { hash -> String? in
+            let past = try doc.forkAt(heads: [hash])
+            return DraftDocs.read(past, id: onTablet.id)?.content
+        }
+        XCTAssertTrue(texts.contains("Older copy"))
+    }
+
+    func testAnAdoptedCopyKeepsAPhotoOnlyThisDeviceHas() async throws {
+        let hub = FakeHub()
+        let tablet = device(hub), phone = device(hub)
+        let onTablet = importedCopy(copy(full) { $0.content = "Edited on the tablet" }, "-1111-4111-8111-111111111111")
+        _ = try await tablet.sync([onTablet])
+        var photo = Attachment(data: Data([4]), filename: "b.png", mimeType: "image/png")
+        photo.id = UUID(uuidString: "BBBBBBBB-0000-4000-8000-000000000000")!
+        let onPhone = importedCopy(copy(full) { $0.attachments.append(photo) }, "-2222-4222-8222-222222222222")
+        let changes = try await phone.sync([onPhone])
+        let adopted = try XCTUnwrap(changes.saved.first)
+        XCTAssertEqual(adopted.content, "Edited on the tablet")
+        XCTAssertEqual(adopted.attachments.map(\.data), [Data([1, 2, 3]), Data([4])])
+    }
+
+    func testCopiesAlreadyOnTheHubBecomeOne() async throws {
+        let hub = FakeHub()
+        let phone = device(hub)
+        let first = importedCopy(full, "-1111-4111-8111-111111111111")
+        let second = importedCopy(full, "-2222-4222-8222-222222222222")
+        // Both reached the hub before devices matched copies.
+        _ = try await phone.sync([first, second])
+        XCTAssertEqual(hub.docs.count, 2)
+        let changes = try await phone.sync([first, second])
+        XCTAssertEqual(changes.removed, [second.id])
+        XCTAssertTrue(DraftDocs.isDeleted(hub.docs[second.id]!))
+        XCTAssertFalse(DraftDocs.isDeleted(hub.docs[first.id]!))
+        // Another device with both copies removes the same one.
+        let tablet = device(hub)
+        let pulled = try await tablet.sync([]).saved
+        XCTAssertEqual(pulled.map(\.id), [first.id])
+    }
+
+    func testANewerCopyOnTheHubIsKeptWhenCopiesBecomeOne() async throws {
+        let hub = FakeHub()
+        let phone = device(hub)
+        let first = importedCopy(full, "-1111-4111-8111-111111111111")
+        let second = importedCopy(full, "-2222-4222-8222-222222222222")
+        _ = try await phone.sync([first, second], now: Date(timeIntervalSince1970: 10))
+        // The second copy was edited later, then both are synced.
+        let edited = copy(second) { $0.content = "Newer words" }
+        _ = try await phone.sync([first, edited], now: Date(timeIntervalSince1970: 20))
+        XCTAssertEqual(DraftDocs.read(hub.docs[first.id]!, id: first.id)?.content, "Newer words")
+        XCTAssertTrue(DraftDocs.isDeleted(hub.docs[second.id]!))
+    }
+
+    func testTheNewestOfSeveralCopiesIsKeptWhenCopiesBecomeOne() async throws {
+        let hub = FakeHub()
+        let copies = [("-1111-4111-8111-111111111111", "Oldest", 10.0), ("-2222-4222-8222-222222222222", "Middle", 20),
+                      ("-3333-4333-8333-333333333333", "Newest", 30)]
+        for (rest, words, time) in copies {
+            let draft = importedCopy(copy(full) { $0.content = words }, rest)
+            let doc = Document()
+            try DraftDocs.write(doc, draft, now: Date(timeIntervalSince1970: time))
+            hub.seed(draft.id, doc)
+        }
+        let phone = device(hub)
+        let pulled = try await phone.sync([], now: Date(timeIntervalSince1970: 40))
+        XCTAssertEqual(pulled.saved.count, 3)
+        _ = try await phone.sync(pulled.saved, now: Date(timeIntervalSince1970: 50))
+        let kept = importedCopy(full, copies[0].0).id
+        XCTAssertEqual(DraftDocs.read(hub.docs[kept]!, id: kept)?.content, "Newest")
+        XCTAssertEqual(hub.docs.values.filter { !DraftDocs.isDeleted($0) }.count, 1)
+    }
+
+    func testACopyThatReturnedToTheKeptVersionLastIsNotUndoneByAnOlderOne() async throws {
+        let hub = FakeHub()
+        let copies = [("-1111-4111-8111-111111111111", "Same", 10.0), ("-2222-4222-8222-222222222222", "Other", 20),
+                      ("-3333-4333-8333-333333333333", "Same", 30)]
+        for (rest, words, time) in copies {
+            let draft = importedCopy(copy(full) { $0.content = words }, rest)
+            let doc = Document()
+            try DraftDocs.write(doc, draft, now: Date(timeIntervalSince1970: time))
+            hub.seed(draft.id, doc)
+        }
+        let phone = device(hub)
+        let pulled = try await phone.sync([], now: Date(timeIntervalSince1970: 40))
+        _ = try await phone.sync(pulled.saved, now: Date(timeIntervalSince1970: 50))
+        let kept = importedCopy(full, copies[0].0).id
+        XCTAssertEqual(DraftDocs.read(hub.docs[kept]!, id: kept)?.content, "Same")
+        XCTAssertEqual(hub.docs.values.filter { !DraftDocs.isDeleted($0) }.count, 1)
+    }
+
+    func testAPhotoBothCopiesShareKeepsTheBytesOnlyTheKeptOneHas() async throws {
+        let hub = FakeHub()
+        let phone = device(hub)
+        let first = importedCopy(full, "-1111-4111-8111-111111111111")
+        // The second copy came from another device: same photo, no bytes here.
+        let second = importedCopy(copy(full) { $0.attachments[0].data = Data() }, "-2222-4222-8222-222222222222")
+        _ = try await phone.sync([first, second], now: Date(timeIntervalSince1970: 10))
+        let edited = copy(second) { $0.content = "Newer words" }
+        let changes = try await phone.sync([first, edited], now: Date(timeIntervalSince1970: 20))
+        let kept = try XCTUnwrap(changes.saved.last { $0.id == first.id })
+        XCTAssertEqual(kept.content, "Newer words")
+        XCTAssertEqual(kept.attachments.map(\.data), [Data([1, 2, 3])])
+    }
+
+    func testMatchingCopiesKeepTheBytesOnlyTheRemovedCopyHas() async throws {
+        let hub = FakeHub()
+        let phone = device(hub)
+        // The kept copy came from another device without the photo's bytes; the other copy has them.
+        let first = importedCopy(copy(full) { $0.attachments[0].data = Data() }, "-1111-4111-8111-111111111111")
+        let second = importedCopy(full, "-2222-4222-8222-222222222222")
+        _ = try await phone.sync([first, second], now: Date(timeIntervalSince1970: 10))
+        let changes = try await phone.sync([first, second], now: Date(timeIntervalSince1970: 20))
+        XCTAssertEqual(changes.removed, [second.id])
+        let kept = try XCTUnwrap(changes.saved.last { $0.id == first.id })
+        XCTAssertEqual(kept.attachments.map(\.data), [Data([1, 2, 3])])
+    }
+
+    func testAPhotoOnlyOnTheOlderRemovedCopyIsKeptWhenCopiesBecomeOne() async throws {
+        let hub = FakeHub()
+        let phone = device(hub)
+        var photo = Attachment(data: Data([4]), filename: "b.png", mimeType: "image/png")
+        photo.id = UUID(uuidString: "BBBBBBBB-0000-4000-8000-000000000000")!
+        // The kept copy has a photo not uploaded anywhere; the other copy was edited later without it.
+        let first = importedCopy(copy(full) { $0.attachments.append(photo) }, "-1111-4111-8111-111111111111")
+        let second = importedCopy(full, "-2222-4222-8222-222222222222")
+        _ = try await phone.sync([first, second], now: Date(timeIntervalSince1970: 10))
+        let edited = copy(second) { $0.content = "Newer words" }
+        let changes = try await phone.sync([first, edited], now: Date(timeIntervalSince1970: 20))
+        XCTAssertEqual(changes.removed, [second.id])
+        let kept = try XCTUnwrap(changes.saved.last { $0.id == first.id })
+        XCTAssertEqual(kept.content, "Newer words")
+        XCTAssertEqual(kept.attachments.map(\.data), [Data([1, 2, 3]), Data([4])])
+    }
+
+    func testAPhotoOnlyAnotherDeviceHasSurvivesThatDeviceRemovingItsCopy() async throws {
+        let hub = FakeHub()
+        let tablet = device(hub), phone = device(hub)
+        var photo = Attachment(data: Data([4]), filename: "b.png", mimeType: "image/png")
+        photo.id = UUID(uuidString: "BBBBBBBB-0000-4000-8000-000000000000")!
+        let first = importedCopy(full, "-1111-4111-8111-111111111111")
+        let second = importedCopy(copy(full) { $0.attachments.append(photo) }, "-2222-4222-8222-222222222222")
+        _ = try await tablet.sync([first, second], now: Date(timeIntervalSince1970: 10))
+        // The phone has both copies, without the photo's bytes, and makes them one.
+        let pulled = try await phone.sync([], now: Date(timeIntervalSince1970: 20)).saved
+        _ = try await phone.sync(pulled, now: Date(timeIntervalSince1970: 30))
+        XCTAssertTrue(DraftDocs.isDeleted(hub.docs[second.id]!))
+        // The tablet, the only device with the photo, keeps it in the copy that stays.
+        let changes = try await tablet.sync([first, second], now: Date(timeIntervalSince1970: 40))
+        XCTAssertEqual(changes.removed, [second.id])
+        let kept = try XCTUnwrap(changes.saved.last { $0.id == first.id })
+        XCTAssertEqual(kept.attachments.map(\.data), [Data([1, 2, 3]), Data([4])])
+        XCTAssertTrue(DraftDocs.isDeleted(hub.docs[second.id]!))
+    }
+
+    func testAPhotoOnlyOnTheNewerCopyKeepsItsBytesWhenCopiesBecomeOne() async throws {
+        let hub = FakeHub()
+        let phone = device(hub)
+        let first = importedCopy(full, "-1111-4111-8111-111111111111")
+        let second = importedCopy(full, "-2222-4222-8222-222222222222")
+        _ = try await phone.sync([first, second], now: Date(timeIntervalSince1970: 10))
+        // A photo added to the second copy here, not uploaded anywhere yet.
+        var photo = Attachment(data: Data([4]), filename: "b.png", mimeType: "image/png")
+        photo.id = UUID(uuidString: "BBBBBBBB-0000-4000-8000-000000000000")!
+        let edited = copy(second) { $0.attachments.append(photo) }
+        let changes = try await phone.sync([first, edited], now: Date(timeIntervalSince1970: 20))
+        XCTAssertEqual(changes.removed, [second.id])
+        let kept = try XCTUnwrap(changes.saved.last { $0.id == first.id })
+        XCTAssertEqual(kept.attachments.map(\.data), [Data([1, 2, 3]), Data([4])])
+    }
+
+    /// Counts the files a round reads and writes.
+    private final class CountingStore: DraftDocStore {
+        let inner: FileDraftDocStore
+        var touched = 0
+        init(_ folder: URL) { inner = FileDraftDocStore(folder: folder) }
+        func load(_ id: UUID) -> Data? { touched += 1; return inner.load(id) }
+        func save(_ id: UUID, _ document: Data) { touched += 1; inner.save(id, document) }
+        func synced(_ id: UUID) -> Set<String>? { touched += 1; return inner.synced(id) }
+        func setSynced(_ id: UUID, _ heads: Set<String>) { touched += 1; inner.setSynced(id, heads) }
+        func base(_ id: UUID) -> Data? { touched += 1; return inner.base(id) }
+        func setBase(_ id: UUID, _ document: Data) { touched += 1; inner.setBase(id, document) }
+        func pendingDeletes() -> Set<UUID> { inner.pendingDeletes() }
+        func setPendingDelete(_ id: UUID, _ pending: Bool) { inner.setPendingDelete(id, pending) }
+        func remove(_ id: UUID) { inner.remove(id) }
+    }
+
+    func testARoundWithNothingNewTouchesNoFiles() async throws {
+        let hub = FakeHub()
+        let store = CountingStore(folder())
+        let client = DraftHub(url: "https://hub.example/v1/drafts/", token: { "t" }, transport: { try hub.handle($0) })
+        let phone = DraftHubSync(hub: client, store: store)
+        let other = copy(full) { $0.id = UUID(uuidString: "99999999-0000-4000-8000-000000000009")!; $0.title = "Other" }
+        _ = try await phone.sync([full, other])
+        _ = try await phone.sync([full, other])
+        store.touched = 0
+        hub.requests = []
+        let changes = try await phone.sync([full, other])
+        XCTAssertEqual(changes, DraftHubSync.Changes())
+        XCTAssertEqual(store.touched, 0)
+        XCTAssertEqual(hub.requests, ["GET /v1/drafts"])
+        // A change here still goes.
+        _ = try await phone.sync([copy(full) { $0.content = "Changed" }, other])
+        XCTAssertEqual(DraftDocs.read(hub.docs[full.id]!, id: full.id)?.content, "Changed")
     }
 
     func testTheOpenDraftIsLeftToTheLiveSession() async throws {

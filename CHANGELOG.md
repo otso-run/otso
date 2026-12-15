@@ -130,6 +130,8 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Fixed
 
+- Turning on the drafts hub in the iPhone, iPad and Mac app no longer doubles drafts that another device had already sent: a draft imported from the same GitHub file on two devices is now recognised as one draft and keeps the hub's id. Copies that were already doubled on the hub become one on the next sync: the copy created first stays, takes the newer version when the other was edited later, and the other is deleted, with its history kept on the hub. [#158](https://github.com/otso-run/otso/pull/158)
+- Typing in the iPhone, iPad and Mac composer with the drafts hub on no longer lags: saving the open draft and the hub echoing its typing no longer start a sync over every draft (the draft's live connection already carries it), and a sync now skips drafts that changed nowhere instead of reading and rewriting their files. [#158](https://github.com/otso-run/otso/pull/158)
 - With the drafts hub, the Android app and Otso for Obsidian change a draft's pictures one by one and its custom fields key by key, instead of rewriting the whole list or map, so different changes made on two devices at the same time both stay. [#155](https://github.com/otso-run/otso/pull/155)
 - The drafts hub no longer fails on drafts written by the Android app, whose id and type it read as objects instead of text, which broke the draft's GitHub snapshot path and the list of drafts. [#149](https://github.com/otso-run/otso/pull/149)
 
