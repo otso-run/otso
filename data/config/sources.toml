@@ -1227,6 +1227,71 @@ SELECT
 FROM events WHERE type = 'BookmarkAction'
 """
 
+# AT Protocol: your whole repo from your PDS, every app's records, not only
+# Bluesky's (otso auth atproto takes just a handle; nothing to sign in to).
+# Deleted records stay in the database but are left out of search. With
+# `otso config set atproto-backlinks on`, other people's replies and quotes
+# come in from Constellation too. If the bluesky source is also on, your
+# Bluesky posts appear under both.
+[[sources]]
+name = "atproto"
+enabled = true
+db_path = "atproto/chronicle/chronicle.db"
+category = "social"
+
+[[sources.queries]]
+table = "records"
+entry_type = "post"
+action_type = "CreateAction"
+object_type = "SocialMediaPosting"
+sql = """
+SELECT
+    uri as external_id,
+    title,
+    text as content,
+    COALESCE(created_at, updated_at) as occurred_at,
+    'https://bsky.app/profile/' || did || '/post/' || rkey as url,
+    json_object('collection', collection, 'reply', json_extract(json, '$.reply.parent.uri') IS NOT NULL) as metadata
+FROM records
+WHERE collection = 'app.bsky.feed.post' AND deleted_at IS NULL
+"""
+
+[[sources.queries]]
+table = "records"
+entry_type = "record"
+action_type = "CreateAction"
+object_type = "CreativeWork"
+sql = """
+SELECT
+    uri as external_id,
+    COALESCE(title, collection) as title,
+    text as content,
+    COALESCE(created_at, updated_at) as occurred_at,
+    'https://pdsls.dev/' || uri as url,
+    json_object('collection', collection) as metadata
+FROM records
+WHERE collection != 'app.bsky.feed.post' AND deleted_at IS NULL AND COALESCE(text, '') != ''
+"""
+
+[[sources.queries]]
+table = "backlinks"
+entry_type = "reply"
+action_type = "CommentAction"
+object_type = "SocialMediaPosting"
+sql = """
+SELECT
+    id as external_id,
+    COALESCE(title, kind) as title,
+    TRIM(COALESCE(text, '') || ' ' || COALESCE(handle, did)) as content,
+    COALESCE(created_at, seen_at) as occurred_at,
+    CASE WHEN uri LIKE '%/app.bsky.feed.post/%'
+      THEN 'https://bsky.app/profile/' || did || '/post/' || replace(uri, 'at://' || did || '/app.bsky.feed.post/', '')
+      ELSE 'https://pdsls.dev/' || uri END as url,
+    json_object('kind', kind, 'subject', subject, 'author', COALESCE(handle, did)) as metadata
+FROM backlinks
+WHERE removed_at IS NULL AND COALESCE(text, '') != ''
+"""
+
 # Tumblr: posts from a blog export (otso ingest tumblr <zip>). Tags and
 # where a post was reblogged from are part of the searchable text.
 [[sources]]

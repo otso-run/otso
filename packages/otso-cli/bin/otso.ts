@@ -79,6 +79,20 @@ program
   .action(async (source, files, opts) => (await import('../src/commands/cli.js')).ingestCommand(source, files, opts));
 
 program
+  .command('watch <source>')
+  .description('Keep a source current as it changes (atproto: follows your commits on Jetstream)')
+  .option('--interval <seconds>', 'How often to write what arrived', '60')
+  .action(async (source, opts) => {
+    try {
+      await (await import('../src/commands/watch.js')).watchCommand(source, opts);
+      process.exit(0);
+    } catch (err) {
+      console.error(`\n✗ ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    }
+  });
+
+program
   .command('scrobble <source>')
   .description('Opt-in: send plays Last.fm is missing (apple-music) to Last.fm; a dry run unless --send')
   .option('--csv <path>', 'Also write the missing plays to a CSV')

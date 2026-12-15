@@ -340,6 +340,7 @@ const SETTING_KEYS = {
   'index-after-sync': 'indexAfterSync',
   'index-device': 'indexDevice',
   'search-url': 'searchUrl',
+  'atproto-backlinks': 'atprotoBacklinks',
 } as const;
 
 const parseBool = (v: string) => {
@@ -356,6 +357,7 @@ export async function configCommand(action?: string, key?: string, value?: strin
     if (action === 'set' && !value) fail(`Usage: otso config set ${key} <value>`);
     const settings = readSettings();
     if (action === 'set' && k === 'indexAfterSync') settings.indexAfterSync = parseBool(value!);
+    else if (action === 'set' && k === 'atprotoBacklinks') settings.atprotoBacklinks = parseBool(value!);
     else if (action === 'set') (settings as Record<string, unknown>)[k] = key === 'indexer' || key === 'search-url' ? value : key === 'device' || key === 'index-device' ? slugDevice(value!) : resolve(expandHome(value!));
     else delete settings[k];
     await writeSettings(settings);
@@ -371,6 +373,7 @@ export async function configCommand(action?: string, key?: string, value?: strin
   console.log(`device       ${await getDeviceName()}${settings.device ? '' : '  (from hostname)'}`);
   console.log(`index after sync ${(settings.indexAfterSync ?? true) ? 'on' : 'off'}${settings.indexAfterSync === undefined ? '  (default)' : ''}`);
   console.log(`search url   ${settings.searchUrl ?? '(not set; otso pair asks for --url)'}`);
+  console.log(`atproto backlinks ${settings.atprotoBacklinks ? 'on' : 'off'}${settings.atprotoBacklinks === undefined ? '  (default)' : ''}`);
   console.log(`index device ${settings.indexDevice ? `${settings.indexDevice}${settings.indexDevice === (await getDeviceName()) ? '  (this Mac)' : ''}` : '(each Mac indexes for itself)'}`);
   if (isNetworkPath(getDataRoot())) {
     console.log('\n⚠ data-dir is on a network share. Keep it local and set sources-dir to the share instead; the index needs a local disk.');
@@ -378,7 +381,7 @@ export async function configCommand(action?: string, key?: string, value?: strin
     console.log('\nsources-dir is on a network share: source databases there use a rollback journal instead of WAL.');
   }
   console.log(
-    `\nChange with: otso config set data-dir|sources-dir|indexer <path>, otso config set device <name>, otso config set index-after-sync on|off, otso config set index-device <device>, otso config set search-url <url>`
+    `\nChange with: otso config set data-dir|sources-dir|indexer <path>, otso config set device <name>, otso config set index-after-sync on|off, otso config set index-device <device>, otso config set search-url <url>, otso config set atproto-backlinks on|off`
   );
   console.log('Choose what a bare otso sync runs on this Mac: otso config sources');
 }

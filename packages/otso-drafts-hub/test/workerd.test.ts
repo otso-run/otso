@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
 import * as Automerge from '@automerge/automerge';
-import type { DraftDoc } from '../src/index';
+import { bearerProtocol, type DraftDoc } from '../src/index';
 
 const ID = '0F0F0F0F-0000-4000-8000-000000000000';
 let mf: Miniflare;
@@ -64,5 +64,36 @@ describe('in workerd', () => {
 
 		const list = await (await mf.dispatchFetch('https://hub.example.com/v1/drafts', { headers: auth })).json() as { drafts: { title: string }[] };
 		expect(list.drafts[0]?.title).toBe('Workerd');
+	}, 30_000);
+
+	test('a browser socket can carry its token as a subprotocol', async () => {
+		const open = (token: string) => mf.dispatchFetch(`https://hub.example.com/v1/drafts/${ID}/sync`, {
+			headers: { Upgrade: 'websocket', 'Sec-WebSocket-Protocol': `otso-drafts, ${bearerProtocol(token)}` }
+		});
+		const refused = await open('bad');
+		expect(refused.status).toBe(401);
+		const response = await open('good');
+		expect(response.status).toBe(101);
+		expect(response.headers.get('Sec-WebSocket-Protocol')).toBe('otso-drafts');
+		const socket = response.webSocket!;
+		socket.accept();
+		let local = Automerge.init<DraftDoc>(), sync = Automerge.initSyncState();
+		const received = new Promise<void>(resolve => {
+			socket.addEventListener('message', event => {
+				[local, sync] = Automerge.receiveSyncMessage(local, sync, new Uint8Array(event.data as ArrayBuffer));
+				const [next, reply] = Automerge.generateSyncMessage(local, sync);
+				sync = next;
+				if (reply) socket.send(reply as Uint8Array<ArrayBuffer>);
+				if (local.title === 'Workerd') resolve();
+			});
+		});
+		const [next, first] = Automerge.generateSyncMessage(local, sync);
+		sync = next;
+		if (first) socket.send(first as Uint8Array<ArrayBuffer>);
+		await received;
+		socket.close();
+		// Without the otso-drafts subprotocol beside it, the token isn't read from the protocol list.
+		const bare = await mf.dispatchFetch(`https://hub.example.com/v1/drafts/${ID}/sync`, { headers: { Upgrade: 'websocket', 'Sec-WebSocket-Protocol': bearerProtocol('good') } });
+		expect(bare.status).toBe(401);
 	}, 30_000);
 });
