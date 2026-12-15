@@ -376,8 +376,12 @@ public final class DraftHubSync {
                 let have = Set(DraftDocs.files(theirs))
                 theirs.attachments += zip(DraftDocs.files(mine), mine.attachments)
                     .filter { !have.contains($0.0) && !$0.1.data.isEmpty && $0.1.remoteURL == nil }.map(\.1)
-                try DraftDocs.write(doc, mine, now: now)
-                try DraftDocs.write(doc, theirs, now: now)
+                // The hub copy keeps the time it last changed: adopting it is not an edit. Stamped now, an older copy
+                // would look newest when copies become one, and its words would replace a truly newer copy's.
+                let changed = DraftDocs.modified(doc)
+                let stamp = changed > 0 ? Date(timeIntervalSince1970: Double(changed) / 1000) : now
+                try DraftDocs.write(doc, mine, now: stamp)
+                try DraftDocs.write(doc, theirs, now: stamp)
                 try await merge(target.id, doc)
             }
             keepDocument(target.id, doc)

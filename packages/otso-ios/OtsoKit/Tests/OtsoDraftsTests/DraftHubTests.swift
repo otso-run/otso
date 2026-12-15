@@ -322,6 +322,34 @@ final class DraftHubTests: XCTestCase {
         XCTAssertEqual(adopted.attachments.map(\.data), [Data([1, 2, 3]), Data([4])])
     }
 
+    func testAdoptingAnOlderCopyDoesNotMakeItsWordsWinOverANewerOne() async throws {
+        let hub = FakeHub()
+        let copies = [("-1111-4111-8111-111111111111", "Older words", 10.0), ("-2222-4222-8222-222222222222", "Newer words", 20)]
+        for (rest, words, time) in copies {
+            let draft = importedCopy(copy(full) { $0.content = words }, rest)
+            let doc = Document()
+            try DraftDocs.write(doc, draft, now: Date(timeIntervalSince1970: time))
+            hub.seed(draft.id, doc)
+        }
+        // This device imported the same file too, and adopts the older hub copy.
+        let phone = device(hub)
+        let mine = importedCopy(copy(full) { $0.content = "Words here" }, "-3333-4333-8333-333333333333")
+        let first = try await phone.sync([mine], now: Date(timeIntervalSince1970: 30))
+        let older = importedCopy(full, copies[0].0).id
+        XCTAssertEqual(DraftDocs.modified(hub.docs[older]!), 10_000)
+        var held: [UUID: Draft] = [:]
+        func take(_ changes: DraftHubSync.Changes) {
+            for draft in changes.saved { held[draft.id] = draft }
+            for id in changes.removed { held[id] = nil }
+        }
+        take(first)
+        // The next rounds pull the newer copy and make the copies one.
+        take(try await phone.sync(Array(held.values), now: Date(timeIntervalSince1970: 40)))
+        take(try await phone.sync(Array(held.values), now: Date(timeIntervalSince1970: 50)))
+        XCTAssertEqual(DraftDocs.read(hub.docs[older]!, id: older)?.content, "Newer words")
+        XCTAssertEqual(hub.docs.values.filter { !DraftDocs.isDeleted($0) }.count, 1)
+    }
+
     func testCopiesAlreadyOnTheHubBecomeOne() async throws {
         let hub = FakeHub()
         let phone = device(hub)
