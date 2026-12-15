@@ -343,7 +343,9 @@ class AppStore(context: Context) {
 
     fun save(draft: Draft) {
         storage.drafts.save(draft.copy(modified = System.currentTimeMillis()))
-        reloadDrafts()
+        // The composer saves its draft as it's typed: with a drafts hub its live session carries the change, so a
+        // round over every draft waits until the composer closes.
+        reloadDrafts(sync = !(hub.isOn && draft.id == composer?.id))
     }
 
     fun remove(draft: Draft) {

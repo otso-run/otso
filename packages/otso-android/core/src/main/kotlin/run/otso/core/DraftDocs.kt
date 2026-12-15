@@ -61,7 +61,8 @@ object DraftDocs {
     }
 
     /** Each attachment's file in the folder, which also names it in the document. */
-    private fun files(draft: Draft): List<String> = DraftExport.paths(draft, "").attachments
+    /** Each attachment's file, the key that names it in a document. */
+    fun files(draft: Draft): List<String> = DraftExport.paths(draft, "").attachments
 
     /**
      * Changes [doc] to hold [draft], with the smallest edits: text changes become splices, and a meta key is only
@@ -117,6 +118,15 @@ object DraftDocs {
     fun isEmpty(doc: Document): Boolean = doc.heads.isEmpty()
     fun isDeleted(doc: Document): Boolean = doc.get(root, "deleted").orElse(null).let { it is AmValue.Bool && it.value }
     fun modified(doc: Document): Long = number(doc.get(root, "modified").orElse(null)) ?: 0
+    /** When the draft was first written to its document, in milliseconds since 1970, or 0. */
+    fun created(doc: Document): Long = number(doc.get(root, "created").orElse(null)) ?: 0
+
+    /** What a draft holds, apart from its id and when it was saved: two copies with the same fingerprint are the same draft. */
+    fun fingerprint(draft: Draft): String {
+        val d = draft.copy(id = "00000000-0000-4000-8000-000000000000")
+        return JsonObject(mapOf("type" to JsonPrimitive(d.kind.raw), "title" to JsonPrimitive(d.title), "body" to JsonPrimitive(d.content),
+            "meta" to meta(d))).toString()
+    }
 
     /**
      * The draft [doc] holds, or null when it is empty. [local] is the same draft as this device has it: its edit
