@@ -98,6 +98,9 @@ AppController::AppController(QObject *parent)
     m_hub.current = [this] { return m_current; };
     m_hub.draftsChanged = [this] { emit draftsChanged(); };
     m_hub.log = [this](const QString &l) { log(l); };
+    // Drafts the tablet imported from GitHub have ids of their own: their files' names tie them to other devices' copies.
+    m_hub.fileKey = [this](const QString &id) { return m_github.fileKey(id); };
+    m_hub.moved = [this](const QString &from, const QString &to) { m_github.moved(from, to); };
     m_hub.arrived = [this](const Draft &d) {
         // Another device changed the open draft: show it, and keep the tablet's copy in step.
         if (!m_current || m_current->id != d.id) return;
@@ -109,7 +112,9 @@ AppController::AppController(QObject *parent)
         // Drawings and picture choices save straight away without going through setField: the live session
         // hears about them here.
         if (m_current) m_hub.edited(*m_current);
-        m_hub.soon();
+        // While the open draft is shared live its socket carries the change; a round over every draft (slow on the
+        // tablet) waits until the composer closes.
+        if (!m_current || !m_hub.live()) m_hub.soon();
     });
     if (m_hub.isOn()) { m_hub.listen(); QTimer::singleShot(2000, &m_hub, &DraftHubApp::syncNow); }
     m_tick.start();

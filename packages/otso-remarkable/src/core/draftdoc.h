@@ -38,6 +38,7 @@ public:
     bool isDeleted() const;
     bool isEmpty() const;
     qint64 modified() const;
+    qint64 created() const;
 
     OtsoDoc *raw() const { return m_doc; }
 private:
@@ -67,4 +68,6 @@ QJsonObject meta(const Draft &d);
 QJsonObject json(const Draft &d);
 // Two drafts that would write the same document.
 bool same(const Draft &a, const Draft &b);
+// What a draft holds, apart from its id: two copies with the same fingerprint are the same draft.
+QJsonObject fingerprint(const Draft &d);
 }

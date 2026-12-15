@@ -464,3 +464,21 @@ void GitHubSync::removeFile(const QString &path, const QString &sha, const QStri
             fail(explain(status, doc, r));
         });
 }
+
+void GitHubSync::moved(const QString &from, const QString &to) {
+    m_mirror.moved(from, to);
+    save();
+}
+
+QString GitHubSync::fileKey(const QString &id) const {
+    static const QRegularExpression suffix("-([0-9A-Fa-f]{8})\\.md$");
+    for (auto it = m_mirror.drafts.begin(); it != m_mirror.drafts.end(); ++it) {
+        if (it.key().compare(id, Qt::CaseInsensitive) != 0) continue;
+        QString path = it->markdownPath;
+        if (path.isEmpty()) for (auto f = it->files.begin(); f != it->files.end(); ++f) if (f.key().endsWith(".md")) path = f.key();
+        const QRegularExpressionMatch m = suffix.match(path);
+        if (m.hasMatch()) return m.captured(1).toUpper();
+        break;
+    }
+    return id.left(8).toUpper();
+}
