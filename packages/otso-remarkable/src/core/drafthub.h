@@ -1,0 +1,98 @@
+#pragma once
+#include "draftdoc.h"
+#include "net.h"
+#include <QDir>
+#include <QSet>
+#include <functional>
+#include <map>
+#include <memory>
+
+// The drafts hub (packages/otso-drafts-hub): one Automerge document per draft, behind the site's
+// IndieAuth token. A port of the Android app's DraftHub.kt.
+
+struct HubProblem {
+    QString message;
+    bool signIn = false; // the hub turned the token down: signing in to the site again fixes it
+};
+
+class DraftHubClient {
+public:
+    struct Summary { QString id, title; qint64 modified = 0; bool deleted = false; QSet<QString> heads; };
+    DraftHubClient(Http *http, const QString &url, std::function<QString()> token);
+    // The hub's address with or without its /v1/drafts path, with https:// added when missing.
+    static QString normalize(const QString &url);
+    QString base() const { return m_base; }
+    QUrl socketUrl(const QString &id) const;
+    QUrl eventsUrl() const;
+    QByteArray authorization() const;
+
+    void list(std::function<void(QList<Summary>, std::optional<HubProblem>)> done);
+    // Empty bytes and no problem: the hub doesn't have it.
+    void document(const QString &id, std::function<void(QByteArray, std::optional<HubProblem>)> done);
+    // Sends this device's document and answers with the hub's, which holds both sides' changes.
+    void merge(const QString &id, const QByteArray &document, std::function<void(QByteArray, std::optional<HubProblem>)> done);
+    void remove(const QString &id, std::function<void(std::optional<HubProblem>)> done);
+private:
+    void send(const QByteArray &verb, const QString &path, const QByteArray &body, const QByteArray &accept, bool allow404,
+              std::function<void(const Response &, std::optional<HubProblem>)> done);
+    Http *m_http;
+    QString m_base;
+    std::function<QString()> m_token;
+};
+
+// Where the tablet keeps each draft's document: <id>.automerge, the base (the document as the tablet's
+// own copy of the draft last matched it), the heads the hub last had, and deletions still to send.
+class DraftDocStore {
+public:
+    explicit DraftDocStore(const QString &folder);
+    QByteArray load(const QString &id) const;
+    void save(const QString &id, const QByteArray &doc) const;
+    QByteArray base(const QString &id) const;
+    void setBase(const QString &id, const QByteArray &doc) const;
+    std::optional<QSet<QString>> synced(const QString &id) const;
+    void setSynced(const QString &id, const QSet<QString> &heads) const;
+    QStringList pendingDeletes() const;
+    void setPendingDelete(const QString &id, bool pending) const;
+    void remove(const QString &id) const;
+private:
+    QString path(const QString &id, const QString &ext) const;
+    QDir m_dir;
+};
+
+class DraftHubSync {
+public:
+    DraftHubSync(DraftHubClient *hub, DraftDocStore *store) : m_hub(hub), m_store(store) {}
+    struct Change {
+        bool remove = false;
+        QString id;
+        Draft draft;                    // the new copy, for a save
+        std::optional<Draft> previous;  // the copy the round started from; none for a new draft
+    };
+    // Makes one change on the tablet, unless the draft changed there meanwhile. False leaves it for the next round.
+    using Apply = std::function<bool(const Change &)>;
+    struct Result { QList<Draft> saved; QStringList removed; std::optional<HubProblem> problem; };
+
+    // The shared document for this draft, as kept on the tablet (an empty one for a new draft).
+    DraftDoc &document(const QString &id);
+    // The composer opens `draft` for live editing: edits made here since it last matched the document go
+    // in, and the draft comes back as the document now reads, when that differs.
+    std::optional<Draft> open(const Draft &draft, qint64 now);
+    // The composer saved the draft: keep its document, with `base` (the document holding exactly the saved
+    // draft) as the base. `inSync` when the hub has it all.
+    void keep(const QString &id, bool inSync, const QByteArray &base);
+    // A draft deleted or published here: the hub hears at the next round.
+    void deleted(const QString &id);
+    // One round: send what changed here, bring in what changed elsewhere. The open draft is left to its live session.
+    void sync(const QList<Draft> &drafts, const QString &open, Apply apply, std::function<void(Result)> done);
+
+private:
+    struct Round;
+    void step(std::shared_ptr<Round> round);
+    void finishLocal(std::shared_ptr<Round> round, const QString &id, const Draft &draft, bool unpushed);
+    bool absorb(const QString &id, DraftDoc &doc, const Draft &draft, qint64 now);
+    void keepDocument(const QString &id, DraftDoc &doc);
+    void forget(const QString &id);
+    DraftHubClient *m_hub;
+    DraftDocStore *m_store;
+    std::map<QString, std::unique_ptr<DraftDoc>> m_docs;
+};

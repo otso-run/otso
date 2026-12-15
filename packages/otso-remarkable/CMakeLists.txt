@@ -8,12 +8,39 @@ option(OTSO_APP "Build the app" ON)
 find_package(Qt6 REQUIRED COMPONENTS Core Network Quick)
 qt_standard_project_setup(REQUIRES 6.5)
 
+# Automerge, for the drafts hub: a small Rust library (automerge/) with a C API, built with cargo.
+# A cross build (the tablet) targets armv7-unknown-linux-gnueabihf; rustup must have that target.
+set(OTSO_RUST_TARGET "" CACHE STRING "Rust target triple for the Automerge library (empty: the host)")
+if(NOT OTSO_RUST_TARGET AND CMAKE_CROSSCOMPILING)
+  set(OTSO_RUST_TARGET armv7-unknown-linux-gnueabihf)
+endif()
+set(OTSO_AM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/automerge)
+set(OTSO_AM_OUT ${CMAKE_CURRENT_BINARY_DIR}/automerge)
+if(OTSO_RUST_TARGET)
+  set(OTSO_AM_LIB ${OTSO_AM_OUT}/${OTSO_RUST_TARGET}/release/libotso_automerge.a)
+  set(OTSO_AM_ARGS --target ${OTSO_RUST_TARGET})
+else()
+  set(OTSO_AM_LIB ${OTSO_AM_OUT}/release/libotso_automerge.a)
+  set(OTSO_AM_ARGS)
+endif()
+find_program(CARGO cargo HINTS $ENV{HOME}/.cargo/bin REQUIRED)
+add_custom_command(OUTPUT ${OTSO_AM_LIB}
+  COMMAND ${CARGO} build --release --lib --locked --manifest-path ${OTSO_AM_DIR}/Cargo.toml --target-dir ${OTSO_AM_OUT} ${OTSO_AM_ARGS}
+  DEPENDS ${OTSO_AM_DIR}/src/lib.rs ${OTSO_AM_DIR}/Cargo.toml ${OTSO_AM_DIR}/Cargo.lock
+  COMMENT "Building the Automerge library with cargo")
+add_custom_target(otso_automerge_build DEPENDS ${OTSO_AM_LIB})
+add_library(otso_automerge STATIC IMPORTED)
+set_target_properties(otso_automerge PROPERTIES IMPORTED_LOCATION ${OTSO_AM_LIB} INTERFACE_INCLUDE_DIRECTORIES ${OTSO_AM_DIR}/include)
+add_dependencies(otso_automerge otso_automerge_build)
+find_package(Threads REQUIRED)
+
 # The Micropub, IndieAuth, storage and queue code, with no interface: tested on a computer.
 add_library(otso_core STATIC
   src/core/model.cpp src/core/text.cpp src/core/social.cpp src/core/payload.cpp src/core/post.cpp
-  src/core/net.cpp src/core/store.cpp src/core/draftsync.cpp src/core/outbox.cpp src/core/setupserver.cpp)
+  src/core/net.cpp src/core/store.cpp src/core/draftsync.cpp src/core/outbox.cpp src/core/setupserver.cpp
+  src/core/draftdoc.cpp src/core/drafthub.cpp)
 target_include_directories(otso_core PUBLIC src/core)
-target_link_libraries(otso_core PUBLIC Qt6::Core Qt6::Network)
+target_link_libraries(otso_core PUBLIC Qt6::Core Qt6::Network otso_automerge Threads::Threads ${CMAKE_DL_LIBS} m)
 
 if(OTSO_APP)
 qt_add_executable(otso src/app/main.cpp)
@@ -64,7 +91,7 @@ endif()
 if(OTSO_TESTS)
   find_package(Qt6 REQUIRED COMPONENTS Test)
   enable_testing()
-  foreach(t payload_test post_test net_test outbox_test setup_test draftsync_test)
+  foreach(t payload_test post_test net_test outbox_test setup_test draftsync_test drafthub_test)
     add_executable(${t} tests/${t}.cpp tests/fakesite.cpp)
     target_include_directories(${t} PRIVATE tests)
     target_link_libraries(${t} PRIVATE otso_core Qt6::Test)

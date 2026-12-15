@@ -1,0 +1,255 @@
+#include "drafthub.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QElapsedTimer>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QtTest>
+
+// A made-up drafts hub on 127.0.0.1: one document per draft, merged as the real hub's Durable Object does.
+class FakeHub {
+public:
+    std::map<QString, std::unique_ptr<DraftDoc>> docs;
+    QString token = "fixture-token";
+    QStringList requests;
+
+    FakeHub() {
+        QObject::connect(&server, &QTcpServer::newConnection, [this] {
+            while (QTcpSocket *s = server.nextPendingConnection()) {
+                auto *buf = new QByteArray;
+                QObject::connect(s, &QTcpSocket::disconnected, s, [s, buf] { delete buf; s->deleteLater(); });
+                QObject::connect(s, &QTcpSocket::readyRead, s, [this, s, buf] {
+                    buf->append(s->readAll());
+                    const int end = buf->indexOf("\r\n\r\n");
+                    if (end < 0) return;
+                    const QList<QByteArray> lines = buf->left(end).split('\n');
+                    const QList<QByteArray> first = lines[0].trimmed().split(' ');
+                    int length = 0;
+                    QByteArray auth;
+                    for (const QByteArray &l : lines) {
+                        if (l.toLower().startsWith("content-length:")) length = l.mid(15).trimmed().toInt();
+                        if (l.toLower().startsWith("authorization:")) auth = l.mid(14).trimmed();
+                    }
+                    if (buf->size() < end + 4 + length) return;
+                    const QByteArray body = buf->mid(end + 4, length);
+                    buf->clear();
+                    handle(s, first.value(0), QString::fromLatin1(first.value(1)), auth, body);
+                });
+            }
+        });
+        server.listen(QHostAddress::LocalHost, 0);
+    }
+    QString url() const { return QString("http://127.0.0.1:%1/v1/drafts").arg(server.serverPort()); }
+
+private:
+    QTcpServer server;
+    static void send(QTcpSocket *s, int status, const QByteArray &body, const QByteArray &type = "application/json") {
+        s->write("HTTP/1.1 " + QByteArray::number(status) + " X\r\nContent-Type: " + type + "\r\nContent-Length: " +
+                 QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+        s->disconnectFromHost();
+    }
+    void handle(QTcpSocket *s, const QByteArray &method, const QString &path, const QByteArray &auth, const QByteArray &body) {
+        requests << QString::fromLatin1(method) + " " + path;
+        if (auth != "Bearer " + token.toLatin1()) { send(s, 401, R"({"error":"invalid_token"})"); return; }
+        const QString id = path.mid(QString("/v1/drafts").size()).remove('/').toUpper();
+        if (id.isEmpty()) {
+            QJsonArray list;
+            for (auto &[key, doc] : docs) {
+                const std::optional<Draft> d = doc->read(key);
+                list << QJsonObject{{"id", key}, {"title", d ? d->title : QString()}, {"modified", double(doc->modified())},
+                                    {"deleted", doc->isDeleted()}, {"heads", QJsonArray::fromStringList(doc->heads())}};
+            }
+            send(s, 200, QJsonDocument(QJsonObject{{"drafts", list}}).toJson());
+            return;
+        }
+        auto it = docs.find(id);
+        if (method == "GET") {
+            if (it == docs.end()) send(s, 404, "{}");
+            else send(s, 200, it->second->save(), "application/octet-stream");
+        } else if (method == "POST") {
+            std::optional<DraftDoc> incoming = DraftDoc::load(body);
+            if (!incoming) { send(s, 400, "{}"); return; }
+            if (it == docs.end()) it = docs.emplace(id, std::make_unique<DraftDoc>()).first;
+            it->second->merge(*incoming);
+            send(s, 200, it->second->save(), "application/octet-stream");
+        } else if (method == "DELETE") {
+            if (it != docs.end()) it->second->markDeleted(QDateTime::currentMSecsSinceEpoch());
+            send(s, 204, "");
+        }
+    }
+};
+
+// One device: its own documents folder and its own drafts, synced through the fake hub.
+struct Device {
+    QTemporaryDir dir;
+    Http http;
+    DraftHubClient client;
+    DraftDocStore store;
+    DraftHubSync sync;
+    QMap<QString, Draft> drafts;
+    QString open;
+    explicit Device(FakeHub &hub, const QString &token = "fixture-token")
+        : client(&http, hub.url(), [token] { return token; }), store(dir.filePath("automerge")), sync(&client, &store) {}
+
+    DraftHubSync::Result round() {
+        std::optional<DraftHubSync::Result> result;
+        sync.sync(drafts.values(), open, [this](const DraftHubSync::Change &c) {
+            if (c.id == open.toUpper()) return false;
+            if (c.remove) drafts.remove(c.id); else drafts[c.id] = c.draft;
+            return true;
+        }, [&](DraftHubSync::Result r) { result = r; });
+        QElapsedTimer timer;
+        timer.start();
+        while (!result && timer.elapsed() < 10000) QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        if (!result) qFatal("the sync round never finished");
+        return *result;
+    }
+};
+
+class DraftHubTest : public QObject {
+    Q_OBJECT
+    static Draft article(const QString &body) {
+        Draft d(PostKind::Article);
+        d.id = "0A1B2C3D-0000-4000-8000-000000000001";
+        d.title = "Trip notes";
+        d.content = body;
+        d.tags = "travel, notes";
+        d.fields = {{"rating", "5"}};
+        return d;
+    }
+private slots:
+    void initTestCase() { qputenv("OTSO_ALLOW_LOCAL_HTTP", "1"); }
+
+    void documentRoundTripsTheDraft() {
+        DraftDoc doc;
+        Draft d = article(QString::fromUtf8("Day one 😀"));
+        d.syndication = {"https://bsky.app"};
+        QVERIFY(doc.write(d, 1000));
+        QVERIFY(!doc.write(d, 2000));
+        const Draft back = *doc.read(d.id);
+        QVERIFY(DraftDocs::same(back, d));
+        QCOMPARE(back.tags, QString("travel, notes"));
+        QCOMPARE(doc.modified(), qint64(1000));
+    }
+
+    void addressesAreNormalized() {
+        QCOMPARE(DraftHubClient::normalize("drafts.example.com/v1/drafts/"), QString("https://drafts.example.com"));
+        Http http;
+        DraftHubClient c(&http, "https://drafts.example.com", [] { return QString(); });
+        QCOMPARE(c.socketUrl("ABC").toString(), QString("wss://drafts.example.com/v1/drafts/ABC/sync"));
+    }
+
+    void draftsReachOtherDevicesAndEditsMerge() {
+        FakeHub hub;
+        Device tablet(hub), phone(hub);
+        const Draft d = article("Day one");
+        tablet.drafts[d.id] = d;
+        QVERIFY(!tablet.round().problem);
+        auto r = phone.round();
+        QCOMPARE(r.saved.size(), 1);
+        QCOMPARE(phone.drafts[d.id].content, QString("Day one"));
+
+        // Both change it before syncing again: both edits are kept.
+        tablet.drafts[d.id].content = "Day one\n\nDay two";
+        phone.drafts[d.id].title = "Trip notes, final";
+        tablet.round();
+        phone.round();
+        tablet.round();
+        QCOMPARE(tablet.drafts[d.id].content, QString("Day one\n\nDay two"));
+        QCOMPARE(tablet.drafts[d.id].title, QString("Trip notes, final"));
+        QCOMPARE(phone.drafts[d.id].content, QString("Day one\n\nDay two"));
+    }
+
+    void aCopyThatIsBehindNeverUndoesOtherEdits() {
+        FakeHub hub;
+        Device tablet(hub), phone(hub);
+        const Draft d = article("Hello");
+        tablet.drafts[d.id] = d;
+        tablet.round();
+        phone.round();
+        phone.drafts[d.id].content = "Hello there";
+        phone.round();
+        // The tablet hasn't heard yet and adds a word at the start.
+        tablet.drafts[d.id].content = "Oh, Hello";
+        tablet.round();
+        QCOMPARE(tablet.drafts[d.id].content, QString("Oh, Hello there"));
+    }
+
+    void deletionsReachEveryDeviceUnlessChangedSince() {
+        FakeHub hub;
+        Device tablet(hub), phone(hub);
+        const Draft d = article("Hello");
+        tablet.drafts[d.id] = d;
+        tablet.round();
+        phone.round();
+        tablet.drafts.remove(d.id);
+        tablet.sync.deleted(d.id);
+        tablet.round();
+        QCOMPARE(phone.round().removed, QStringList{d.id});
+        QVERIFY(phone.drafts.isEmpty());
+
+        // Another draft: deleted on the tablet after the phone added a paragraph and changed it again.
+        Draft other = article("First");
+        other.id = "0A1B2C3D-0000-4000-8000-000000000002";
+        phone.drafts[other.id] = other;
+        phone.round();
+        tablet.round();
+        phone.drafts[other.id].content = "First\n\nSecond";
+        phone.round();
+        tablet.drafts.remove(other.id);
+        tablet.sync.deleted(other.id);
+        tablet.round();
+        phone.drafts[other.id].title = "Kept";
+        phone.round();
+        QVERIFY(!hub.docs[other.id]->isDeleted());
+        const Draft kept = *hub.docs[other.id]->read(other.id);
+        QCOMPARE(kept.title, QString("Kept"));
+        QCOMPARE(kept.content, QString("First\n\nSecond"));
+        QCOMPARE(tablet.round().saved.size(), 1);
+    }
+
+    void theOpenDraftIsLeftToTheLiveSession() {
+        FakeHub hub;
+        Device tablet(hub);
+        const Draft d = article("Typing");
+        tablet.drafts[d.id] = d;
+        tablet.open = d.id;
+        tablet.round();
+        QVERIFY(hub.docs.empty());
+    }
+
+    void aRefusedTokenAsksToSignIn() {
+        FakeHub hub;
+        Device tablet(hub, "old");
+        tablet.drafts["X"] = article("Hello");
+        const auto r = tablet.round();
+        QVERIFY(r.problem && r.problem->signIn);
+    }
+
+    void liveSessionsExchangeTyping() {
+        DraftDoc hubDoc, a, b;
+        a.write(article("Dictated"), 1);
+        DraftSyncState ha, hb, sa, sb;
+        auto pump = [&] {
+            for (int i = 0; i < 10; ++i) {
+                QByteArray m;
+                if (!(m = sa.generate(a)).isEmpty()) ha.receive(hubDoc, m);
+                if (!(m = ha.generate(hubDoc)).isEmpty()) sa.receive(a, m);
+                if (!(m = sb.generate(b)).isEmpty()) hb.receive(hubDoc, m);
+                if (!(m = hb.generate(hubDoc)).isEmpty()) sb.receive(b, m);
+            }
+        };
+        pump();
+        QCOMPARE(b.read("x")->content, QString("Dictated"));
+        Draft typed = *b.read("x");
+        typed.content = "Typed. Dictated";
+        b.write(typed, 2);
+        pump();
+        QCOMPARE(a.read("x")->content, QString("Typed. Dictated"));
+        QVERIFY(sa.inSync(a));
+    }
+};
+
+QTEST_MAIN(DraftHubTest)
+#include "drafthub_test.moc"

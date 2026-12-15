@@ -1,0 +1,435 @@
+//! A draft as the drafts hub keeps it: one Automerge document, laid out as the Android app and the
+//! hub write it (`id` and `type` scalar strings, `title` and `body` text objects, every other front
+//! matter key under `meta`, and `created`, `modified` and `deleted`).
+//!
+//! The tablet's C++ talks to it through a small C API in JSON, so it never handles Automerge
+//! objects itself. `include/otso_automerge.h` declares it.
+
+use automerge::sync::{self, SyncDoc};
+use automerge::transaction::Transactable;
+use automerge::{AutoCommit, ObjId, ObjType, ReadDoc, ScalarValue, TextEncoding, Value, ROOT};
+use serde_json::{Map, Number, Value as Json};
+use std::ffi::{c_char, CStr, CString};
+
+// ---------------------------------------------------------------------------------------------
+// The document
+
+/// Writes `draft` (`{id, type, title, body, meta}`) into `doc` with the smallest edits: text changes
+/// become splices and a meta key is only written when its value differs. A deleted draft only comes
+/// back when something changed. Returns whether anything changed.
+pub fn write(doc: &mut AutoCommit, draft: &Json, now: i64) -> Result<bool, automerge::AutomergeError> {
+    let mut changed = false;
+    let str_of = |key: &str| draft.get(key).and_then(Json::as_str).unwrap_or("").to_string();
+    for key in ["id", "type"] {
+        let wanted = str_of(key);
+        if scalar_string(doc, &ROOT, key).as_deref() != Some(wanted.as_str()) {
+            doc.put(ROOT, key, wanted)?;
+            changed = true;
+        }
+    }
+    for key in ["title", "body"] {
+        changed |= write_text(doc, key, &str_of(key))?;
+    }
+
+    let wanted = draft.get("meta").and_then(Json::as_object).cloned().unwrap_or_default();
+    let meta = match doc.get(ROOT, "meta")? {
+        Some((Value::Object(ObjType::Map), id)) => id,
+        _ => {
+            changed = true;
+            doc.put_object(ROOT, "meta", ObjType::Map)?
+        }
+    };
+    let current = match to_json(doc, &meta) { Json::Object(map) => map, _ => Map::new() };
+    for key in current.keys() {
+        if !wanted.contains_key(key) {
+            doc.delete(&meta, key.as_str())?;
+            changed = true;
+        }
+    }
+    for (key, value) in &wanted {
+        if current.get(key) != Some(value) {
+            put(doc, &meta, Place::Key(key), value)?;
+            changed = true;
+        }
+    }
+
+    if changed && is_deleted(doc) {
+        doc.put(ROOT, "deleted", false)?;
+    }
+    if doc.get(ROOT, "created")?.is_none() {
+        doc.put(ROOT, "created", now)?;
+        changed = true;
+    }
+    if changed {
+        doc.put(ROOT, "modified", now)?;
+    }
+    Ok(changed)
+}
+
+/// The draft the document holds, as `{id, type, title, body, meta, created, modified, deleted}`, or
+/// None when the document is empty.
+pub fn read(doc: &mut AutoCommit) -> Option<Json> {
+    if doc.get_heads().is_empty() {
+        return None;
+    }
+    let mut out = Map::new();
+    for key in ["id", "type", "title", "body"] {
+        let value = match doc.get(ROOT, key).ok().flatten() {
+            Some((Value::Object(ObjType::Text), id)) => doc.text(&id).unwrap_or_default(),
+            Some((Value::Scalar(s), _)) => scalar_text(&s),
+            _ => String::new(),
+        };
+        out.insert(key.into(), Json::String(value));
+    }
+    let meta = match doc.get(ROOT, "meta").ok().flatten() {
+        Some((Value::Object(_), id)) => to_json(doc, &id),
+        _ => Json::Object(Map::new()),
+    };
+    out.insert("meta".into(), if meta.is_object() { meta } else { Json::Object(Map::new()) });
+    out.insert("created".into(), Json::from(number(doc, "created")));
+    out.insert("modified".into(), Json::from(number(doc, "modified")));
+    out.insert("deleted".into(), Json::Bool(is_deleted(doc)));
+    Some(Json::Object(out))
+}
+
+/// Marks the draft deleted, as the hub does for DELETE. Its history stays.
+pub fn delete(doc: &mut AutoCommit, now: i64) -> Result<(), automerge::AutomergeError> {
+    doc.put(ROOT, "deleted", true)?;
+    doc.put(ROOT, "modified", now)?;
+    Ok(())
+}
+
+/// Brings a deleted draft back exactly as the document holds it.
+pub fn revive(doc: &mut AutoCommit, now: i64) -> Result<(), automerge::AutomergeError> {
+    if is_deleted(doc) {
+        doc.put(ROOT, "deleted", false)?;
+        doc.put(ROOT, "modified", now)?;
+    }
+    Ok(())
+}
+
+pub fn is_deleted(doc: &AutoCommit) -> bool {
+    matches!(doc.get(ROOT, "deleted"), Ok(Some((Value::Scalar(s), _))) if matches!(s.as_ref(), ScalarValue::Boolean(true)))
+}
+
+/// Heads as sorted hex strings.
+pub fn heads(doc: &mut AutoCommit) -> Vec<String> {
+    let mut heads: Vec<String> = doc.get_heads().iter().map(|h| h.to_string()).collect();
+    heads.sort();
+    heads
+}
+
+/// True when the peer behind `state` has everything this document has, and the other way round.
+pub fn in_sync(doc: &mut AutoCommit, state: &sync::State) -> bool {
+    let mut ours = doc.get_heads();
+    ours.sort();
+    match &state.their_heads {
+        Some(theirs) => {
+            let mut theirs = theirs.clone();
+            theirs.sort();
+            theirs == ours && doc.has_our_changes(state)
+        }
+        None => false,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Helpers
+
+fn scalar_string(doc: &AutoCommit, obj: &ObjId, key: &str) -> Option<String> {
+    match doc.get(obj, key).ok().flatten() {
+        Some((Value::Scalar(s), _)) => match s.as_ref() {
+            ScalarValue::Str(text) => Some(text.to_string()),
+            _ => None,
+        },
+        Some((Value::Object(ObjType::Text), id)) => doc.text(&id).ok(),
+        _ => None,
+    }
+}
+
+fn scalar_text(s: &ScalarValue) -> String {
+    match s {
+        ScalarValue::Str(text) => text.to_string(),
+        ScalarValue::Int(n) => n.to_string(),
+        ScalarValue::Uint(n) => n.to_string(),
+        ScalarValue::F64(n) => n.to_string(),
+        ScalarValue::Boolean(b) => b.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn number(doc: &AutoCommit, key: &str) -> i64 {
+    match doc.get(ROOT, key).ok().flatten() {
+        Some((Value::Scalar(s), _)) => match s.as_ref() {
+            ScalarValue::Int(n) | ScalarValue::Timestamp(n) => *n,
+            ScalarValue::Uint(n) => *n as i64,
+            ScalarValue::F64(n) => *n as i64,
+            ScalarValue::Counter(c) => i64::from(c),
+            _ => 0,
+        },
+        _ => 0,
+    }
+}
+
+/// Length of `s` in the units the document counts text in.
+fn width(encoding: TextEncoding, s: &str) -> usize {
+    match encoding {
+        TextEncoding::Utf8CodeUnit => s.len(),
+        TextEncoding::Utf16CodeUnit => s.encode_utf16().count(),
+        _ => s.chars().count(),
+    }
+}
+
+/// Makes the text at `key` read `wanted` with one splice over what differs.
+fn write_text(doc: &mut AutoCommit, key: &str, wanted: &str) -> Result<bool, automerge::AutomergeError> {
+    let id = match doc.get(ROOT, key)? {
+        Some((Value::Object(ObjType::Text), id)) => id,
+        _ => {
+            let id = doc.put_object(ROOT, key, ObjType::Text)?;
+            if !wanted.is_empty() {
+                doc.splice_text(&id, 0, 0, wanted)?;
+            }
+            return Ok(true);
+        }
+    };
+    let old = doc.text(&id)?;
+    if old == wanted {
+        return Ok(false);
+    }
+    let a: Vec<char> = old.chars().collect();
+    let b: Vec<char> = wanted.chars().collect();
+    let mut start = 0;
+    while start < a.len() && start < b.len() && a[start] == b[start] {
+        start += 1;
+    }
+    let mut end = 0;
+    while end < a.len() - start && end < b.len() - start && a[a.len() - 1 - end] == b[b.len() - 1 - end] {
+        end += 1;
+    }
+    let encoding = doc.text_encoding();
+    let prefix: String = a[..start].iter().collect();
+    let removed: String = a[start..a.len() - end].iter().collect();
+    let inserted: String = b[start..b.len() - end].iter().collect();
+    doc.splice_text(&id, width(encoding, &prefix), width(encoding, &removed) as isize, &inserted)?;
+    Ok(true)
+}
+
+enum Place<'a> {
+    Key(&'a str),
+    Index(usize),
+}
+
+fn put(doc: &mut AutoCommit, obj: &ObjId, place: Place, value: &Json) -> Result<(), automerge::AutomergeError> {
+    let object = |doc: &mut AutoCommit, kind: ObjType| match place {
+        Place::Key(k) => doc.put_object(obj, k, kind),
+        Place::Index(i) => doc.insert_object(obj, i, kind),
+    };
+    match value {
+        Json::Array(items) => {
+            let list = object(doc, ObjType::List)?;
+            for (i, item) in items.iter().enumerate() {
+                put(doc, &list, Place::Index(i), item)?;
+            }
+        }
+        Json::Object(entries) => {
+            let map = object(doc, ObjType::Map)?;
+            for (k, item) in entries {
+                put(doc, &map, Place::Key(k), item)?;
+            }
+        }
+        scalar => {
+            let s = match scalar {
+                Json::String(text) => ScalarValue::Str(text.as_str().into()),
+                Json::Bool(b) => ScalarValue::Boolean(*b),
+                Json::Number(n) => n.as_i64().map(ScalarValue::Int).unwrap_or_else(|| ScalarValue::F64(n.as_f64().unwrap_or(0.0))),
+                _ => ScalarValue::Null,
+            };
+            match place {
+                Place::Key(k) => doc.put(obj, k, s)?,
+                Place::Index(i) => doc.insert(obj, i, s)?,
+            }
+        }
+    }
+    Ok(())
+}
+
+fn to_json(doc: &AutoCommit, obj: &ObjId) -> Json {
+    match doc.object_type(obj) {
+        Ok(ObjType::Map) | Ok(ObjType::Table) => {
+            let mut map = Map::new();
+            for key in doc.keys(obj) {
+                if let Ok(Some(value)) = doc.get(obj, key.as_str()) {
+                    map.insert(key, value_json(doc, value));
+                }
+            }
+            Json::Object(map)
+        }
+        Ok(ObjType::List) => {
+            let items = (0..doc.length(obj)).filter_map(|i| doc.get(obj, i).ok().flatten().map(|v| value_json(doc, v))).collect();
+            Json::Array(items)
+        }
+        Ok(ObjType::Text) => Json::String(doc.text(obj).unwrap_or_default()),
+        Err(_) => Json::Null,
+    }
+}
+
+fn value_json(doc: &AutoCommit, (value, id): (Value<'_>, ObjId)) -> Json {
+    match value {
+        Value::Object(_) => to_json(doc, &id),
+        Value::Scalar(s) => match s.as_ref() {
+            ScalarValue::Str(text) => Json::String(text.to_string()),
+            ScalarValue::Int(n) | ScalarValue::Timestamp(n) => Json::from(*n),
+            ScalarValue::Uint(n) => Json::from(*n),
+            ScalarValue::F64(n) => Number::from_f64(*n).map(Json::Number).unwrap_or(Json::Null),
+            ScalarValue::Counter(c) => Json::from(i64::from(c)),
+            ScalarValue::Boolean(b) => Json::Bool(*b),
+            _ => Json::Null,
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// C API. Every pointer it returns is freed with the matching otso_*_free call.
+
+pub struct OtsoDoc(AutoCommit);
+pub struct OtsoSync(sync::State);
+
+fn boxed_bytes(bytes: Vec<u8>, len: *mut usize) -> *mut u8 {
+    let mut bytes = bytes.into_boxed_slice();
+    unsafe { *len = bytes.len() };
+    let ptr = bytes.as_mut_ptr();
+    std::mem::forget(bytes);
+    ptr
+}
+
+fn c_string(s: String) -> *mut c_char {
+    CString::new(s).map(CString::into_raw).unwrap_or(std::ptr::null_mut())
+}
+
+unsafe fn slice<'a>(data: *const u8, len: usize) -> &'a [u8] {
+    if data.is_null() || len == 0 { &[] } else { std::slice::from_raw_parts(data, len) }
+}
+
+#[no_mangle]
+pub extern "C" fn otso_doc_new() -> *mut OtsoDoc {
+    Box::into_raw(Box::new(OtsoDoc(AutoCommit::new())))
+}
+
+/// Null when the bytes aren't an Automerge document.
+#[no_mangle]
+pub unsafe extern "C" fn otso_doc_load(data: *const u8, len: usize) -> *mut OtsoDoc {
+    match AutoCommit::load(slice(data, len)) {
+        Ok(doc) => Box::into_raw(Box::new(OtsoDoc(doc))),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn otso_doc_fork(doc: *mut OtsoDoc) -> *mut OtsoDoc {
+    Box::into_raw(Box::new(OtsoDoc((*doc).0.fork())))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn otso_doc_free(doc: *mut OtsoDoc) {
+    if !doc.is_null() { drop(Box::from_raw(doc)); }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn otso_doc_save(doc: *mut OtsoDoc, len: *mut usize) -> *mut u8 {
+    boxed_bytes((*doc).0.save(), len)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn otso_bytes_free(data: *mut u8, len: usize) {
+    if !data.is_null() { drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(data, len))); }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn otso_string_free(s: *mut c_char) {
+    if !s.is_null() { drop(CString::from_raw(s)); }
+}
+
+/// 0 on success.
+#[no_mangle]
+pub unsafe extern "C" fn otso_doc_merge(doc: *mut OtsoDoc, other: *mut OtsoDoc) -> i32 {
+    if (*doc).0.merge(&mut (*other).0).is_ok() { 0 } else { -1 }
+}
+
+/// The heads, as a JSON array of sorted hex strings.
+#[no_mangle]
+pub unsafe extern "C" fn otso_doc_heads(doc: *mut OtsoDoc) -> *mut c_char {
+    c_string(Json::from(heads(&mut (*doc).0)).to_string())
+}
+
+/// 1 when something changed, 0 when not, -1 when `draft` isn't JSON or the write failed.
+#[no_mangle]
+pub unsafe extern "C" fn otso_doc_write(doc: *mut OtsoDoc, draft: *const c_char, now: i64) -> i32 {
+    let Ok(text) = CStr::from_ptr(draft).to_str() else { return -1 };
+    let Ok(json) = serde_json::from_str::<Json>(text) else { return -1 };
+    match write(&mut (*doc).0, &json, now) {
+        Ok(changed) => changed as i32,
+        Err(_) => {
+            (*doc).0.rollback();
+            -1
+        }
+    }
+}
+
+/// The draft as JSON, or null when the document is empty.
+#[no_mangle]
+pub unsafe extern "C" fn otso_doc_read(doc: *mut OtsoDoc) -> *mut c_char {
+    read(&mut (*doc).0).map(|j| c_string(j.to_string())).unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn otso_doc_delete(doc: *mut OtsoDoc, now: i64) {
+    let _ = delete(&mut (*doc).0, now);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn otso_doc_revive(doc: *mut OtsoDoc, now: i64) {
+    let _ = revive(&mut (*doc).0, now);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn otso_doc_is_deleted(doc: *mut OtsoDoc) -> i32 {
+    is_deleted(&(*doc).0) as i32
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn otso_doc_is_empty(doc: *mut OtsoDoc) -> i32 {
+    (*doc).0.get_heads().is_empty() as i32
+}
+
+#[no_mangle]
+pub extern "C" fn otso_sync_new() -> *mut OtsoSync {
+    Box::into_raw(Box::new(OtsoSync(sync::State::new())))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn otso_sync_free(state: *mut OtsoSync) {
+    if !state.is_null() { drop(Box::from_raw(state)); }
+}
+
+/// The next message for the peer, or null when there is nothing to send.
+#[no_mangle]
+pub unsafe extern "C" fn otso_sync_generate(doc: *mut OtsoDoc, state: *mut OtsoSync, len: *mut usize) -> *mut u8 {
+    let sync = (*doc).0.sync();
+    match sync.generate_sync_message(&mut (*state).0) {
+        Some(message) => boxed_bytes(message.encode(), len),
+        None => std::ptr::null_mut(),
+    }
+}
+
+/// 0 on success, -1 when the message can't be read.
+#[no_mangle]
+pub unsafe extern "C" fn otso_sync_receive(doc: *mut OtsoDoc, state: *mut OtsoSync, data: *const u8, len: usize) -> i32 {
+    let Ok(message) = sync::Message::decode(slice(data, len)) else { return -1 };
+    let mut sync = (*doc).0.sync();
+    if sync.receive_sync_message(&mut (*state).0, message).is_ok() { 0 } else { -1 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn otso_sync_in_sync(doc: *mut OtsoDoc, state: *mut OtsoSync) -> i32 {
+    in_sync(&mut (*doc).0, &(*state).0) as i32
+}

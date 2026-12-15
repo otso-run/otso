@@ -1,0 +1,20 @@
+[package]
+name = "otso_automerge"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "The drafts hub's Automerge document, with a small C API for Otso for reMarkable"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+automerge = "0.12"
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
