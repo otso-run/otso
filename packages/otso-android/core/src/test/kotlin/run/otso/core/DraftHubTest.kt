@@ -250,6 +250,22 @@ class DraftHubTest {
         assertTrue(DraftDocs.isDeleted(hub.docs[newer.id]!!))
     }
 
+    @Test fun adoptingTheOlderCopyFirstStillKeepsTheNewestWords() = blocking {
+        val hub = FakeHub()
+        val older = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Old words", attachments = emptyList())
+        val newer = older.copy(id = "ABCDEF12-0000-4000-8000-000000000002", content = "New words")
+        hub.docs[older.id] = Document().also { DraftDocs.write(it, older, now = 1000) }
+        hub.docs[newer.id] = Document().also { DraftDocs.write(it, newer, now = 2000) }
+        // This device's own unsynced copy of the same file adopts the older hub copy in the same round.
+        val mine = older.copy(id = "ABCDEF12-0000-4000-8000-0000000000AA", content = "Phone words")
+        val phone = device(hub)
+        val first = phone.sync(listOf(mine), now = 3000)
+        val here = (first.saved + listOf(mine)).filter { it.id !in first.removed }.distinctBy { it.id }
+        phone.sync(here, now = 4000)
+        assertEquals("New words", DraftDocs.read(hub.docs[older.id]!!, older.id)!!.content)
+        assertTrue(DraftDocs.isDeleted(hub.docs[newer.id]!!))
+    }
+
     @Test fun aCopyEditedElsewhereDuringTheRoundIsNotDeleted() = blocking {
         val hub = FakeHub()
         val older = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Old words", attachments = emptyList())

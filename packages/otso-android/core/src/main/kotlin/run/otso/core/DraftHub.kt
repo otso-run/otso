@@ -287,7 +287,10 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             val mine = draft.copy(id = targetId)
             val theirs = synchronized(doc) { DraftDocs.read(doc, targetId, mine) } ?: continue
             if (DraftDocs.fingerprint(mine) != DraftDocs.fingerprint(theirs)) {
-                synchronized(doc) { DraftDocs.write(doc, mine, now); DraftDocs.write(doc, theirs, now) }
+                // The hub's version goes back with its own change time: adopting it changes no words, so it mustn't
+                // look newer than other copies of the same draft.
+                val theirsModified = synchronized(doc) { DraftDocs.modified(doc) }
+                synchronized(doc) { DraftDocs.write(doc, mine, now); DraftDocs.write(doc, theirs, theirsModified) }
                 merge(targetId, doc)
             }
             keepDocument(targetId, doc)
@@ -322,14 +325,20 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
         latest: Map<String, Draft>, remote: Map<String, DraftHub.Summary>, open: String?, now: Long,
         saved: MutableList<Draft>, removed: MutableList<String>, apply: suspend (Change) -> Boolean,
     ) {
+        fun version(id: String) = synchronized(document(id)) { DraftDocs.modified(document(id)) }
         val ids = latest.keys.filter { it in remote && it != open && !synchronized(document(it)) { DraftDocs.isDeleted(document(it)) } }
         for (group in ids.groupBy(::short).values) {
             if (group.size < 2) continue
             val keeper = group.minWith(compareBy({ synchronized(document(it)) { DraftDocs.created(document(it)) } }, { it }))
             var kept = latest[keeper] ?: continue
             val keeperDoc = document(keeper)
-            // Another device may be making these copies one right now: with the hub's latest copy that stays, its
-            // change time shows when the newest words are already in it, so they aren't written in twice.
+            // The most recently changed copy's words win: picked before anything is written, since writing into the
+            // copy that stays makes it the newest.
+            val candidates = group.filter { it != keeper && latest[it]?.kind == kept.kind }.sorted()
+            val keeperVersion = version(keeper)
+            val newest = candidates.maxWithOrNull(compareBy({ version(it) }, { it }))?.takeIf { version(it) > keeperVersion }
+            // Another device may be making these copies one right now: the hub's latest copy that stays shows when
+            // the newest words are already in it, so they aren't written in twice.
             val before = synchronized(keeperDoc) { DraftDocs.heads(keeperDoc) }
             val fresh = hub.document(keeper)?.let { runCatching { Document.load(it) }.getOrNull() }
             if (fresh != null) try { synchronized(keeperDoc) { keeperDoc.merge(fresh) } } finally { fresh.free() }
@@ -344,13 +353,9 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
                 if (refreshed != kept) { saved.removeAll { it.id == keeper }; saved += refreshed }
                 kept = refreshed
             }
-            val others = group.filter { it != keeper && latest[it]?.kind == kept.kind }.sorted()
-            // The most recently changed copy's words win: picked before anything is written, since writing into the
-            // copy that stays makes it the newest.
-            val modified = others.associateWith { synchronized(document(it)) { DraftDocs.modified(document(it)) } }
-            val newest = others.maxWithOrNull(compareBy({ modified.getValue(it) }, { it }))
+            val others = candidates
             val newestCopy = newest?.let { latest[it] }
-            if (newest != null && newestCopy != null && modified.getValue(newest) > synchronized(keeperDoc) { DraftDocs.modified(keeperDoc) }) {
+            if (newest != null && newestCopy != null) {
                 val asKept = newestCopy.copy(id = keeper, original = kept.original)
                 if (DraftDocs.fingerprint(asKept) != DraftDocs.fingerprint(kept)) {
                     synchronized(keeperDoc) { DraftDocs.write(keeperDoc, asKept, now) }
