@@ -275,6 +275,8 @@ public final class DraftHubSync {
         try await adoptCopies(&local, remote: remote, pending: pending, open: open, now: now, handled: &handled, changes: &changes, apply: apply)
         /// Each draft as this device now has it, for finding copies of one draft on the hub.
         var latest: [UUID: Draft] = [:]
+        /// Copies another device removed whose photos' bytes are only here.
+        var donors: [UUID: Draft] = [:]
 
         for (id, draft) in local.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
             if id == open || handled.contains(id) { continue }
@@ -287,12 +289,15 @@ public final class DraftHubSync {
             let before = DraftDocs.heads(doc)
             let wrote = try absorb(id, doc, draft, now)
             let there = remote[id]
-            // Another device removed this copy because it is one of several copies of one draft. A photo or recording
-            // whose bytes are only here goes into the copy that stays first: this copy comes back, and below it is
-            // made one with the others like any copy.
-            let rescue = there?.deleted == true && draft.attachments.contains { !$0.data.isEmpty && $0.remoteURL == nil }
-                && remote.values.contains { $0.id != id && !$0.deleted && DraftHubSync.short($0.id) == DraftHubSync.short(id) }
-            let unpushed = wrote || rescue || store.synced(id) != before
+            let unpushed = wrote || store.synced(id) != before
+            // Another device removed this copy, unchanged here, because it is one of several copies of one draft. A
+            // photo or recording whose bytes are only here goes into the copy that stays before this one goes; its
+            // words, which lost, are left as they are.
+            if let there, there.deleted, !unpushed, draft.attachments.contains(where: { !$0.data.isEmpty && $0.remoteURL == nil }),
+               remote.values.contains(where: { $0.id != id && !$0.deleted && DraftHubSync.short($0.id) == DraftHubSync.short(id) }) {
+                donors[id] = draft
+                continue
+            }
             if let there, there.deleted, !unpushed {
                 // Deleted on another device, and not changed here since: delete it here too.
                 if apply(.remove(id, previous: draft)) { changes.removed.append(id); forget(id) }
@@ -323,7 +328,7 @@ public final class DraftHubSync {
             }
         }
 
-        try await mergeCopies(latest, remote: remote, open: open, now: now, changes: &changes, apply: apply)
+        try await mergeCopies(latest, donors: donors, remote: remote, open: open, now: now, changes: &changes, apply: apply)
 
         for (id, there) in remote.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
             if local[id] != nil || handled.contains(id) || id == open || pending.contains(id) || there.deleted { continue }
@@ -394,10 +399,12 @@ public final class DraftHubSync {
     /// file from a GitHub folder each sent their copy, become one. The copy created first stays; when another copy was
     /// changed more recently, its version is written into the one that stays. The others are deleted, which keeps their
     /// history on the hub. Every device picks the same copy to keep.
-    private func mergeCopies(_ latest: [UUID: Draft], remote: [UUID: DraftHub.Summary], open: UUID?, now: Date,
+    private func mergeCopies(_ latest: [UUID: Draft], donors: [UUID: Draft], remote: [UUID: DraftHub.Summary], open: UUID?, now: Date,
                              changes: inout Changes, apply: (Change) -> Bool) async throws {
         let ids = latest.keys.filter { remote[$0] != nil && $0 != open && !DraftDocs.isDeleted(document($0)) }
-        for (_, group) in Dictionary(grouping: ids, by: DraftHubSync.short) where group.count > 1 {
+        let given = Dictionary(grouping: donors.values, by: { DraftHubSync.short($0.id) })
+        for (short, group) in Dictionary(grouping: ids, by: DraftHubSync.short) where group.count > 1 || given[short] != nil {
+            let gifts = given[short] ?? []
             guard let keeper = group.min(by: { (DraftDocs.created(document($0)), $0.uuidString) < (DraftDocs.created(document($1)), $1.uuidString) }),
                   let shown = latest[keeper] else { continue }
             let keeperDoc = document(keeper)
@@ -429,7 +436,7 @@ public final class DraftHubSync {
             // Photos and recordings live only in each copy's file here, and the copies go below: each file of the one
             // that stays takes the bytes any copy has for it, even when the copies' words already match. One that no
             // other device has (no upload address) and the version that stays lacks is added to it, so it isn't lost.
-            for source in [kept] + others.compactMap({ latest[$0] }) {
+            for source in [kept] + others.compactMap({ latest[$0] }) + gifts {
                 var mine = source
                 mine.id = keeper
                 for (file, attachment) in zip(DraftDocs.files(mine), mine.attachments) where !attachment.data.isEmpty {
@@ -465,6 +472,11 @@ public final class DraftHubSync {
                 try await hub.delete(other)
                 store.setPendingDelete(other, false)
                 forget(other)
+            }
+            // Already removed on the hub; their photos are in the copy that stays now.
+            for gift in gifts where apply(.remove(gift.id, previous: gift)) {
+                changes.removed.append(gift.id)
+                forget(gift.id)
             }
         }
     }
