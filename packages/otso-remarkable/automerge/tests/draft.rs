@@ -76,3 +76,58 @@ fn different_fields_edited_on_two_devices_both_stay() {
     assert_eq!(read["meta"]["fields"]["start"], "8");
     assert_eq!(read["meta"]["fields"]["end"], "11");
 }
+
+fn pictures(list: serde_json::Value) -> serde_json::Value {
+    json!({"id": "D2", "type": "note", "title": "", "body": "", "meta": {"attachments": list}})
+}
+
+#[test]
+fn pictures_changed_on_two_devices_both_stay() {
+    let mut a = AutoCommit::new();
+    write(&mut a, &pictures(json!([{"file": "media/a.jpg", "type": "image/jpeg"}, {"file": "media/b.jpg", "type": "image/jpeg"}])), 1).unwrap();
+    let mut b = a.fork();
+    // One device describes the first picture and adds a drawing; the other describes the second and adds its own.
+    write(&mut a, &pictures(json!([{"file": "media/a.jpg", "type": "image/jpeg", "alt": "Sea"}, {"file": "media/b.jpg", "type": "image/jpeg"},
+                                   {"file": "media/c.png", "type": "image/png"}])), 2).unwrap();
+    write(&mut b, &pictures(json!([{"file": "media/a.jpg", "type": "image/jpeg"}, {"file": "media/b.jpg", "type": "image/jpeg", "alt": "Hill"},
+                                   {"file": "media/d.png", "type": "image/png"}])), 3).unwrap();
+    a.merge(&mut b).unwrap();
+    let list = read(&mut a).unwrap()["meta"]["attachments"].clone();
+    let files: Vec<&str> = list.as_array().unwrap().iter().map(|p| p["file"].as_str().unwrap()).collect();
+    assert_eq!(&files[..2], ["media/a.jpg", "media/b.jpg"]);
+    assert!(files.contains(&"media/c.png") && files.contains(&"media/d.png") && files.len() == 4);
+    assert_eq!(list[0]["alt"], "Sea");
+    assert_eq!(list[1]["alt"], "Hill");
+}
+
+#[test]
+fn pictures_removed_and_reordered_write_in_place() {
+    let mut a = AutoCommit::new();
+    write(&mut a, &pictures(json!([{"file": "media/a.jpg"}, {"file": "media/b.jpg"}, {"file": "media/c.jpg"}])), 1).unwrap();
+    let wanted = json!([{"file": "media/c.jpg", "alt": "C"}, {"file": "media/a.jpg"}]);
+    write(&mut a, &pictures(wanted.clone()), 2).unwrap();
+    assert_eq!(read(&mut a).unwrap()["meta"]["attachments"], wanted);
+    // Writing the same again changes nothing.
+    let heads = a.get_heads();
+    write(&mut a, &pictures(wanted), 3).unwrap();
+    assert_eq!(a.get_heads(), heads);
+}
+
+#[test]
+fn the_same_move_on_two_devices_leaves_one_of_each_picture() {
+    let mut a = AutoCommit::new();
+    write(&mut a, &pictures(json!([{"file": "media/a.jpg"}, {"file": "media/b.jpg"}])), 1).unwrap();
+    let mut b = a.fork();
+    let moved = json!([{"file": "media/b.jpg"}, {"file": "media/a.jpg"}]);
+    write(&mut a, &pictures(moved.clone()), 2).unwrap();
+    write(&mut b, &pictures(moved.clone()), 3).unwrap();
+    a.merge(&mut b).unwrap();
+    let read_back = read(&mut a).unwrap();
+    assert_eq!(read_back["meta"]["attachments"], moved);
+    // Writing what was read tidies the extra entry out of the document too.
+    write(&mut a, &read_back, 4).unwrap();
+    let meta = a.get(automerge::ROOT, "meta").unwrap().unwrap().1;
+    let list = a.get(&meta, "attachments").unwrap().unwrap().1;
+    use automerge::ReadDoc;
+    assert_eq!(a.length(&list), 2);
+}
