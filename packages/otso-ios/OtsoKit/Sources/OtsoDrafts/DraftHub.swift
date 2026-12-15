@@ -461,7 +461,7 @@ public final class DraftHubSync {
                 // The copies only go once the one that stays holds the newest version and every photo's bytes.
                 guard apply(.save(next, previous: shown)) else { continue }
                 changes.saved.append(next)
-                if wrote { store.setBase(keeper, keeperDoc.save()) }
+                store.setBase(keeper, keeperDoc.save())
                 settled[keeper] = nil
                 kept = next
             }
