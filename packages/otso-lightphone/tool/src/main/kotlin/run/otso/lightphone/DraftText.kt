@@ -1,0 +1,100 @@
+package run.otso.lightphone
+
+import org.automerge.AmValue
+import org.automerge.Document
+import org.automerge.NewValue
+import org.automerge.ObjectId
+import org.automerge.ObjectType
+import org.automerge.Read
+import run.otso.core.DraftDocs
+import run.otso.core.TextDiff
+
+/** A draft as the list shows it. */
+data class DraftSummary(val id: String, val title: String, val body: String, val kind: String, val modified: Long) {
+    /** The title, or else the first line of the text. */
+    val heading: String get() = title.ifBlank { body.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty() }.ifBlank { "Empty draft" }
+}
+
+/**
+ * The parts of a draft's Automerge document this phone reads and writes: the title and the text. Everything else in
+ * the document (tags, fields, pictures, social text) belongs to the other apps and is never touched here, so an edit
+ * on the phone can't undo or drop what they wrote.
+ *
+ * The document's shape is the drafts hub's (packages/otso-drafts-hub): `id`, `type`, `title` and `body` (collaborative
+ * text), `meta`, `created`, `modified` and `deleted`. Callers hold the document's lock.
+ */
+object DraftText {
+    private val root = ObjectId.ROOT
+
+    /**
+     * A new note. Like every app, the device that makes a draft writes its fields in its own first change, so the hub
+     * never holds two first versions of one draft.
+     */
+    fun create(doc: Document, id: String, now: Long = System.currentTimeMillis()) {
+        doc.startTransaction().use { tx ->
+            tx.set(root, "id", id)
+            tx.set(root, "type", "note")
+            tx.set(root, "title", ObjectType.TEXT)
+            tx.set(root, "body", ObjectType.TEXT)
+            tx.set(root, "meta", ObjectType.MAP)
+            tx.set(root, "created", NewValue.integer(now))
+            tx.set(root, "modified", NewValue.integer(now))
+            tx.commit()
+        }
+    }
+
+    fun title(doc: Read): String = text(doc, "title")
+    fun body(doc: Read): String = text(doc, "body")
+
+    fun summary(doc: Document, id: String): DraftSummary? {
+        if (DraftDocs.isEmpty(doc) || DraftDocs.isDeleted(doc)) return null
+        val kind = (doc.get(root, "type").orElse(null) as? AmValue.Str)?.value ?: "note"
+        return DraftSummary(id, title(doc), body(doc), kind, DraftDocs.modified(doc))
+    }
+
+    /** Makes the title read [wanted], splicing only what differs. Returns true when it changed anything. */
+    fun setTitle(doc: Document, wanted: String, now: Long = System.currentTimeMillis()) = set(doc, "title", wanted, now)
+
+    /** Makes the text read [wanted], splicing only what differs. Returns true when it changed anything. */
+    fun setBody(doc: Document, wanted: String, now: Long = System.currentTimeMillis()) = set(doc, "body", wanted, now)
+
+    private fun set(doc: Document, key: String, wanted: String, now: Long): Boolean {
+        doc.startTransaction().use { tx ->
+            val existing = tx.get(root, key).orElse(null)
+            val changed = when (existing) {
+                is AmValue.Text -> {
+                    val current = tx.text(existing.id).orElse("")
+                    val splice = TextDiff.splice(current, wanted)
+                    if (splice != null) {
+                        // Automerge counts Unicode code points here.
+                        tx.spliceText(existing.id, current.codePointCount(0, splice.start).toLong(),
+                            current.codePointCount(splice.start, splice.start + splice.removed).toLong(), splice.inserted)
+                    }
+                    splice != null
+                }
+                else -> {
+                    // A scalar title from an older writer, or none: it becomes text, as the other apps write it.
+                    if (existing is AmValue.Str && existing.value == wanted) false
+                    else if (existing == null && wanted.isEmpty()) false
+                    else {
+                        val created = tx.set(root, key, ObjectType.TEXT)
+                        if (wanted.isNotEmpty()) tx.spliceText(created, 0, 0, wanted)
+                        true
+                    }
+                }
+            }
+            if (!changed) { tx.rollback(); return false }
+            tx.set(root, "modified", NewValue.integer(now))
+            // Typing into a draft another device deleted brings it back, as on the other apps.
+            if (tx.get(root, "deleted").orElse(null).let { it is AmValue.Bool && it.value }) tx.set(root, "deleted", false)
+            tx.commit()
+            return true
+        }
+    }
+
+    private fun text(doc: Read, key: String): String = when (val value = doc.get(root, key).orElse(null)) {
+        is AmValue.Text -> doc.text(value.id).orElse("")
+        is AmValue.Str -> value.value
+        else -> ""
+    }
+}

@@ -1,0 +1,89 @@
+package run.otso.lightphone
+
+import org.automerge.AmValue
+import org.automerge.Document
+import org.automerge.ObjectId
+import org.automerge.ObjectType
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class DraftTextTest {
+    private val id = "0F8C2B7A-1234-4C55-9ABC-0123456789AB"
+
+    @Test
+    fun newDraftHasTheHubsShape() {
+        val doc = Document()
+        DraftText.create(doc, id, now = 1_000)
+        DraftText.setBody(doc, "Hello", now = 2_000)
+        val summary = DraftText.summary(doc, id)!!
+        assertEquals("Hello", summary.body)
+        assertEquals("note", summary.kind)
+        assertEquals(2_000, summary.modified)
+        assertEquals("Hello", summary.heading)
+        assertTrue(doc.get(ObjectId.ROOT, "meta").get() is AmValue.Map)
+    }
+
+    @Test
+    fun typingOnTwoDevicesMerges() {
+        val phone = Document()
+        DraftText.create(phone, id)
+        DraftText.setBody(phone, "The quick fox")
+        val other = phone.fork()
+        DraftText.setBody(phone, "The quick brown fox")
+        DraftText.setBody(other, "The quick fox jumps")
+        phone.merge(other)
+        assertEquals("The quick brown fox jumps", DraftText.body(phone))
+    }
+
+    @Test
+    fun editsLeaveOtherAppsFieldsAlone() {
+        val doc = Document()
+        DraftText.create(doc, id)
+        doc.startTransaction().use { tx ->
+            val meta = (tx.get(ObjectId.ROOT, "meta").get() as AmValue.Map).id
+            val tags = tx.set(meta, "tags", ObjectType.LIST)
+            tx.insert(tags, 0, "travel")
+            tx.set(meta, "social-copy", ObjectType.MAP)
+            tx.commit()
+        }
+        DraftText.setTitle(doc, "Trip")
+        DraftText.setBody(doc, "Notes")
+        val meta = (doc.get(ObjectId.ROOT, "meta").get() as AmValue.Map).id
+        assertTrue(doc.get(meta, "tags").isPresent)
+        assertTrue(doc.get(meta, "social-copy").isPresent)
+        assertEquals("Trip", DraftText.summary(doc, id)!!.heading)
+    }
+
+    @Test
+    fun noChangeWritesNothing() {
+        val doc = Document()
+        DraftText.create(doc, id)
+        DraftText.setBody(doc, "Same")
+        val heads = doc.heads.size
+        assertFalse(DraftText.setBody(doc, "Same"))
+        assertEquals(heads, doc.heads.size)
+    }
+
+    @Test
+    fun emojiSplicesByCodePoint() {
+        val doc = Document()
+        DraftText.create(doc, id)
+        DraftText.setBody(doc, "a😀b")
+        DraftText.setBody(doc, "a😀xb")
+        assertEquals("a😀xb", DraftText.body(doc))
+    }
+
+    @Test
+    fun typingRevivesADeletedDraft() {
+        val doc = Document()
+        DraftText.create(doc, id)
+        DraftText.setBody(doc, "x")
+        doc.startTransaction().use { tx -> tx.set(ObjectId.ROOT, "deleted", true); tx.commit() }
+        assertNull(DraftText.summary(doc, id))
+        DraftText.setBody(doc, "xy")
+        assertEquals("xy", DraftText.summary(doc, id)!!.body)
+    }
+}

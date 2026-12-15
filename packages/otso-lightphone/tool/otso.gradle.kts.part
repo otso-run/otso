@@ -1,0 +1,14 @@
+
+// Otso: appended to the Light SDK's own tool/build.gradle.kts by packages/otso-lightphone/build.sh.
+android {
+    packaging {
+        // The automerge jar carries desktop libraries for unit tests; the phone gets its own from androidnative.
+        resources.excludes += "native/**"
+    }
+}
+
+dependencies {
+    implementation(project(":otso-core"))
+    implementation(libs.automerge.android)
+    implementation(libs.okhttp)
+}
