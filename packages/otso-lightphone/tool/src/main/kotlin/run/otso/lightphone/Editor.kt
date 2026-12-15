@@ -139,6 +139,12 @@ class EditorViewModel(id: String, audio: LightAudio, filesDir: File) : LightView
     }
 }
 
+/**
+ * [caret] as an offset into [layout]'s text. The layout is from the last time the text was drawn, so right after a
+ * keystroke or another device's edit it can be shorter than the text: asking it about an offset past its end crashes.
+ */
+private fun caretIn(layout: TextLayoutResult, caret: Int) = caret.coerceIn(0, layout.layoutInput.text.length)
+
 /** The text field's keyboard callback, with the keyboard's microphone key starting and stopping voice typing. */
 private class VoiceKeyCallback(private val inner: TextFieldKeyboardCallback, private val voice: () -> Unit) :
     Lp3RepeatableKeyboardCallback by inner {
@@ -237,7 +243,7 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
         }
         // Keeps the caret in view as the text grows.
         LaunchedEffect(layout, body.selection, viewport) {
-            val rect = layout?.getCursorRect(body.selection.start.coerceIn(0, body.text.length)) ?: return@LaunchedEffect
+            val rect = layout?.let { it.getCursorRect(caretIn(it, body.selection.start)) } ?: return@LaunchedEffect
             val bottom = rect.bottom.toInt() + 16
             if (bottom > scroll.value + viewport) scroll.scrollTo(bottom - viewport)
             else if (rect.top < scroll.value) scroll.scrollTo(rect.top.toInt())
@@ -281,7 +287,7 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
                         LightText("Start typing", LightTextVariant.Paragraph, lighten = true)
                     }
                     layout?.let { result ->
-                        val rect = result.getCursorRect(body.selection.start.coerceIn(0, body.text.length))
+                        val rect = result.getCursorRect(caretIn(result, body.selection.start))
                         Box(
                             Modifier.offset { IntOffset(rect.left.toInt(), rect.top.toInt()) }
                                 .width(2.dp)

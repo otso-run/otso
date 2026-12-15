@@ -64,6 +64,23 @@ async function post(doc: Automerge.Doc<DraftDoc>) {
 const settle = async () => { for (const state of states.values()) await Promise.all(state.pending); };
 
 describe('drafts hub', () => {
+	test('writes an app\'s crash report to the logs, only with a good token', async () => {
+		const logged: string[] = [];
+		const original = console.error;
+		console.error = (line: string) => { logged.push(line); };
+		try {
+			const body = JSON.stringify({ app: 'lightphone', version: '0.3.2', report: 'IllegalArgumentException at Editor' });
+			expect((await call('/v1/reports', { method: 'POST', body }, 'bad-token')).status).toBe(401);
+			expect(logged).toEqual([]);
+			expect((await call('/v1/reports', { method: 'POST', body })).status).toBe(204);
+			expect(JSON.parse(logged[0]!)).toEqual({ otsoReport: true, app: 'lightphone', version: '0.3.2', report: 'IllegalArgumentException at Editor' });
+			expect((await call('/v1/reports', { method: 'POST', body: '{}' })).status).toBe(400);
+			expect((await call('/v1/reports')).status).toBe(405);
+		} finally {
+			console.error = original;
+		}
+	});
+
 	test('refuses requests without a token the site accepts', async () => {
 		expect((await call('/v1/drafts', {}, 'bad-token')).status).toBe(401);
 		expect((await hub.fetch(new Request('https://hub.example.com/v1/drafts'), env)).status).toBe(401);

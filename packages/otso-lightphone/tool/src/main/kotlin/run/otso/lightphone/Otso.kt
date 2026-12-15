@@ -56,6 +56,7 @@ object Otso {
         _signIn.value = signIns.load()
         importSignIn()
         refresh()
+        _signIn.value?.let { signIn -> scope.launch(Dispatchers.IO) { CrashLog.send(signIn) } }
     }
 
     /**

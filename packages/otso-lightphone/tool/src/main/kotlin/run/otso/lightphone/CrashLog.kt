@@ -1,6 +1,10 @@
 package run.otso.lightphone
 
 import java.io.File
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -63,6 +67,30 @@ object CrashLog {
         return "The tool stopped without a crash report (native code, or LightOS closed it).\n\nLast steps:\n" +
             previous.joinToString("\n")
     }
+
+    /**
+     * Sends the [report] to the drafts hub once, which writes it to its Worker's logs on Cloudflare, so a crash can be
+     * read there without a screenshot.
+     */
+    fun send(signIn: HubSignIn) {
+        val dir = folder ?: return
+        val text = report ?: return
+        val sent = File(dir, "crash.sent")
+        val key = text.hashCode().toString()
+        if (sent.exists() && sent.readText() == key) return
+        val body = JSONObject().put("app", "lightphone").put("version", VERSION).put("report", text.take(30_000)).toString()
+        val request = runCatching {
+            Request.Builder().url(signIn.hub().base + "/v1/reports")
+                .header("Authorization", "Bearer ${signIn.token}")
+                .post(body.toRequestBody("application/json".toMediaType())).build()
+        }.getOrNull() ?: return
+        runCatching {
+            LiveEditor.http.newCall(request).execute().use { if (it.isSuccessful) sent.writeText(key) }
+        }
+    }
+
+    /** The tool's version, as in lighttool.toml, for crash reports. */
+    const val VERSION = "0.3.2"
 
     fun clear() {
         val dir = folder ?: return
