@@ -51,10 +51,7 @@ final class ShareModel {
     var quick: PostKind?
 
     /// The network the shared link is a post on, when it is one: then one tap likes or reposts it there.
-    var socialNetwork: SocialNetwork? {
-        guard let url = URL(string: draft.target.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
-        return SocialNetwork.of(post: url)
-    }
+    var socialNetwork: SocialNetwork? { draft.socialNetwork }
 
     /// The site's syndication targets on the shared post's network: where a one-tap like lands.
     var socialTargets: [SyndicationTarget] { socialNetwork.map { $0.targets(in: config.targets) } ?? [] }

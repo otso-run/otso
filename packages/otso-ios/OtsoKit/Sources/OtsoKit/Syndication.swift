@@ -114,9 +114,9 @@ public enum SocialNetwork: String, Equatable, Sendable {
 }
 
 public extension Draft {
-    /// The network the draft's link is a post on, for a draft that responds to a link.
+    /// The network the draft's link is a post on, whatever kind the draft is now: a note keeps the shared link too.
     var socialNetwork: SocialNetwork? {
-        guard [.like, .repost, .reply, .bookmark].contains(kind), let url = URL(string: target.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        guard let url = URL(string: target.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
         return SocialNetwork.of(post: url)
     }
 

@@ -95,6 +95,13 @@ final class SocialNetworkTests: XCTestCase {
         draft.makeActivity(.repost, targets: targets)
         XCTAssertEqual(draft.syndication, ["https://social.example.org/@me", "mastodon"])
 
+        // Switched to a note first, the shared link still decides the network.
+        draft.kind = .note
+        draft.target = "https://bsky.app/profile/someone.example.com/post/3abc"
+        draft.syndication = ["mastodon"]
+        draft.makeActivity(.like, targets: targets)
+        XCTAssertEqual(draft.syndication, ["bluesky"])
+
         draft.visibility = "private"
         draft.syndication = []
         draft.makeActivity(.like, targets: targets)
