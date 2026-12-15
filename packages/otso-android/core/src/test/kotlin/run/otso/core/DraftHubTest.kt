@@ -245,6 +245,23 @@ class DraftHubTest {
         assertEquals(setOf(copies[1].id, copies[2].id), changes.removed.toSet())
     }
 
+    @Test fun aRoundSkipsDraftsUnchangedHereAndOnTheHub() = blocking {
+        val hub = FakeHub()
+        val phone = device(hub)
+        val drafts = (1..3).map { full.copy(id = "${it}A1B2C3D-0000-4000-8000-00000000000$it", content = "Draft $it", attachments = emptyList()) }
+        phone.sync(drafts)
+        phone.sync(drafts)
+        // Nothing changed: the round only lists the hub.
+        hub.requests.clear()
+        assertEquals(DraftHubSync.Changes(emptyList(), emptyList()), phone.sync(drafts))
+        assertEquals(listOf("GET /v1/drafts"), hub.requests)
+        // Another device's change still comes in.
+        val tablet = device(hub)
+        val there = tablet.sync(emptyList()).saved.single { it.id == drafts[0].id }
+        tablet.sync(listOf(there.copy(content = "Changed elsewhere")))
+        assertEquals("Changed elsewhere", phone.sync(drafts).saved.single().content)
+    }
+
     @Test fun deletionsReachEveryDeviceUnlessChangedSince() = blocking {
         val hub = FakeHub()
         val phone = device(hub)

@@ -130,7 +130,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Fixed
 
-- With the drafts hub, the Android app no longer doubles drafts that came from Drafts on GitHub: a draft imported from the same file as one already on the hub takes that draft over instead of being sent as a second one, and copies already on the hub become one, keeping the copy started first with the most recent words (the others stay in the hub's history). [#159](https://github.com/otso-run/otso/pull/159)
+- With the drafts hub, the Android app no longer doubles drafts that came from Drafts on GitHub: a draft imported from the same file as one already on the hub takes that draft over instead of being sent as a second one, and copies already on the hub become one, keeping the copy started first with the most recent words (the others stay in the hub's history). Typing in a draft with the hub on no longer slows the app: the open draft's own changes no longer start a sync of every draft, and drafts unchanged here and on the hub are skipped. [#159](https://github.com/otso-run/otso/pull/159)
 - With the drafts hub, the Android app and Otso for Obsidian change a draft's pictures one by one and its custom fields key by key, instead of rewriting the whole list or map, so different changes made on two devices at the same time both stay. [#155](https://github.com/otso-run/otso/pull/155)
 - The drafts hub no longer fails on drafts written by the Android app, whose id and type it read as objects instead of text, which broke the draft's GitHub snapshot path and the list of drafts. [#149](https://github.com/otso-run/otso/pull/149)
 

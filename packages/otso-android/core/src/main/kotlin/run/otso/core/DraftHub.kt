@@ -134,6 +134,11 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
 
     private val docs = mutableMapOf<String, Document>()
     private val mutex = Mutex()
+    /**
+     * Each draft as the last round left it here. A draft that is still the same, on a hub that still holds the same
+     * document, needs nothing from the next round: no files read or written, no document saved.
+     */
+    private val settled = mutableMapOf<String, Draft>()
 
     /** The draft's document, shared with a [LiveDraft] while the composer has it open. */
     fun document(id: String): Document = synchronized(docs) {
@@ -199,6 +204,13 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
         for ((id, draft) in local.toSortedMap()) {
             if (id == open?.uppercase() || id in handled) continue
             val doc = document(id)
+            val last = settled[id]
+            val there0 = remote[id]
+            if (last != null && same(last, draft) && there0 != null && !there0.deleted && there0.heads == synchronized(doc) { DraftDocs.heads(doc).toSet() }) {
+                latest[id] = draft
+                continue
+            }
+            settled.remove(id)
             val before = synchronized(doc) { DraftDocs.heads(doc).toSet() }
             val wrote = absorb(id, doc, draft, now)
             val unpushed = wrote || store.synced(id) != before
@@ -227,6 +239,7 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
                 if (!same(next, draft)) saved += next
                 synchronized(doc) { store.setBase(id, doc.save()) }
                 latest[id] = next
+                settled[id] = next
             } else latest[id] = draft
         }
 
@@ -367,6 +380,7 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
     }
 
     private fun forget(id: String) {
+        settled.remove(id)
         store.remove(id)
         synchronized(docs) { docs.remove(id)?.free() }
     }
