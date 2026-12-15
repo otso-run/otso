@@ -1,0 +1,25 @@
+{
+  "name": "@otso/obsidian",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Otso for Obsidian: write drafts as notes, sync them live with the other Otso apps through the drafts hub, browse them in a Base, and publish to your website with Micropub",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "bun build.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@automerge/automerge": "3.5.0",
+    "@otso/drafts-hub": "workspace:*",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "esbuild": "^0.25.0",
+    "miniflare": "^4.20251011.0",
+    "obsidian": "1.16.0",
+    "typescript": "^5.7.3"
+  }
+}

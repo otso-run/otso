@@ -25,6 +25,8 @@ export { DraftRoomObject, DraftIndexObject, type HubEnv } from './objects';
 export { DraftRoom, type DraftDoc, type DraftSummary, type RoomStorage } from './room';
 export { toMarkdown, draftPath, slug, type DraftFields, type JSONValue } from './markdown';
 export { commitSnapshot, type Committed } from './snapshot';
+export { SUBPROTOCOL, BEARER_PROTOCOL, bearerProtocol } from './protocol';
+import { SUBPROTOCOL, BEARER_PROTOCOL } from './protocol';
 
 const DRAFT_ID = /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
 const CACHE_FOR = 60_000;
@@ -60,46 +62,80 @@ function introspector(env: HubEnv, fetcher: typeof fetch) {
 
 export interface HubOptions { fetcher?: typeof fetch }
 
+/**
+ * Browsers (and Obsidian, which runs in one) can't set headers on a WebSocket, so a socket may
+ * carry its token as the subprotocol `otso.bearer.<base64url token>`, offered beside `otso-drafts`.
+ * Returns the request with an Authorization header in its place, or the request as it was.
+ */
+function tokenFromProtocol(request: Request): { request: Request; protocol: boolean } {
+	if (request.headers.get('Authorization') || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return { request, protocol: false };
+	const offered = (request.headers.get('Sec-WebSocket-Protocol') ?? '').split(',').map(item => item.trim());
+	const carried = offered.find(item => item.startsWith(BEARER_PROTOCOL));
+	if (!carried || !offered.includes(SUBPROTOCOL)) return { request, protocol: false };
+	let token: string;
+	try {
+		const base64 = carried.slice(BEARER_PROTOCOL.length).replace(/-/g, '+').replace(/_/g, '/');
+		token = new TextDecoder().decode(Uint8Array.from(atob(base64), char => char.charCodeAt(0)));
+	} catch { return { request, protocol: false }; }
+	const headers = new Headers(request.headers);
+	headers.set('Authorization', `Bearer ${token}`);
+	headers.set('Sec-WebSocket-Protocol', SUBPROTOCOL);
+	return { request: new Request(request.url, { method: request.method, headers }), protocol: true };
+}
+
+/** A browser drops a socket whose answer doesn't name one of the subprotocols it offered. */
+function withProtocol(response: Response): Response {
+	if (response.status !== 101) return response;
+	const headers = new Headers(response.headers);
+	headers.set('Sec-WebSocket-Protocol', SUBPROTOCOL);
+	return new Response(null, { status: 101, headers, webSocket: (response as Response & { webSocket?: unknown }).webSocket } as ResponseInit);
+}
+
 export function draftsHub(options: HubOptions = {}) {
-	return {
-		async fetch(request: Request, env: HubEnv): Promise<Response> {
-			const url = new URL(request.url);
-			const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean);
-			if (parts[0] !== 'v1' || parts[1] !== 'drafts') return new Response('Not found', { status: 404 });
-			try {
-				await authorize(request, env.SCOPE || 'create', {
-					me: env.ME, introspectionEndpoint: env.INTROSPECTION_ENDPOINT,
-					introspect: introspector(env, options.fetcher ?? fetch)
-				});
-			} catch (error) {
-				if (error instanceof ProtocolError) {
-					return new Response(JSON.stringify({ error: error.code, error_description: error.message }), {
-						status: error.status, headers: { 'Content-Type': 'application/json', ...(error.status === 401 ? { 'WWW-Authenticate': 'Bearer error="invalid_token"' } : {}) }
-					});
-				}
-				throw error;
-			}
-
-			const index = () => env.DRAFT_INDEX.get(env.DRAFT_INDEX.idFromName('index'));
-			if (parts.length === 2) {
-				if (request.method !== 'GET') return new Response(null, { status: 405 });
-				return index().fetch(new Request(`https://index/list${url.search}`, { method: 'GET' }));
-			}
-			if (parts.length === 3 && parts[2] === 'events') return index().fetch(request);
-
-			const id = parts[2]!.toUpperCase();
-			if (!DRAFT_ID.test(id) || parts.length > 4 || (parts[3] && !['sync', 'history'].includes(parts[3]))) {
-				return new Response('Not found', { status: 404 });
-			}
-			if (parts[3] === 'sync' && request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
-				return new Response('Expected a WebSocket', { status: 426, headers: { Upgrade: 'websocket' } });
-			}
-			const headers = new Headers(request.headers);
-			headers.set('X-Draft-Id', id);
-			headers.delete('Authorization');
-			const room = env.DRAFT_ROOMS.get(env.DRAFT_ROOMS.idFromName(id));
-			const body = ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer();
-			return room.fetch(new Request(request.url, { method: request.method, headers, body }));
-		}
+	const handle = async (request: Request, env: HubEnv): Promise<Response> => {
+		const carried = tokenFromProtocol(request);
+		const response = await route(carried.request, env, options);
+		return carried.protocol ? withProtocol(response) : response;
 	};
+	return { fetch: handle };
+}
+
+async function route(request: Request, env: HubEnv, options: HubOptions): Promise<Response> {
+	const url = new URL(request.url);
+	const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean);
+	if (parts[0] !== 'v1' || parts[1] !== 'drafts') return new Response('Not found', { status: 404 });
+	try {
+		await authorize(request, env.SCOPE || 'create', {
+			me: env.ME, introspectionEndpoint: env.INTROSPECTION_ENDPOINT,
+			introspect: introspector(env, options.fetcher ?? fetch)
+		});
+	} catch (error) {
+		if (error instanceof ProtocolError) {
+			return new Response(JSON.stringify({ error: error.code, error_description: error.message }), {
+				status: error.status, headers: { 'Content-Type': 'application/json', ...(error.status === 401 ? { 'WWW-Authenticate': 'Bearer error="invalid_token"' } : {}) }
+			});
+		}
+		throw error;
+	}
+
+	const index = () => env.DRAFT_INDEX.get(env.DRAFT_INDEX.idFromName('index'));
+	if (parts.length === 2) {
+		if (request.method !== 'GET') return new Response(null, { status: 405 });
+		return index().fetch(new Request(`https://index/list${url.search}`, { method: 'GET' }));
+	}
+	if (parts.length === 3 && parts[2] === 'events') return index().fetch(request);
+
+	const id = parts[2]!.toUpperCase();
+	if (!DRAFT_ID.test(id) || parts.length > 4 || (parts[3] && !['sync', 'history'].includes(parts[3]))) {
+		return new Response('Not found', { status: 404 });
+	}
+	if (parts[3] === 'sync' && request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+		return new Response('Expected a WebSocket', { status: 426, headers: { Upgrade: 'websocket' } });
+	}
+	const headers = new Headers(request.headers);
+	headers.set('X-Draft-Id', id);
+	headers.delete('Authorization');
+	const room = env.DRAFT_ROOMS.get(env.DRAFT_ROOMS.idFromName(id));
+	const body = ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer();
+	return room.fetch(new Request(request.url, { method: request.method, headers, body }));
 }

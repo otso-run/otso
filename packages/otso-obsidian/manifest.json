@@ -1,0 +1,10 @@
+{
+  "id": "otso",
+  "name": "Otso",
+  "version": "0.1.0",
+  "minAppVersion": "1.11.4",
+  "description": "Write drafts for your website as notes, sync them live with the Otso apps, browse them in a Base, and publish with Micropub.",
+  "author": "Otso",
+  "authorUrl": "https://www.otso.run/",
+  "isDesktopOnly": false
+}

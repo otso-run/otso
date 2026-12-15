@@ -1,0 +1,506 @@
+/**
+ * Otso for Obsidian. Notes in the drafts folder are Otso drafts: they sync both ways with the
+ * other Otso apps through the drafts hub (live while a note is open), show up in a Base, and
+ * post to your website with Micropub.
+ */
+import {
+	App, FuzzySuggestModal, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, TFile, TFolder,
+	normalizePath, requestUrl, type ObsidianProtocolData, type RequestUrlParam
+} from 'obsidian';
+import { draftsBase } from './base';
+import { SyncEngine, type DocStore, type EngineState, type Notes } from './engine';
+import { HubClient, HubError, type DraftSummary, type Http as HubHttp, type Socket } from './hub';
+import {
+	discover, finishSignIn, KINDS, OtsoError, publish, startSignIn,
+	type Account, type Http as WebHttp, type PendingSignIn
+} from './micropub';
+import { ID_KEY, readNote, writeNote } from './note';
+
+interface Settings {
+	me: string;
+	micropub: string;
+	scope: string;
+	hub: string;
+	folder: string;
+	sync: boolean;
+	live: boolean;
+	afterPublish: 'move' | 'trash';
+	publishedFolder: string;
+	markdown: boolean;
+}
+
+interface Data { settings: Settings; state: EngineState; pending?: PendingSignIn }
+
+const DEFAULTS: Settings = {
+	me: '', micropub: '', scope: '', hub: '', folder: 'Otso Drafts', sync: true, live: true,
+	afterPublish: 'move', publishedFolder: 'Otso Published', markdown: true
+};
+const SECRET = 'otso-token';
+const EDIT_DELAY = 400;
+const SAVE_DELAY = 1500;
+const FULL_SYNC_EVERY = 5 * 60_000;
+
+/** `requestUrl` (not held to CORS, and on mobile too) in the shape the sync and Micropub code use. */
+async function request(params: { url: string; method: string; headers: Record<string, string>; body?: ArrayBuffer | string }) {
+	const options: RequestUrlParam = { url: params.url, method: params.method, headers: params.headers, throw: false };
+	if (params.body !== undefined) options.body = params.body;
+	if (params.headers['Content-Type']) options.contentType = params.headers['Content-Type'];
+	const response = await requestUrl(options);
+	let text = '';
+	try { text = response.text; } catch { /* binary */ }
+	return { status: response.status, text, arrayBuffer: response.arrayBuffer, headers: response.headers };
+}
+const hubHttp: HubHttp = request;
+const webHttp: WebHttp = request;
+
+/** The smallest replacement that turns `before` into `after`, so the cursor and selection stay put. */
+function difference(before: string, after: string): { from: number; to: number; insert: string } | null {
+	if (before === after) return null;
+	let start = 0;
+	while (start < before.length && start < after.length && before[start] === after[start]) start++;
+	let end = 0;
+	while (end < before.length - start && end < after.length - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+	return { from: start, to: before.length - end, insert: after.slice(start, after.length - end) };
+}
+
+export default class OtsoPlugin extends Plugin {
+	settings: Settings = { ...DEFAULTS };
+	private data: Data = { settings: this.settings, state: { paths: {}, synced: {} } };
+	engine: SyncEngine | null = null;
+	private events: Socket | null = null;
+	private eventsRetry = 2000;
+	private eventsTimer: number | null = null;
+	private timers = new Map<string, number>();
+	private status!: HTMLElement;
+	private saving: number | null = null;
+	private stopped = false;
+
+	async onload(): Promise<void> {
+		const saved = (await this.loadData()) as Partial<Data> | null;
+		this.settings = { ...DEFAULTS, ...(saved?.settings ?? {}) };
+		this.data = { settings: this.settings, state: saved?.state ?? { paths: {}, synced: {} }, pending: saved?.pending };
+
+		this.status = this.addStatusBarItem();
+		this.addSettingTab(new OtsoSettingTab(this.app, this));
+		this.registerObsidianProtocolHandler('otso-auth', params => { void this.finishSignIn(params); });
+		this.addRibbonIcon('send', 'Publish with Otso', () => { void this.publishActive(); });
+
+		this.addCommand({ id: 'new-draft', name: 'New draft', callback: () => new KindModal(this.app, kind => { void this.newDraft(kind); }).open() });
+		this.addCommand({
+			id: 'publish', name: 'Publish this draft',
+			checkCallback: checking => {
+				const file = this.app.workspace.getActiveFile();
+				if (!file || !this.isDraft(file)) return false;
+				if (!checking) void this.publishFile(file);
+				return true;
+			}
+		});
+		this.addCommand({ id: 'sync', name: 'Sync drafts now', callback: () => { void this.syncNow(true); } });
+		this.addCommand({ id: 'create-base', name: 'Create drafts Base', callback: () => { void this.createBase(); } });
+
+		// "Publish with Otso" in a draft's menu: the file explorer's, a tab's and a Base row's.
+		this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
+			if (!(file instanceof TFile) || !this.isDraft(file)) return;
+			menu.addItem(item => item.setTitle('Publish with Otso').setIcon('send').onClick(() => { void this.publishFile(file); }));
+		}));
+
+		this.app.workspace.onLayoutReady(() => { void this.start(); });
+	}
+
+	onunload(): void {
+		this.stopSync();
+	}
+
+	// Settings and sign-in
+
+	token(): string { return this.app.secretStorage.getSecret(SECRET) ?? ''; }
+
+	account(): Account | null {
+		const token = this.token();
+		return this.settings.me && this.settings.micropub && token ? { me: this.settings.me, micropub: this.settings.micropub, scope: this.settings.scope, token } : null;
+	}
+
+	async save(): Promise<void> {
+		this.data.settings = this.settings;
+		await this.saveData(this.data);
+	}
+
+	private saveSoon(): void {
+		if (this.saving !== null) window.clearTimeout(this.saving);
+		this.saving = window.setTimeout(() => { this.saving = null; void this.save(); }, 500);
+	}
+
+	async signIn(site: string): Promise<void> {
+		try {
+			const configuration = await discover(site, webHttp);
+			this.data.pending = await startSignIn(configuration);
+			await this.save();
+			window.open(this.data.pending.url);
+		} catch (error) {
+			new Notice(error instanceof Error ? error.message : String(error));
+		}
+	}
+
+	private async finishSignIn(params: ObsidianProtocolData): Promise<void> {
+		const pending = this.data.pending;
+		if (!pending) { new Notice('Start signing in from Otso’s settings first.'); return; }
+		try {
+			const account = await finishSignIn(pending, params as unknown as Record<string, string>, webHttp);
+			this.app.secretStorage.setSecret(SECRET, account.token);
+			this.settings.me = account.me;
+			this.settings.micropub = account.micropub;
+			this.settings.scope = account.scope;
+			this.data.pending = undefined;
+			await this.save();
+			new Notice(`Signed in to ${new URL(account.me).host}.`);
+			await this.restart();
+		} catch (error) {
+			new Notice(error instanceof Error ? error.message : String(error));
+		}
+	}
+
+	async signOut(): Promise<void> {
+		this.stopSync();
+		this.app.secretStorage.setSecret(SECRET, '');
+		this.settings.me = this.settings.micropub = this.settings.scope = '';
+		await this.save();
+		this.setStatus('');
+	}
+
+	// Sync
+
+	folder(): string { return normalizePath(this.settings.folder || DEFAULTS.folder); }
+
+	isDraft(file: TFile): boolean {
+		return this.engine ? this.engine.inFolder(file.path) : file.extension === 'md' && file.path.startsWith(this.folder() + '/');
+	}
+
+	private setStatus(text: string): void { this.status.setText(text ? `Otso: ${text}` : ''); }
+
+	async restart(): Promise<void> { this.stopSync(); await this.start(); }
+
+	private async start(): Promise<void> {
+		this.stopped = false;
+		const token = this.token();
+		if (!this.settings.sync || !this.settings.hub || !token) { this.engine = null; this.setStatus(''); return; }
+		const hub = new HubClient(this.settings.hub, () => this.token(), hubHttp, (url, protocols) => new WebSocket(url, protocols) as unknown as Socket);
+		this.engine = new SyncEngine({
+			folder: this.folder(), notes: this.notes(), docs: this.docStore(), hub,
+			state: this.data.state, saveState: state => { this.data.state = state; this.saveSoon(); },
+			log: (message, error) => { console.warn('Otso:', message, error ?? ''); }
+		});
+		this.watchVault();
+		await this.syncNow(false);
+		this.listen(hub);
+		this.registerInterval(window.setInterval(() => { void this.syncNow(false); }, FULL_SYNC_EVERY));
+		this.followActiveNote();
+	}
+
+	private stopSync(): void {
+		this.stopped = true;
+		this.engine?.closeLive();
+		this.engine = null;
+		if (this.eventsTimer !== null) window.clearTimeout(this.eventsTimer);
+		this.events?.close();
+		this.events = null;
+		for (const timer of this.timers.values()) window.clearTimeout(timer);
+		this.timers.clear();
+	}
+
+	async syncNow(announce: boolean): Promise<void> {
+		const engine = this.engine;
+		if (!engine) {
+			if (announce) new Notice(this.token() ? 'Add the drafts hub address in Otso’s settings to sync drafts.' : 'Sign in to your website in Otso’s settings first.');
+			return;
+		}
+		this.setStatus('syncing…');
+		try {
+			await engine.syncAll();
+			this.setStatus(`synced ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`);
+			if (announce) new Notice('Drafts are in sync.');
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			this.setStatus(error instanceof HubError && error.status === 401 ? 'sign in again' : 'offline');
+			if (announce || (error instanceof HubError && error.status === 401)) new Notice(message);
+		}
+	}
+
+	/** The hub's change feed, reconnecting with a growing delay. */
+	private listen(hub: HubClient): void {
+		if (this.stopped) return;
+		const socket = hub.events();
+		this.events = socket;
+		let ping: number | null = null;
+		socket.addEventListener('open', () => {
+			this.eventsRetry = 2000;
+			ping = window.setInterval(() => { try { socket.send('ping'); } catch { /* closing */ } }, 30_000);
+		});
+		socket.addEventListener('message', event => {
+			if (typeof event.data !== 'string' || event.data === 'pong') return;
+			try {
+				const message = JSON.parse(event.data) as { type?: string; draft?: DraftSummary };
+				if (message.type === 'changed' && message.draft) void this.engine?.remoteChanged(message.draft).catch(error => console.warn('Otso:', error));
+			} catch { /* not for us */ }
+		});
+		socket.addEventListener('close', () => {
+			if (ping !== null) window.clearInterval(ping);
+			if (this.events !== socket || this.stopped) return;
+			this.events = null;
+			this.eventsTimer = window.setTimeout(() => { void this.syncNow(false); this.listen(hub); }, this.eventsRetry);
+			this.eventsRetry = Math.min(this.eventsRetry * 2, 60_000);
+		});
+	}
+
+	/** Note edits, renames and deletions in the drafts folder, as they happen. */
+	private watchVault(): void {
+		const changed = (path: string, delay: number) => {
+			const engine = this.engine;
+			if (!engine || !engine.inFolder(path)) return;
+			const previous = this.timers.get(path);
+			if (previous !== undefined) window.clearTimeout(previous);
+			this.timers.set(path, window.setTimeout(() => {
+				this.timers.delete(path);
+				void engine.noteChanged(path).catch(error => this.reportSyncError(error));
+			}, delay));
+		};
+		this.registerEvent(this.app.vault.on('modify', file => { if (file instanceof TFile) changed(file.path, SAVE_DELAY); }));
+		this.registerEvent(this.app.vault.on('create', file => { if (file instanceof TFile) changed(file.path, SAVE_DELAY); }));
+		this.registerEvent(this.app.vault.on('rename', (file, from) => {
+			if (file instanceof TFile) void this.engine?.noteRenamed(from, file.path).catch(error => this.reportSyncError(error));
+		}));
+		this.registerEvent(this.app.vault.on('delete', file => {
+			if (file instanceof TFile) void this.engine?.noteDeleted(file.path).catch(error => this.reportSyncError(error));
+		}));
+		// Typing in an open draft goes out within a moment, without waiting for Obsidian to save it.
+		this.registerEvent(this.app.workspace.on('editor-change', (_editor, info) => {
+			if (info.file) changed(info.file.path, this.engine?.isLive(info.file.path) ? EDIT_DELAY / 2 : EDIT_DELAY * 3);
+		}));
+	}
+
+	private reportSyncError(error: unknown): void {
+		console.warn('Otso:', error);
+		if (error instanceof HubError && error.status === 401) { this.setStatus('sign in again'); new Notice(error.message); }
+	}
+
+	/** Live sync for whichever draft is open in the active tab. */
+	private followActiveNote(): void {
+		const update = () => {
+			const engine = this.engine;
+			if (!engine) return;
+			const file = this.app.workspace.getActiveFile();
+			if (!this.settings.live || !file || !engine.inFolder(file.path)) { engine.closeLive(); return; }
+			void engine.openLive(file.path).catch(error => console.warn('Otso:', error));
+		};
+		this.registerEvent(this.app.workspace.on('file-open', update));
+		update();
+	}
+
+	private notes(): Notes {
+		const vault = this.app.vault;
+		const file = (path: string) => { const found = vault.getAbstractFileByPath(path); return found instanceof TFile ? found : null; };
+		const editors = (path: string) => this.app.workspace.getLeavesOfType('markdown')
+			.map(leaf => leaf.view)
+			.filter((view): view is MarkdownView => view instanceof MarkdownView && view.file?.path === path);
+		const ensureFolder = async (path: string) => {
+			const parent = path.split('/').slice(0, -1).join('/');
+			if (parent && !(vault.getAbstractFileByPath(parent) instanceof TFolder)) await vault.createFolder(parent).catch(() => {});
+		};
+		return {
+			list: async () => vault.getMarkdownFiles().map(item => item.path),
+			read: async path => {
+				const open = editors(path)[0];
+				if (open) return open.editor.getValue();
+				const found = file(path);
+				return found ? vault.read(found) : null;
+			},
+			write: async (path, text) => {
+				const open = editors(path);
+				if (open.length) {
+					for (const view of open) {
+						const editor = view.editor;
+						const change = difference(editor.getValue(), text);
+						if (change) editor.replaceRange(change.insert, editor.offsetToPos(change.from), editor.offsetToPos(change.to), 'otso');
+					}
+					return;
+				}
+				const found = file(path);
+				if (found) await vault.process(found, () => text);
+			},
+			create: async (path, text) => { await ensureFolder(path); await vault.create(path, text); },
+			trash: async path => { const found = file(path); if (found) await this.app.fileManager.trashFile(found); },
+			exists: path => file(path) !== null,
+			setId: async (path, id) => {
+				const found = file(path);
+				if (found) await this.app.fileManager.processFrontMatter(found, (front: Record<string, unknown>) => { front[ID_KEY] = id; });
+			}
+		};
+	}
+
+	private docStore(): DocStore {
+		const adapter = this.app.vault.adapter;
+		const dir = normalizePath(`${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/drafts`);
+		const path = (id: string) => `${dir}/${id}.automerge`;
+		return {
+			load: async id => (await adapter.exists(path(id))) ? new Uint8Array(await adapter.readBinary(path(id))) : null,
+			save: async (id, bytes) => {
+				if (!(await adapter.exists(dir))) await adapter.mkdir(dir);
+				await adapter.writeBinary(path(id), bytes.slice().buffer);
+			},
+			remove: async id => { if (await adapter.exists(path(id))) await adapter.remove(path(id)); }
+		};
+	}
+
+	// Drafts and publishing
+
+	async newDraft(kind: string): Promise<void> {
+		const id = crypto.randomUUID().toUpperCase();
+		const meta: Record<string, never> = {};
+		let text = writeNote({ id, type: kind, title: '', body: '', meta });
+		// Empty properties to fill in, which Obsidian shows in the Properties panel.
+		const blanks = ['title', ...(['reply', 'bookmark', 'like', 'repost'].includes(kind) ? ['target'] : []), 'tags'];
+		text = text.replace(/\n---\n/, '\n' + blanks.map(key => `${key}: ${key === 'tags' ? '[]' : '""'}`).join('\n') + '\n---\n');
+		const path = normalizePath(`${this.folder()}/${kind}-${id.slice(0, 8).toLowerCase()}.md`);
+		if (!(this.app.vault.getAbstractFileByPath(this.folder()) instanceof TFolder)) await this.app.vault.createFolder(this.folder()).catch(() => {});
+		const file = await this.app.vault.create(path, text);
+		await this.app.workspace.getLeaf(false).openFile(file);
+	}
+
+	private async publishActive(): Promise<void> {
+		const file = this.app.workspace.getActiveFile();
+		if (!file || !this.isDraft(file)) { new Notice(`Open a draft in “${this.folder()}” to publish it.`); return; }
+		await this.publishFile(file);
+	}
+
+	async publishFile(file: TFile): Promise<void> {
+		const account = this.account();
+		if (!account) { new Notice('Sign in to your website in Otso’s settings first.'); return; }
+		const open = this.app.workspace.getLeavesOfType('markdown').map(leaf => leaf.view).find((view): view is MarkdownView => view instanceof MarkdownView && view.file?.path === file.path);
+		const text = open ? open.editor.getValue() : await this.app.vault.read(file);
+		const note = readNote(text);
+		const draft = { id: note.id ?? '', ...note.fields };
+		const notice = new Notice('Publishing…', 0);
+		try {
+			const url = await publish(draft, {
+				account, http: webHttp, options: { markdown: this.settings.markdown },
+				readFile: async (source, attachment) => {
+					const target = attachment
+						? this.app.vault.getAbstractFileByPath(normalizePath(`${file.parent?.path ?? this.folder()}/${source}`))
+						: this.app.metadataCache.getFirstLinkpathDest(source, file.path);
+					if (!(target instanceof TFile)) return null;
+					return { name: target.name, type: mimeType(target.extension), data: await this.app.vault.readBinary(target) };
+				}
+			});
+			notice.hide();
+			await this.afterPublish(file, url);
+			const shown = new Notice('', 8000);
+			shown.messageEl.createSpan({ text: 'Published. ' });
+			shown.messageEl.createEl('a', { text: 'Open the post', href: url });
+		} catch (error) {
+			notice.hide();
+			new Notice(error instanceof OtsoError || error instanceof Error ? error.message : String(error), 10_000);
+		}
+	}
+
+	/** Moves the note out of the drafts folder (which removes the draft everywhere), or trashes it. */
+	private async afterPublish(file: TFile, url: string): Promise<void> {
+		if (this.settings.afterPublish === 'trash') { await this.app.fileManager.trashFile(file); return; }
+		const folder = normalizePath(this.settings.publishedFolder || DEFAULTS.publishedFolder);
+		if (!(this.app.vault.getAbstractFileByPath(folder) instanceof TFolder)) await this.app.vault.createFolder(folder).catch(() => {});
+		let target = normalizePath(`${folder}/${file.name}`);
+		for (let n = 2; this.app.vault.getAbstractFileByPath(target); n++) target = normalizePath(`${folder}/${file.basename} ${n}.${file.extension}`);
+		await this.app.fileManager.renameFile(file, target);
+		const moved = this.app.vault.getAbstractFileByPath(target);
+		if (moved instanceof TFile) {
+			await this.app.fileManager.processFrontMatter(moved, (front: Record<string, unknown>) => {
+				delete front[ID_KEY];
+				front.url = url;
+			});
+		}
+	}
+
+	async createBase(): Promise<void> {
+		const path = normalizePath(`${this.folder()}.base`);
+		const existing = this.app.vault.getAbstractFileByPath(path);
+		const file = existing instanceof TFile ? existing : await this.app.vault.create(path, draftsBase(this.folder(), normalizePath(this.settings.publishedFolder || DEFAULTS.publishedFolder)));
+		await this.app.workspace.getLeaf(false).openFile(file);
+	}
+}
+
+function mimeType(extension: string): string {
+	const types: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', avif: 'image/avif', svg: 'image/svg+xml', m4a: 'audio/mp4', mp3: 'audio/mpeg' };
+	return types[extension.toLowerCase()] ?? 'application/octet-stream';
+}
+
+class KindModal extends FuzzySuggestModal<string> {
+	constructor(app: App, private readonly choose: (kind: string) => void) {
+		super(app);
+		this.setPlaceholder('What kind of post?');
+	}
+	getItems(): string[] { return [...KINDS]; }
+	getItemText(item: string): string { return item[0]!.toUpperCase() + item.slice(1); }
+	onChooseItem(item: string): void { this.choose(item); }
+}
+
+class OtsoSettingTab extends PluginSettingTab {
+	constructor(app: App, private readonly plugin: OtsoPlugin) { super(app, plugin); }
+
+	display(): void {
+		const { containerEl } = this;
+		const plugin = this.plugin;
+		containerEl.empty();
+
+		new Setting(containerEl).setName('Your website').setHeading();
+		const account = plugin.account();
+		if (account) {
+			new Setting(containerEl)
+				.setName(`Signed in to ${new URL(account.me).host}`)
+				.setDesc('Posts go to your site’s Micropub endpoint, and the same sign-in opens the drafts hub.')
+				.addButton(button => button.setButtonText('Sign out').onClick(async () => { await plugin.signOut(); this.display(); }));
+		} else {
+			let site = '';
+			new Setting(containerEl)
+				.setName('Sign in')
+				.setDesc('Your website’s address. Your site asks you to approve Otso, then sends you back to Obsidian.')
+				.addText(text => text.setPlaceholder('example.com').onChange(value => { site = value; }))
+				.addButton(button => button.setButtonText('Sign in').setCta().onClick(() => { if (site.trim()) void plugin.signIn(site); }));
+		}
+
+		new Setting(containerEl).setName('Drafts').setHeading();
+		new Setting(containerEl)
+			.setName('Drafts folder')
+			.setDesc('Every note in this folder is an Otso draft.')
+			.addText(text => text.setValue(plugin.settings.folder).onChange(async value => { plugin.settings.folder = value.trim() || DEFAULTS.folder; await plugin.save(); }));
+		new Setting(containerEl)
+			.setName('Drafts hub')
+			.setDesc('The address of your drafts hub, which keeps drafts in sync with the Otso apps.')
+			.addText(text => text.setPlaceholder('https://drafts.example.com').setValue(plugin.settings.hub).onChange(async value => { plugin.settings.hub = value.trim(); await plugin.save(); }));
+		new Setting(containerEl)
+			.setName('Sync drafts')
+			.setDesc('Turn this off on all but one device if the vault itself syncs between your devices, so each edit reaches the hub once.')
+			.addToggle(toggle => toggle.setValue(plugin.settings.sync).onChange(async value => { plugin.settings.sync = value; await plugin.save(); }));
+		new Setting(containerEl)
+			.setName('Live editing')
+			.setDesc('While a draft is open, edits from other devices appear as they are typed.')
+			.addToggle(toggle => toggle.setValue(plugin.settings.live).onChange(async value => { plugin.settings.live = value; await plugin.save(); }));
+		new Setting(containerEl)
+			.addButton(button => button.setButtonText('Apply and sync now').setCta().onClick(async () => { await plugin.restart(); await plugin.syncNow(true); }))
+			.addButton(button => button.setButtonText('Create drafts Base').onClick(() => { void plugin.createBase(); }));
+
+		new Setting(containerEl).setName('Publishing').setHeading();
+		new Setting(containerEl)
+			.setName('After publishing')
+			.setDesc('A published note leaves the drafts folder, so the draft is removed from your other devices.')
+			.addDropdown(dropdown => dropdown
+				.addOption('move', 'Move it to the published folder, with the post’s address')
+				.addOption('trash', 'Move it to the trash')
+				.setValue(plugin.settings.afterPublish)
+				.onChange(async value => { plugin.settings.afterPublish = value as Settings['afterPublish']; await plugin.save(); }));
+		new Setting(containerEl)
+			.setName('Published folder')
+			.addText(text => text.setValue(plugin.settings.publishedFolder).onChange(async value => { plugin.settings.publishedFolder = value.trim() || DEFAULTS.publishedFolder; await plugin.save(); }));
+		new Setting(containerEl)
+			.setName('Send Markdown')
+			.setDesc('Mark posts as Markdown (p3k-content-type), for sites that render it. Off sends the text as it is.')
+			.addToggle(toggle => toggle.setValue(plugin.settings.markdown).onChange(async value => { plugin.settings.markdown = value; await plugin.save(); }));
+	}
+}
