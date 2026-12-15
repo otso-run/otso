@@ -4,6 +4,10 @@
   "name": "otso-drafts-hub",
   "main": "worker.ts",
   "compatibility_date": "2026-08-01",
+  // The hub checks every token at your site's introspection endpoint with fetch(). Without this
+  // flag, a hub on the same zone as your site can't reach it when your site's Worker is the
+  // caller (through a service binding), and every request from the site gets a 503.
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "durable_objects": {
     "bindings": [
       { "name": "DRAFT_ROOMS", "class_name": "DraftRoomObject" },

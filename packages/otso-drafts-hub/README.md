@@ -42,6 +42,8 @@ wrangler deploy
 
 Leave `GITHUB_REPOSITORY` or `GITHUB_TOKEN` out to run without snapshots.
 
+Keep `global_fetch_strictly_public` in `compatibility_flags` if the hub shares a zone with your site (say `drafts.example.com` beside `example.com`): without it the hub can't reach the site's introspection endpoint when the site's own Worker calls the hub, and those requests get a 503.
+
 ## Tests
 
 ```sh
