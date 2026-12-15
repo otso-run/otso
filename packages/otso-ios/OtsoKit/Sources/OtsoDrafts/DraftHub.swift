@@ -430,9 +430,13 @@ public final class DraftHubSync {
             }.max(by: { $0.changed < $1.changed })
             var local = kept
             var write = false
+            // The copy that stays keeps the chosen version's own change time, so a later edit to another copy still
+            // counts as newer on the next round.
+            var stamp = Date(timeIntervalSince1970: Double(keptChanged) / 1000)
             if let newer = newest, DraftDocs.fingerprint(newer.copy) != DraftDocs.fingerprint(kept) {
                 local = newer.copy
                 write = true
+                stamp = Date(timeIntervalSince1970: Double(newer.changed) / 1000)
             }
             // Photos and recordings live only in each copy's file here, and the copies go below: each file of the one
             // that stays takes the bytes any copy has for it, even when the copies' words already match. One that no
@@ -451,7 +455,7 @@ public final class DraftHubSync {
             }
             var wrote = false
             if write {
-                try DraftDocs.write(keeperDoc, local, now: now)
+                try DraftDocs.write(keeperDoc, local, now: stamp)
                 try await merge(keeper, keeperDoc)
                 keepDocument(keeper, keeperDoc)
                 wrote = true
