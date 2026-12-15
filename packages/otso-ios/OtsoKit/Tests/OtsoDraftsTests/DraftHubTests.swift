@@ -13,6 +13,8 @@ final class FakeHub: @unchecked Sendable {
     var failing: UUID?
 
     var docs: [UUID: Document] { lock.lock(); defer { lock.unlock() }; return _docs }
+    /// A draft that another device sent earlier.
+    func seed(_ id: UUID, _ doc: Document) { lock.lock(); defer { lock.unlock() }; _docs[id] = doc }
 
     func handle(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
         lock.lock(); defer { lock.unlock() }
@@ -335,6 +337,41 @@ final class DraftHubTests: XCTestCase {
         _ = try await phone.sync([first, edited], now: Date(timeIntervalSince1970: 20))
         XCTAssertEqual(DraftDocs.read(hub.docs[first.id]!, id: first.id)?.content, "Newer words")
         XCTAssertTrue(DraftDocs.isDeleted(hub.docs[second.id]!))
+    }
+
+    func testTheNewestOfSeveralCopiesIsKeptWhenCopiesBecomeOne() async throws {
+        let hub = FakeHub()
+        let copies = [("-1111-4111-8111-111111111111", "Oldest", 10.0), ("-2222-4222-8222-222222222222", "Middle", 20),
+                      ("-3333-4333-8333-333333333333", "Newest", 30)]
+        for (rest, words, time) in copies {
+            let draft = importedCopy(copy(full) { $0.content = words }, rest)
+            let doc = Document()
+            try DraftDocs.write(doc, draft, now: Date(timeIntervalSince1970: time))
+            hub.seed(draft.id, doc)
+        }
+        let phone = device(hub)
+        let pulled = try await phone.sync([], now: Date(timeIntervalSince1970: 40))
+        XCTAssertEqual(pulled.saved.count, 3)
+        _ = try await phone.sync(pulled.saved, now: Date(timeIntervalSince1970: 50))
+        let kept = importedCopy(full, copies[0].0).id
+        XCTAssertEqual(DraftDocs.read(hub.docs[kept]!, id: kept)?.content, "Newest")
+        XCTAssertEqual(hub.docs.values.filter { !DraftDocs.isDeleted($0) }.count, 1)
+    }
+
+    func testAPhotoOnlyOnTheNewerCopyKeepsItsBytesWhenCopiesBecomeOne() async throws {
+        let hub = FakeHub()
+        let phone = device(hub)
+        let first = importedCopy(full, "-1111-4111-8111-111111111111")
+        let second = importedCopy(full, "-2222-4222-8222-222222222222")
+        _ = try await phone.sync([first, second], now: Date(timeIntervalSince1970: 10))
+        // A photo added to the second copy here, not uploaded anywhere yet.
+        var photo = Attachment(data: Data([4]), filename: "b.png", mimeType: "image/png")
+        photo.id = UUID(uuidString: "BBBBBBBB-0000-4000-8000-000000000000")!
+        let edited = copy(second) { $0.attachments.append(photo) }
+        let changes = try await phone.sync([first, edited], now: Date(timeIntervalSince1970: 20))
+        XCTAssertEqual(changes.removed, [second.id])
+        let kept = try XCTUnwrap(changes.saved.last { $0.id == first.id })
+        XCTAssertEqual(kept.attachments.map(\.data), [Data([1, 2, 3]), Data([4])])
     }
 
     func testTheOpenDraftIsLeftToTheLiveSession() async throws {

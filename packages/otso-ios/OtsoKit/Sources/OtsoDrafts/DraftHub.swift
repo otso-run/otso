@@ -382,22 +382,36 @@ public final class DraftHubSync {
             guard let keeper = group.min(by: { (DraftDocs.created(document($0)), $0.uuidString) < (DraftDocs.created(document($1)), $1.uuidString) }),
                   var kept = latest[keeper] else { continue }
             let keeperDoc = document(keeper)
-            for other in group.sorted(by: { $0.uuidString < $1.uuidString }) where other != keeper {
-                guard let copy = latest[other], copy.kind == kept.kind else { continue }
-                var asKept = copy
-                asKept.id = keeper
-                asKept.original = kept.original
-                if DraftDocs.fingerprint(asKept) != DraftDocs.fingerprint(kept), DraftDocs.modified(document(other)) > DraftDocs.modified(keeperDoc) {
-                    try DraftDocs.write(keeperDoc, asKept, now: now)
-                    try await merge(keeper, keeperDoc)
-                    keepDocument(keeper, keeperDoc)
-                    guard let next = DraftDocs.read(keeperDoc, id: keeper, local: kept) else { continue }
-                    // The copy only goes once the one that stays holds its version.
-                    guard apply(.save(next, previous: kept)) else { continue }
-                    changes.saved.append(next)
-                    store.setBase(keeper, keeperDoc.save())
-                    kept = next
+            let others = group.filter { $0 != keeper }.sorted(by: { $0.uuidString < $1.uuidString })
+            // The newest copy that differs, judged by each copy's own last change before anything is rewritten.
+            let keptChanged = DraftDocs.modified(keeperDoc)
+            let newer = others.compactMap { other -> (copy: Draft, changed: Date)? in
+                guard var copy = latest[other], copy.kind == kept.kind else { return nil }
+                copy.id = keeper
+                copy.original = kept.original
+                let changed = DraftDocs.modified(document(other))
+                return DraftDocs.fingerprint(copy) != DraftDocs.fingerprint(kept) && changed > keptChanged ? (copy, changed) : nil
+            }.max(by: { $0.changed < $1.changed })
+            if let newer {
+                try DraftDocs.write(keeperDoc, newer.copy, now: now)
+                try await merge(keeper, keeperDoc)
+                keepDocument(keeper, keeperDoc)
+                // Photos and recordings added on this device live only in the copies' files here, which go below.
+                var local = newer.copy
+                for source in [kept] + others.compactMap({ latest[$0] }) {
+                    var mine = source
+                    mine.id = keeper
+                    let have = Set(DraftDocs.files(local))
+                    local.attachments += zip(DraftDocs.files(mine), mine.attachments).filter { !have.contains($0.0) && !$0.1.data.isEmpty }.map(\.1)
                 }
+                // The copies only go once the one that stays holds the newest version.
+                guard let next = DraftDocs.read(keeperDoc, id: keeper, local: local), apply(.save(next, previous: kept)) else { continue }
+                changes.saved.append(next)
+                store.setBase(keeper, keeperDoc.save())
+                kept = next
+            }
+            for other in others {
+                guard let copy = latest[other], copy.kind == kept.kind else { continue }
                 guard apply(.remove(other, previous: copy)) else { continue }
                 changes.removed.append(other)
                 store.setPendingDelete(other, true)
