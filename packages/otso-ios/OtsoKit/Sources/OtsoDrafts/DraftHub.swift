@@ -371,18 +371,29 @@ public final class DraftHubSync {
             mine.id = target.id
             guard var theirs = DraftDocs.read(doc, id: target.id, local: mine) else { continue }
             if DraftDocs.fingerprint(mine) != DraftDocs.fingerprint(theirs) {
+                // This device's version goes to the hub as its own draft under this device's id, which is then
+                // deleted, so it stays in the hub's history. The hub's draft is taken as it is: two devices adopting
+                // it at once must not each write their version and then the hub's back into it, because those
+                // writes are splices that merge into doubled text.
+                let own = Document()
+                try DraftDocs.write(own, draft, now: now)
+                store.setPendingDelete(id, true)
+                _ = try await hub.merge(id, own.save())
+                try await hub.delete(id)
+                store.setPendingDelete(id, false)
                 // A photo or recording only this device has, not uploaded anywhere, stays with the draft: its bytes
-                // are only in this device's copy, which the hub's id replaces.
+                // are only in this device's copy, which the hub's id replaces. Adding it is not an edit to the
+                // words, so the hub's draft keeps the time it last changed: stamped now, an older copy would look
+                // newest when copies of one draft become one.
                 let have = Set(DraftDocs.files(theirs))
-                theirs.attachments += zip(DraftDocs.files(mine), mine.attachments)
+                let only = zip(DraftDocs.files(mine), mine.attachments)
                     .filter { !have.contains($0.0) && !$0.1.data.isEmpty && $0.1.remoteURL == nil }.map(\.1)
-                // The hub copy keeps the time it last changed: adopting it is not an edit. Stamped now, an older copy
-                // would look newest when copies become one, and its words would replace a truly newer copy's.
-                let changed = DraftDocs.modified(doc)
-                let stamp = changed > 0 ? Date(timeIntervalSince1970: Double(changed) / 1000) : now
-                try DraftDocs.write(doc, mine, now: stamp)
-                try DraftDocs.write(doc, theirs, now: stamp)
-                try await merge(target.id, doc)
+                if !only.isEmpty {
+                    theirs.attachments += only
+                    let changed = DraftDocs.modified(doc)
+                    try DraftDocs.write(doc, theirs, now: changed > 0 ? Date(timeIntervalSince1970: Double(changed) / 1000) : now)
+                    try await merge(target.id, doc)
+                }
             }
             keepDocument(target.id, doc)
             guard let adopted = DraftDocs.read(doc, id: target.id, local: mine) else { continue }

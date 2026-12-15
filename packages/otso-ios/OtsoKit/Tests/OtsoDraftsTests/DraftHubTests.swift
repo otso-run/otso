@@ -291,23 +291,6 @@ final class DraftHubTests: XCTestCase {
         XCTAssertEqual(again, DraftHubSync.Changes())
     }
 
-    func testAnAdoptedCopyThatDiffersKeepsTheHubsVersionAndItsOwnInHistory() async throws {
-        let hub = FakeHub()
-        let tablet = device(hub), phone = device(hub)
-        let onTablet = importedCopy(copy(full) { $0.content = "Edited on the tablet" }, "-1111-4111-8111-111111111111")
-        _ = try await tablet.sync([onTablet])
-        let changes = try await phone.sync([importedCopy(copy(full) { $0.content = "Older copy" }, "-2222-4222-8222-222222222222")])
-        XCTAssertEqual(changes.saved.first?.content, "Edited on the tablet")
-        XCTAssertEqual(hub.docs.count, 1)
-        // The phone's version is in the draft's history.
-        let doc = try XCTUnwrap(hub.docs[onTablet.id])
-        let texts = try doc.getHistory().compactMap { hash -> String? in
-            let past = try doc.forkAt(heads: [hash])
-            return DraftDocs.read(past, id: onTablet.id)?.content
-        }
-        XCTAssertTrue(texts.contains("Older copy"))
-    }
-
     func testAnAdoptedCopyKeepsAPhotoOnlyThisDeviceHas() async throws {
         let hub = FakeHub()
         let tablet = device(hub), phone = device(hub)
@@ -320,6 +303,24 @@ final class DraftHubTests: XCTestCase {
         let adopted = try XCTUnwrap(changes.saved.first)
         XCTAssertEqual(adopted.content, "Edited on the tablet")
         XCTAssertEqual(adopted.attachments.map(\.data), [Data([1, 2, 3]), Data([4])])
+    }
+
+    func testAdoptingAHubDraftLeavesItUnchangedAndKeepsThisDevicesVersionInHistory() async throws {
+        let hub = FakeHub()
+        let tablet = device(hub), phone = device(hub)
+        let onTablet = importedCopy(copy(full) { $0.content = "Edited on the tablet" }, "-1111-4111-8111-111111111111")
+        _ = try await tablet.sync([onTablet], now: Date(timeIntervalSince1970: 10))
+        let before = DraftDocs.heads(hub.docs[onTablet.id]!)
+        let onPhone = importedCopy(copy(full) { $0.content = "Edited on the phone" }, "-2222-4222-8222-222222222222")
+        let changes = try await phone.sync([onPhone], now: Date(timeIntervalSince1970: 20))
+        XCTAssertEqual(changes.saved.map(\.content), ["Edited on the tablet"])
+        XCTAssertEqual(changes.removed, [onPhone.id])
+        // Nothing was written into the hub's draft, so devices adopting it at once can't double its words.
+        XCTAssertEqual(DraftDocs.heads(hub.docs[onTablet.id]!), before)
+        // The phone's version is in the hub's history, under its own id, deleted.
+        let mine = try XCTUnwrap(hub.docs[onPhone.id])
+        XCTAssertTrue(DraftDocs.isDeleted(mine))
+        XCTAssertEqual(DraftDocs.read(mine, id: onPhone.id)?.content, "Edited on the phone")
     }
 
     func testAdoptingAnOlderCopyDoesNotMakeItsWordsWinOverANewerOne() async throws {
