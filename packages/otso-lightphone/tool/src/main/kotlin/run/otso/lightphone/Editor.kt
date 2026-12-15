@@ -82,6 +82,7 @@ class EditorViewModel(id: String, audio: LightAudio, filesDir: File) : LightView
     private val live = LiveEditor(viewModelScope, Otso.store, Otso.signIn.value, id, ::arrived) { status.value = it }
 
     init {
+        CrashLog.step("opened a draft")
         title.value = live.title
         body.setTextAndPlaceCursorAtEnd(live.body)
         // Every change to the text goes to the document, and from there to the other devices, as it is typed.
@@ -131,6 +132,7 @@ class EditorViewModel(id: String, audio: LightAudio, filesDir: File) : LightView
     override fun onCleared() {
         dictation.close()
         live.close()
+        CrashLog.step("left the editor")
         Otso.refresh()
         Otso.schedule()
         super.onCleared()

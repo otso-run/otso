@@ -53,7 +53,8 @@ class Dictation(private val audio: LightAudio, private val filesDir: File) {
             try {
                 val recognizer = transcriber ?: run {
                     state.value = State.Loading
-                    load().also { transcriber = it }
+                    CrashLog.step("voice: loading the model")
+                    load().also { transcriber = it; CrashLog.step("voice: model loaded") }
                 }
                 val lines = sortedMapOf<Long, String>()
                 recognizer.removeAllListeners()
@@ -70,6 +71,7 @@ class Dictation(private val audio: LightAudio, private val filesDir: File) {
                 recognizer.start()
                 started = true
                 state.value = State.Listening
+                CrashLog.step("voice: listening")
                 val capture = audio.newCapture(CaptureConfig(sampleRate = RATE, bufferFrames = RATE / 10, source = MicSource.Mic))
                 capture.asFlow().buffer(Channel.UNLIMITED).collect { pcm ->
                     recognizer.addAudio(FloatArray(pcm.size) { pcm[it] / 32768f }, RATE)
@@ -77,12 +79,14 @@ class Dictation(private val audio: LightAudio, private val filesDir: File) {
             } catch (e: Throwable) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 problem.value = "Voice typing stopped: ${e.message ?: e}"
+                CrashLog.step("voice: error $e")
             } finally {
                 withContext(NonCancellable) {
                     // Stopping hears out the last words.
                     if (started) runCatching { transcriber?.stop() }
                     heard.trySend(null)
                     state.value = State.Idle
+                    CrashLog.step("voice: stopped")
                 }
             }
         }

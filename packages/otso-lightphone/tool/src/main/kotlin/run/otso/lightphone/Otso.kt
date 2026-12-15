@@ -49,6 +49,7 @@ object Otso {
     fun start(filesDir: File, fileShare: LightFileShare) {
         if (started) return
         started = true
+        CrashLog.install(filesDir)
         signIns = SignInStore(File(filesDir, "hub.json"))
         share = fileShare
         store = DraftStore(File(filesDir, "drafts"))
@@ -83,7 +84,10 @@ object Otso {
         if (signIn != null) { schedule(0); listen() }
     }
 
-    fun refresh() { _drafts.value = store.drafts() }
+    /** Reads the list again, off the main thread: the first time, every draft's document is loaded from storage. */
+    fun refresh() {
+        scope.launch { _drafts.value = withContext(Dispatchers.IO) { store.drafts() } }
+    }
 
     /** Syncs soon; several changes in a row make one round. */
     fun schedule(after: Long = 500) {

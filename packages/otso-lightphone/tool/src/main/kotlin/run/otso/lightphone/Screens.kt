@@ -44,6 +44,7 @@ class DraftsScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit
     init { Otso.start(lightContext.filesDir, lightContext.fileShare) }
 
     override fun willShow() {
+        CrashLog.step("list shown")
         Otso.importSignIn()
         Otso.refresh()
         Otso.schedule(0)
@@ -59,6 +60,7 @@ class DraftsScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit
         val drafts by Otso.drafts.collectAsState()
         val problem by Otso.problem.collectAsState()
         val signIn by Otso.signIn.collectAsState()
+        val crashed by CrashLog.shown.collectAsState()
         Themed {
             Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
                 LightTopBar(
@@ -68,6 +70,13 @@ class DraftsScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit
                 val note = if (signIn == null) "Not syncing yet. Tap the gear to connect your drafts hub." else problem
                 note?.let {
                     LightText(it, LightTextVariant.Detail, lighten = true, modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp()))
+                }
+                if (crashed) {
+                    LightText(
+                        "The tool stopped last time. Tap to see why.", LightTextVariant.Detail,
+                        modifier = Modifier.fillMaxWidth().lightClickable { navigateTo({ CrashScreen(it) }) }
+                            .padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp()),
+                    )
                 }
                 LightScrollView(Modifier.weight(1f).fillMaxWidth()) {
                     if (drafts.isEmpty()) {
@@ -83,6 +92,28 @@ class DraftsScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit
                     }
                 }
                 LightBottomBar(listOf(LightBarButton.Text("NEW", onClick = { open(Otso.store.newId()) })))
+            }
+        }
+    }
+}
+
+/** Why the tool stopped last time, to screenshot. CLEAR forgets it. */
+class CrashScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(sealedActivity) {
+    @Composable
+    override fun Content() {
+        Themed {
+            Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
+                LightTopBar(
+                    leftButton = LightBarButton.LightIcon(LightIcons.BACK, onClick = { goBack() }),
+                    center = LightTopBarCenter.Text("Last crash"),
+                )
+                LightScrollView(Modifier.weight(1f).fillMaxWidth()) {
+                    LightText(
+                        CrashLog.report.orEmpty(), LightTextVariant.Detail,
+                        modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp()),
+                    )
+                }
+                LightBottomBar(listOf(LightBarButton.Text("CLEAR", onClick = { CrashLog.clear(); goBack() })))
             }
         }
     }

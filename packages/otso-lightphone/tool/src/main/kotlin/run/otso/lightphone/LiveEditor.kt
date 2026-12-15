@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -43,6 +44,9 @@ class LiveEditor(
     private var open = true
     private var backoff = 1_000L
     private var saving: Job? = null
+    /** Typing not yet written into the document: keystrokes close together make one change. */
+    private var pending: Pair<String, String>? = null
+    private var committing: Job? = null
     private val watcher: Job
 
     val title: String get() = DraftText.title(seen)
@@ -53,11 +57,26 @@ class LiveEditor(
         // A new draft only reaches the hub once something is typed into it.
         if (!DraftDocs.isEmpty(seen)) connect()
         // A sync round can change the document without a socket message; show what it brought.
-        watcher = scope.launch { while (open) { delay(2_000); catchUp() } }
+        watcher = scope.launch { while (open) { delay(2_000); guarded("catching up") { catchUp() } } }
     }
 
-    /** What the editor shows now. */
+    /**
+     * What the editor shows now. It goes into the document a moment later, together with whatever else is typed by
+     * then, so a burst of typing is one change rather than one per key: the document stays small and the other
+     * devices get fewer, larger updates.
+     */
     fun edit(title: String, body: String) {
+        if (!open) return
+        pending = title to body
+        if (committing?.isActive == true) return
+        committing = scope.launch { delay(COALESCE_MS); guarded("saving typing") { commit() } }
+    }
+
+    private fun commit() {
+        val (title, body) = pending ?: return
+        pending = null
+        committing?.cancel()
+        committing = null
         if (!open) return
         val fresh = DraftDocs.isEmpty(seen)
         if (fresh && title.isBlank() && body.isBlank()) return
@@ -73,6 +92,7 @@ class LiveEditor(
     /** Leaves the draft: everything typed is kept on the phone, and the socket closes once it has been sent. */
     fun close() {
         if (!open) return
+        guarded("saving typing") { commit() }
         open = false
         watcher.cancel()
         saving?.cancel()
@@ -97,10 +117,13 @@ class LiveEditor(
                 scope.launch(Dispatchers.Main) {
                     if (socket !== webSocket) return@launch
                     backoff = 1_000L
+                    CrashLog.step("live sync connected")
                     status(Status.Live)
                     // The hub knows nothing of this phone's last socket, so the exchange starts over.
-                    synchronized(doc) { state.free(); state = SyncState() }
-                    flush()
+                    guarded("starting live sync") {
+                        synchronized(doc) { state.free(); state = SyncState() }
+                        flush()
+                    }
                 }
             }
 
@@ -108,9 +131,11 @@ class LiveEditor(
                 val data = bytes.toByteArray()
                 scope.launch(Dispatchers.Main) {
                     if (socket !== webSocket) return@launch
-                    synchronized(doc) { doc.receiveSyncMessage(state, data) }
-                    flush()
-                    catchUp()
+                    guarded("applying a change from the hub") {
+                        synchronized(doc) { doc.receiveSyncMessage(state, data) }
+                        flush()
+                        catchUp()
+                    }
                 }
             }
 
@@ -127,6 +152,7 @@ class LiveEditor(
 
     private fun dropped(webSocket: WebSocket, code: Int?) {
         if (socket !== webSocket) return
+        CrashLog.step("live sync dropped (${code ?: "no response"})")
         socket = null
         if (code == 401 || code == 403) { status(Status.SignedOut); return }
         status(Status.Offline)
@@ -150,6 +176,8 @@ class LiveEditor(
     /** Shows what the shared document holds beyond what the editor last showed. */
     private fun catchUp() {
         if (!open) return
+        // Typing still waiting to be written goes in first, or the document's older text would replace it on screen.
+        commit()
         val moved = synchronized(doc) {
             if (DraftDocs.heads(doc).toSet() == DraftDocs.heads(seen).toSet()) false
             else { seen.merge(doc); true }
@@ -160,12 +188,32 @@ class LiveEditor(
         if (socket == null && !DraftDocs.isEmpty(seen)) connect()
     }
 
+    /**
+     * Runs [block], and if Automerge or the socket throws, notes it and drops the live connection (it starts over)
+     * rather than letting the tool crash. Typing is kept either way.
+     */
+    private inline fun guarded(what: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            CrashLog.step("error $what: $e")
+            val current = socket
+            socket = null
+            current?.cancel()
+            status(Status.Offline)
+            if (open) scope.launch { delay(backoff); if (open && socket == null) connect() }
+        }
+    }
+
     private fun saveSoon() {
         saving?.cancel()
-        saving = scope.launch { delay(1_000); store.save(id) }
+        saving = scope.launch { delay(1_000); withContext(Dispatchers.IO) { store.save(id) } }
     }
 
     companion object {
+        private const val COALESCE_MS = 150L
         val http: OkHttpClient by lazy { OkHttpClient.Builder().pingInterval(30, TimeUnit.SECONDS).build() }
     }
 }
