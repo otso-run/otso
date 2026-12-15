@@ -15,7 +15,7 @@ import * as Automerge from '@automerge/automerge';
 import { draftPath } from '@otso/drafts-hub/markdown';
 import { applyFields, empty, heads, load, mergeBytes, readDoc, sameHeads, save, type Doc } from './doc';
 import { HubError, messageBytes, type DraftSummary, type HubClient, type Socket } from './hub';
-import { ID_KEY, readNote, sameFields, updateNote, type NoteDraft } from './note';
+import { ID_KEY, keepEdges, readNote, sameFields, updateNote, type NoteDraft } from './note';
 
 /** The notes in the drafts folder. */
 export interface Notes {
@@ -146,7 +146,8 @@ export class SyncEngine {
 		}
 		if (fresh || note.id !== id) await this.options.notes.setId(path, id);
 		const before = await this.doc(id);
-		const after = applyFields(before, id, note.fields, this.now());
+		const fields = { ...note.fields, body: keepEdges(readDoc(before, id).body, note.fields.body) };
+		const after = applyFields(before, id, fields, this.now());
 		if (after === before) return { id, changed: false };
 		await this.keep(id, after);
 		return { id, changed: true };
@@ -309,7 +310,10 @@ export class SyncEngine {
 				const match = short ? byShort.get(short) : undefined;
 				if (match && !(match in this.state.paths)) id = matched = match;
 			}
-			const outcome = await (id ? this.lock(id, () => this.absorb(path, text, matched)) : this.absorb(path, text));
+			// Read again under the lock: a live change written into the note since the read above
+			// would otherwise be undone by the older text.
+			const absorbLatest = async () => this.absorb(path, (await this.options.notes.read(path)) ?? text, matched);
+			const outcome = await (id ? this.lock(id, absorbLatest) : this.absorb(path, text));
 			seen.add(outcome.id);
 			await this.lock(outcome.id, () => this.reconcile(outcome.id, remote.get(outcome.id)));
 		}

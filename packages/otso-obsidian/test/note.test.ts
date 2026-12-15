@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as Automerge from '@automerge/automerge';
 import { applyFields, empty, readDoc } from '../src/doc';
-import { readNote, sameFields, updateNote, writeNote } from '../src/note';
+import { keepEdges, readNote, sameFields, updateNote, writeNote } from '../src/note';
 
 const ID = 'ABCDEF12-0000-4000-8000-000000000000';
 
@@ -71,6 +71,15 @@ describe('documents', () => {
 		const merged = Automerge.merge(phone, vault);
 		expect(readDoc(merged, ID).body).toBe('Hello there world!');
 		expect(readDoc(merged, ID).meta).toEqual({ slug: 's', tags: ['new'] });
+	});
+
+	test('blank lines a note leaves out at the ends are kept from the draft', () => {
+		expect(keepEdges('Hello\n\n', 'Hello')).toBe('Hello\n\n');
+		expect(keepEdges('\nHello\n', 'Hello there')).toBe('\nHello there\n');
+		expect(keepEdges('Hello\n', '')).toBe('');
+		expect(keepEdges('\n\n', '')).toBe('\n\n');
+		expect(keepEdges('\n\n', 'New')).toBe('New');
+		expect(keepEdges('Hello  ', 'Hello  ')).toBe('Hello  ');
 	});
 
 	test('a property removed in the note is removed from the document', () => {

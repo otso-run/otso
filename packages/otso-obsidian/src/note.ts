@@ -35,6 +35,21 @@ export function trimBody(body: string): string {
 	return body.replace(/^\n+|\n+$/g, '');
 }
 
+/**
+ * A note's body for a draft whose text is [stored]. Notes leave out the blank lines at the start
+ * and end of a draft (the apps' files do too), so when the note's body is the same text, or an edit
+ * of it, those lines stay as the draft has them: a line break typed at the end on another device
+ * isn't taken away again by this note.
+ */
+export function keepEdges(stored: string, body: string): string {
+	const inner = trimBody(stored);
+	if (body === inner) return stored;
+	if (!body || !inner) return body;
+	const lead = /^\n*/.exec(stored)![0];
+	const tail = /\n*$/.exec(stored)![0];
+	return lead + body + tail;
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
 function scalar(value: unknown): string {
