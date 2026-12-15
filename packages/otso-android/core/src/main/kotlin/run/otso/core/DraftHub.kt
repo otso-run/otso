@@ -346,7 +346,8 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             val fresh = hub.document(keeper)?.let { runCatching { Document.load(it) }.getOrNull() }
             if (fresh != null) try { synchronized(keeperDoc) { keeperDoc.merge(fresh) } } finally { fresh.free() }
             if (synchronized(keeperDoc) { DraftDocs.isDeleted(keeperDoc) }) continue
-            if (synchronized(keeperDoc) { DraftDocs.heads(keeperDoc) } != before) {
+            val keeperMoved = synchronized(keeperDoc) { DraftDocs.heads(keeperDoc) } != before
+            if (keeperMoved) {
                 // The hub's copy moved on since this round read it: this device takes it before going further.
                 val refreshed = synchronized(keeperDoc) { DraftDocs.read(keeperDoc, keeper, kept) } ?: continue
                 if (refreshed != kept && !apply(Change.Save(refreshed, kept))) continue
@@ -360,6 +361,9 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             val newestCopy = newest?.let { latest[it] }
             if (newest != null && newestCopy != null) {
                 val asKept = newestCopy.copy(id = keeper, original = kept.original)
+                // The copy that stays changed on another device after this round picked the newest words: unless that
+                // change was these words, the copies are left for the next round, which compares their times again.
+                if (keeperMoved && DraftDocs.fingerprint(asKept) != DraftDocs.fingerprint(kept)) continue
                 if (DraftDocs.fingerprint(asKept) != DraftDocs.fingerprint(kept)) {
                     synchronized(keeperDoc) { DraftDocs.write(keeperDoc, asKept, now) }
                     merge(keeper, keeperDoc)

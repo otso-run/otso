@@ -268,6 +268,30 @@ class DraftHubTest {
         assertTrue(DraftDocs.isDeleted(hub.docs[newer.id]!!))
     }
 
+    @Test fun aCopyThatStaysEditedDuringTheRoundKeepsThatEdit() = blocking {
+        val hub = FakeHub()
+        val older = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Old words", attachments = emptyList())
+        val newer = older.copy(id = "ABCDEF12-0000-4000-8000-000000000002", content = "New words")
+        hub.docs[older.id] = Document().also { DraftDocs.write(it, older, now = 1000) }
+        hub.docs[newer.id] = Document().also { DraftDocs.write(it, newer, now = 2000) }
+        val tablet = device(hub)
+        val both = tablet.sync(emptyList(), now = 3000).saved
+        // Someone types into the copy that stays after this round picked the newest copy.
+        hub.meanwhile = { id ->
+            (id == older.id).also { hit ->
+                if (hit) DraftDocs.write(hub.docs[older.id]!!, older.copy(content = "Latest words"), now = 4500)
+            }
+        }
+        val first = tablet.sync(both, now = 4000)
+        assertEquals("Latest words", DraftDocs.read(hub.docs[older.id]!!, older.id)!!.content)
+        assertFalse(DraftDocs.isDeleted(hub.docs[newer.id]!!))
+        // The next round sees the copy that stays is now the newest and keeps its words.
+        val here = (both.filter { b -> first.saved.none { it.id == b.id } } + first.saved).filter { it.id !in first.removed }
+        tablet.sync(here, now = 5000)
+        assertEquals("Latest words", DraftDocs.read(hub.docs[older.id]!!, older.id)!!.content)
+        assertTrue(DraftDocs.isDeleted(hub.docs[newer.id]!!))
+    }
+
     @Test fun aCopyEditedElsewhereDuringTheRoundIsNotDeleted() = blocking {
         val hub = FakeHub()
         val older = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Old words", attachments = emptyList())
