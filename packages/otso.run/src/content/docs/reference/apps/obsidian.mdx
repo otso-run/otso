@@ -1,0 +1,51 @@
+---
+title: Obsidian
+description: Otso for Obsidian, a plugin that keeps your drafts as notes, syncs them live with the other Otso apps through the drafts hub, lists them in a Base, and publishes with Micropub.
+sidebar:
+  order: 7
+  badge:
+    text: In progress
+    variant: default
+banner:
+  content: |
+    <strong>In progress.</strong> The Obsidian plugin is in an open pull request. Its sync and publishing are tested against the real drafts hub and a made-up site, but it hasn't been run inside Obsidian yet. <a href="#how-far-along-it-is">See what has been checked</a>.
+---
+
+Otso for Obsidian makes a folder of your vault into your Otso drafts. Each note in it is a draft in the same Markdown and front matter the other Otso apps write, so a draft started on your phone opens as a note, and a note written in Obsidian shows up on your phone. Drafts sync through your [drafts hub](https://github.com/otso-run/otso/tree/main/packages/otso-drafts-hub), live while a note is open, and post to your website with [Micropub](/guides/publish-micropub/). The code is in [`packages/otso-obsidian`](https://github.com/otso-run/otso/tree/main/packages/otso-obsidian), and [Compare the apps](/reference/apps/compare/) shows it beside the others.
+
+## How far along it is
+
+- **Not tried in Obsidian yet.** The sync engine, sign-in and publishing have tests that run on a computer: two vaults syncing through the real drafts hub (run in Cloudflare's workerd), live edits both ways, offline edits, deletions and a made-up Micropub site. The plugin itself builds, but hasn't been loaded in Obsidian on a desktop or a phone.
+- **The other apps don't use the hub yet.** Until they do, drafts sync between Obsidian vaults, and with any app that does. The Android app is next.
+- **No release.** Build it with `bun build.ts` in the package and copy `dist/` into your vault's `.obsidian/plugins/otso/` folder, or pass `--vault <path>` to copy it there for you. It isn't in Obsidian's community plugins.
+
+## Drafts as notes
+
+Every note in the drafts folder (**Otso Drafts** unless you change it) is a draft. Its properties are the draft's: `type` (note, article, reply, bookmark, like, repost, photo, event, review, itinerary, code, weight or exercise), `title`, `tags`, `target` for replies, bookmarks, likes and reposts, `slug`, `published`, `visibility`, `syndicate-to`, `fields` and the rest. The plugin adds an `otso-id` property that ties the note to its draft, so you can rename and move notes inside the folder freely. Properties whose names aren't lowercase words joined by hyphens, such as `Due Date`, stay in the note and don't sync.
+
+**New draft** in the command palette asks for the kind of post and opens a note with the properties to fill in. Any note you make or move into the folder becomes a draft too.
+
+## Syncing
+
+Sign in to your website and enter your drafts hub's address in the plugin's settings. The plugin uses the same sign-in for the hub, so there is no second account.
+
+- Each draft is an [Automerge](https://automerge.org) document on every device. An edit in Obsidian becomes the smallest change to it, so edits made elsewhere at the same time merge with yours instead of replacing them.
+- While a draft is open, it syncs live: words typed on another device appear in the note as they are typed, without moving your cursor. Other drafts sync when they change, and everything is checked every five minutes and when Obsidian opens.
+- Edits made offline are kept and sent when the hub can be reached.
+- Deleting a note deletes the draft on every device. A note that another device deleted goes to the trash, unless you changed it since, in which case it stays and the draft comes back everywhere.
+- If your vault itself syncs between your devices (with Obsidian Sync or iCloud), turn **Sync drafts** on for only one of them, so each edit reaches the hub once.
+
+## The drafts Base
+
+**Create drafts Base** adds a Base beside the folder with three views: a table of drafts with their type, title, tags and target; a board by type, where dragging a draft to another column changes its type; and a table of what you published from Obsidian with each post's address. It's an ordinary Base, so change it as you like.
+
+## Publishing
+
+**Publish this draft**, the paper plane in the ribbon, or **Publish with Otso** in a draft's menu (in the file list, a tab, or a row of the Base) posts it to your site. It sends the same request the other Otso apps send for that kind of post, with these additions for Obsidian:
+
+- Pictures embedded in the note (`![[photo.jpg]]` or `![alt](photo.jpg)`) are uploaded to your site's media endpoint first. In an article they stay where they are in the text; other posts send them as photos.
+- Wiki links become their text, and `%% comments %%` are left out.
+- The text is marked as Markdown, for sites that render it. Turn **Send Markdown** off to send it as it is.
+- A draft with an `edits` property updates that post instead of making a new one.
+
+Afterwards the note moves to the published folder with the post's address in a `url` property, which takes the draft off your other devices. You can have it go to the trash instead.
