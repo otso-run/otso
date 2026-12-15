@@ -243,8 +243,10 @@ class DraftHubTest {
         val onTablet = tablet.sync(emptyList(), now = 3000).saved
         // The phone makes the copies one while the tablet's round is under way.
         hub.meanwhile = { phone.sync(onPhone, now = 4000) }
-        tablet.sync(onTablet, now = 5000)
+        val changes = tablet.sync(onTablet, now = 5000)
         assertEquals("Hello brave world", DraftDocs.read(hub.docs[older.id]!!, older.id)!!.content)
+        // The tablet took the phone's change too, not only the hub.
+        assertEquals("Hello brave world", changes.saved.single { it.id == older.id }.content)
         assertTrue(DraftDocs.isDeleted(hub.docs[newer.id]!!))
     }
 

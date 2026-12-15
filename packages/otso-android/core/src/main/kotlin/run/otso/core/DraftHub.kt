@@ -330,9 +330,20 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             val keeperDoc = document(keeper)
             // Another device may be making these copies one right now: with the hub's latest copy that stays, its
             // change time shows when the newest words are already in it, so they aren't written in twice.
+            val before = synchronized(keeperDoc) { DraftDocs.heads(keeperDoc) }
             val fresh = hub.document(keeper)?.let { runCatching { Document.load(it) }.getOrNull() }
             if (fresh != null) try { synchronized(keeperDoc) { keeperDoc.merge(fresh) } } finally { fresh.free() }
             if (synchronized(keeperDoc) { DraftDocs.isDeleted(keeperDoc) }) continue
+            if (synchronized(keeperDoc) { DraftDocs.heads(keeperDoc) } != before) {
+                // The hub's copy moved on since this round read it: this device takes it before going further.
+                val refreshed = synchronized(keeperDoc) { DraftDocs.read(keeperDoc, keeper, kept) } ?: continue
+                if (refreshed != kept && !apply(Change.Save(refreshed, kept))) continue
+                keepDocument(keeper, keeperDoc)
+                synchronized(keeperDoc) { store.setBase(keeper, keeperDoc.save()) }
+                settled.remove(keeper)
+                if (refreshed != kept) { saved.removeAll { it.id == keeper }; saved += refreshed }
+                kept = refreshed
+            }
             val others = group.filter { it != keeper && latest[it]?.kind == kept.kind }.sorted()
             // The most recently changed copy's words win: picked before anything is written, since writing into the
             // copy that stays makes it the newest.
