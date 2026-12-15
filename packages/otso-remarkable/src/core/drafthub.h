@@ -84,6 +84,9 @@ public:
     void deleted(const QString &id);
     // One round: send what changed here, bring in what changed elsewhere. The open draft is left to its live session.
     void sync(const QList<Draft> &drafts, const QString &open, Apply apply, std::function<void(Result)> done);
+    // The hub's address or the account changed: a running round makes no more requests and changes nothing
+    // more on the tablet, and finishes as soon as its request in flight answers.
+    void cancel() { m_cancelled = true; }
 
 private:
     struct Round;
@@ -99,6 +102,7 @@ private:
     // leaves alone a draft touched after it began, since its copy of that draft is out of date.
     void touch(const QString &id) { m_touched[id.toUpper()] = ++m_clock; }
     bool touchedSince(const QString &id, quint64 start) const { return m_touched.value(id.toUpper()) > start; }
+    bool m_cancelled = false;
     quint64 m_clock = 0;
     QMap<QString, quint64> m_touched;
 };

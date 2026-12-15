@@ -147,6 +147,21 @@ std::optional<Draft> DraftDoc::read(const QString &id, const Draft *local) const
         if (!text(a["url"]).isEmpty()) att.remoteUrl = QUrl(text(a["url"]));
         d.attachments << att;
     }
+    // A device that doesn't know custom social text leaves the key out: the tablet's own copy is kept then.
+    if (meta["social-copy"].isObject()) {
+        const QJsonObject c = meta["social-copy"].toObject();
+        SocialCopy copy;
+        for (const QJsonValue &v : c["shared"].toArray()) copy.shared << text(v);
+        const QJsonObject targets = c["targets"].toObject();
+        for (auto it = targets.begin(); it != targets.end(); ++it) {
+            QStringList posts;
+            for (const QJsonValue &v : it.value().toArray()) posts << text(v);
+            copy.targets[it.key()] = posts;
+        }
+        copy.separate = c["separate"].toBool();
+        copy.linkBack = c["link-back"].isBool() ? c["link-back"].toBool() : true;
+        d.socialCopy = copy;
+    }
     d.editUrl = value("edits").isEmpty() ? QUrl() : QUrl(value("edits"));
     d.accountUrl = value("site").isEmpty() ? QUrl() : QUrl(value("site"));
     const qint64 modified = qint64(o["modified"].toDouble());
@@ -217,6 +232,14 @@ QJsonObject meta(const Draft &d) {
             list << o;
         }
         m["attachments"] = list;
+    }
+    // Custom text for Bluesky and Mastodon. Kept as soon as it's set, even empty, so clearing it reaches the
+    // other devices too.
+    if (d.socialCopy) {
+        QJsonObject targets;
+        for (auto it = d.socialCopy->targets.begin(); it != d.socialCopy->targets.end(); ++it) targets[it.key()] = QJsonArray::fromStringList(it.value());
+        m["social-copy"] = QJsonObject{{"shared", QJsonArray::fromStringList(d.socialCopy->shared)}, {"targets", targets},
+                                       {"separate", d.socialCopy->separate}, {"link-back", d.socialCopy->linkBack}};
     }
     if (d.editUrl.isValid() && !d.editUrl.isEmpty()) add("edits", d.editUrl.toString());
     if (d.accountUrl.isValid() && !d.accountUrl.isEmpty()) add("site", d.accountUrl.toString());

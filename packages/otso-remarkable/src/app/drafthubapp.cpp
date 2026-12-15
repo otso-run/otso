@@ -71,7 +71,7 @@ void DraftHubApp::setUrl(const QString &value) {
 void DraftHubApp::reset() {
     // A round still running for the old address or token changes nothing here.
     m_generation++;
-    if (m_busy && m_sync) m_retired.push_back({std::move(m_client), std::move(m_sync)});
+    if (m_busy && m_sync) { m_sync->cancel(); m_retired.push_back({std::move(m_client), std::move(m_sync)}); }
     m_busy = false;
     m_again = false;
     m_sync.reset();

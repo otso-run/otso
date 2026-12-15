@@ -227,6 +227,7 @@ void DraftHubSync::sync(const QList<Draft> &drafts, const QString &open, Apply a
 }
 
 void DraftHubSync::step(std::shared_ptr<Round> round) {
+    if (m_cancelled) { round->done(round->result); return; }
     auto fail = [round](const HubProblem &problem) { round->result.problem = problem; round->done(round->result); };
     auto next = [this, round]() { round->index++; step(round); };
 
@@ -238,6 +239,7 @@ void DraftHubSync::step(std::shared_ptr<Round> round) {
         // Still open, as when every word was cleared: the composer may fill it again, so it waits.
         if (id == round->open) { next(); return; }
         m_hub->remove(id, [this, round, id, fail, next](std::optional<HubProblem> problem) {
+            if (m_cancelled) { round->done(round->result); return; }
             if (problem) { fail(*problem); return; }
             m_store->setPendingDelete(id, false);
             forget(id);
@@ -276,6 +278,7 @@ void DraftHubSync::step(std::shared_ptr<Round> round) {
         }
         if (there != round->remote.end() && there->heads == headSet(doc)) { finishLocal(round, id, draft, unpushed); return; }
         m_hub->merge(id, doc.save(), [this, round, id, draft, unpushed, fail, next](QByteArray reply, std::optional<HubProblem> problem) {
+            if (m_cancelled) { round->done(round->result); return; }
             if (problem) { fail(*problem); return; }
             DraftDoc &doc = document(id);
             if (std::optional<DraftDoc> theirs = DraftDoc::load(reply)) doc.merge(*theirs);
@@ -289,6 +292,7 @@ void DraftHubSync::step(std::shared_ptr<Round> round) {
             // Changed here after another device deleted it: keep it, everywhere, with both sides' edits.
             doc.revive(round->now);
             m_hub->merge(id, doc.save(), [this, round, id, draft, unpushed, fail](QByteArray reply, std::optional<HubProblem> problem) {
+                if (m_cancelled) { round->done(round->result); return; }
                 if (problem) { fail(*problem); return; }
                 DraftDoc &doc = document(id);
                 if (std::optional<DraftDoc> theirs = DraftDoc::load(reply)) doc.merge(*theirs);
@@ -304,6 +308,7 @@ void DraftHubSync::step(std::shared_ptr<Round> round) {
             const auto &s = round->remote[id];
             if (round->local.contains(id) || id == round->open || touchedSince(id, round->started) || round->pending.contains(id) || s.deleted) { round->index++; continue; }
             m_hub->document(id, [this, round, id, fail, next](QByteArray bytes, std::optional<HubProblem> problem) {
+                if (m_cancelled) { round->done(round->result); return; }
                 if (problem) { fail(*problem); return; }
                 std::optional<DraftDoc> fetched = DraftDoc::load(bytes);
                 if (!fetched || fetched->isDeleted()) { next(); return; }

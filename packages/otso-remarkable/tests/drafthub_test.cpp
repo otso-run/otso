@@ -245,6 +245,34 @@ private slots:
         QVERIFY(back.attachments[0].id.startsWith("ab12cd34"));
     }
 
+    void customSocialTextTravels() {
+        DraftDoc doc;
+        Draft d = article("Body");
+        SocialCopy copy;
+        copy.shared = {"First post", "Second post"};
+        copy.targets["https://bsky.app"] = {"Just for Bluesky"};
+        copy.separate = true;
+        copy.linkBack = false;
+        d.socialCopy = copy;
+        QVERIFY(doc.write(d, 1000));
+        const Draft back = *doc.read(d.id);
+        QVERIFY(back.socialCopy.has_value());
+        QVERIFY(*back.socialCopy == copy);
+    }
+
+    void aCancelledRoundSendsNothingMore() {
+        FakeHub hub;
+        Device a(hub);
+        a.drafts[article("Hello").id] = article("Hello");
+        std::optional<DraftHubSync::Result> result;
+        a.sync.sync(a.drafts.values(), QString(), [](const DraftHubSync::Change &) { return true; },
+                    [&](DraftHubSync::Result r) { result = r; });
+        a.sync.cancel();
+        QTRY_VERIFY(result.has_value());
+        QVERIFY(hub.docs.empty());
+        QVERIFY(!hub.requests.join(' ').contains("POST"));
+    }
+
     void theOpenDraftIsLeftToTheLiveSession() {
         FakeHub hub;
         Device tablet(hub);
