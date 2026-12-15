@@ -16,7 +16,11 @@ export interface PreparedPhoto { bytes: Uint8Array<ArrayBuffer>; type: string; a
 /** What a network takes with a post. */
 export interface PhotoLimits { count: number; alt: number; bytes: number; types: string[] }
 
+/** A like or repost of one address, which a network that holds that post can make natively. */
+export interface SocialActivity { kind: 'like' | 'repost'; url: string }
 export interface SyndicationPost { url: string; text: string; title?: string; published: string; idempotencyKey: string; draft?: string;
+	/** The post likes or reposts this address: a syndicator that finds it on its network likes or reposts it there instead of posting text. */
+	activity?: SocialActivity;
 	/** A reviewed thread: each entry is one post, sent as a reply to the one before. */
 	thread?: string[];
 	/** Photos fitted to this network, uploaded with their alt text, each on the post of the thread it names. */

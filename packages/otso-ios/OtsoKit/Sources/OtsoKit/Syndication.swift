@@ -81,3 +81,58 @@ public extension DraftMirror {
         drafts[id.uuidString]?.files.keys.filter { $0.hasSuffix(".md") }.sorted().first
     }
 }
+
+/// A network where a post can be liked or reposted natively, when the site makes the like or repost there.
+public enum SocialNetwork: String, Equatable, Sendable {
+    case bluesky = "Bluesky"
+    case mastodon = "Mastodon"
+
+    /// The network a link to one post belongs to: a Bluesky post on bsky.app, or a fediverse post
+    /// (Mastodon and GoToSocial, Pleroma and Akkoma, Misskey). Any other link, and a profile, is nil.
+    public static func of(post url: URL) -> SocialNetwork? {
+        guard url.scheme == "https", let host = url.host?.lowercased() else { return nil }
+        let path = url.path
+        func matches(_ pattern: String) -> Bool { path.range(of: pattern, options: .regularExpression) != nil }
+        if host == "bsky.app" || host == "www.bsky.app" { return matches(#"^/profile/[^/]+/post/[A-Za-z0-9._:~-]+/?$"#) ? .bluesky : nil }
+        if matches(#"^/@[^/]+/(statuses/)?[A-Za-z0-9]+/?$"#) || matches(#"^/users/[^/]+/statuses/[A-Za-z0-9]+/?$"#) || matches(#"^/(notice|objects|notes)/[A-Za-z0-9-]+/?$"#) { return .mastodon }
+        return nil
+    }
+
+    /// The server's syndication targets on this network, judged by service, name and uid.
+    public func targets(in targets: [SyndicationTarget]) -> [SyndicationTarget] {
+        let words: [String] = self == .bluesky ? ["bluesky", "bsky"] : ["mastodon", "fediverse", "fedi", "activitypub"]
+        return targets.filter { target in
+            let text = [target.service ?? "", target.name, target.uid].joined(separator: " ").lowercased()
+            if words.contains(where: text.contains) { return true }
+            // A Mastodon target is often named by the account's address, such as https://example.social/@me.
+            if self == .mastodon, let url = URL(string: target.uid), url.scheme == "https", url.host != nil {
+                return SocialNetwork.of(post: url) == .mastodon || url.path.range(of: #"^/@[^/]+/?$"#, options: .regularExpression) != nil
+            }
+            return false
+        }
+    }
+}
+
+public extension Draft {
+    /// The network the draft's link is a post on, whatever kind the draft is now: a note keeps the shared link too.
+    var socialNetwork: SocialNetwork? {
+        guard let url = URL(string: target.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        return SocialNetwork.of(post: url)
+    }
+
+    /// Turns the draft into a like or repost of its link, copied only to the network the link's post is on,
+    /// so the site likes or reposts it there. Words, a title and photos don't belong on a like, so they go.
+    mutating func makeActivity(_ kind: PostKind, targets: [SyndicationTarget], preferences: Preferences = Preferences()) {
+        let network = socialNetwork
+        prepare(for: kind, preferences: preferences)
+        title = ""
+        content = ""
+        fields["summary"] = nil
+        fields["photo-url"] = nil
+        attachments = []
+        socialCopy = nil
+        if let network, visibility.isEmpty || visibility == "public" {
+            syndication = network.targets(in: targets).map(\.uid)
+        }
+    }
+}

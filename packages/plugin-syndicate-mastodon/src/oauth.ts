@@ -20,15 +20,17 @@
 import { DeliveryError, connectionCallback, publicUrl, randomToken, safePublicFetch, sha256, type BlobStore, type PublicFetcher } from '@otso/core';
 
 /**
- * Asked for: posting and photo uploads, plus reading the account's own posts and
- * favourites, which the importer (PESOS) needs. Nothing else on the account.
+ * Asked for: posting and photo uploads, favouriting and boosting (with search, to find a
+ * post by its address), plus reading the account's own posts and favourites, which the
+ * importer (PESOS) needs. Nothing else on the account.
  */
-export const MASTODON_SCOPE = 'read:accounts read:statuses read:favourites write:statuses write:media';
+export const MASTODON_SCOPE = 'read:accounts read:statuses read:favourites read:search write:statuses write:media write:favourites';
 const PREFIX = 'mastodon-oauth/';
 const SESSION = PREFIX + 'session.json';
 const USAGE = PREFIX + 'usage.json';
 const pendingKey = async (state: string) => `${PREFIX}pending/${await sha256(state)}.json`;
-const appKey = async (config: MastodonOAuthConfig) => `${PREFIX}apps/${await sha256(`${config.instance} ${config.redirectUri}`)}.json`;
+// The scopes are part of the key: an app registered for fewer scopes cannot be asked for more, so a wider set registers anew.
+const appKey = async (config: MastodonOAuthConfig) => `${PREFIX}apps/${await sha256(`${config.instance} ${config.redirectUri} ${MASTODON_SCOPE}`)}.json`;
 const PENDING_TTL = 10 * 60_000;
 
 export interface MastodonOAuthConfig {
