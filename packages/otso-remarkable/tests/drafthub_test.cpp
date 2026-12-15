@@ -166,6 +166,30 @@ private slots:
         QVERIFY(again.saved.isEmpty() && again.removed.isEmpty());
     }
 
+    // The tablet's words changed after a stopped round kept its earlier version as history: those are kept too.
+    void anAdoptionRetriedAfterAnEditKeepsTheEditInHistory() {
+        FakeHub hub;
+        Device phone(hub), tablet(hub);
+        Draft theirs = article("Day one");
+        theirs.id = "ABCDEF12-0000-4000-8000-000000000001";
+        phone.drafts[theirs.id] = theirs;
+        phone.round();
+        Draft mine = theirs;
+        mine.id = "9F9F9F9F-0000-4000-8000-0000000000AA";
+        mine.content = "Day one\n\nDay two";
+        DraftDoc archive;
+        archive.write(mine, 2000);
+        archive.markDeleted(2000);
+        hub.docs[mine.id.toUpper()] = std::make_unique<DraftDoc>(archive.fork());
+        mine.content = "Day one\n\nDay two\n\nDay three";
+        tablet.drafts[mine.id] = mine;
+        tablet.sync.key = [](const QString &id) { return id.startsWith("9F9F9F9F") ? QString("abcdef12") : id.left(8); };
+        tablet.round();
+        QCOMPARE(tablet.drafts.keys(), QStringList{theirs.id});
+        QVERIFY(hub.docs[mine.id.toUpper()]->isDeleted());
+        QCOMPARE(hub.docs[mine.id.toUpper()]->read(mine.id)->content, QString("Day one\n\nDay two\n\nDay three"));
+    }
+
     // A round stopped right after keeping the tablet's version as history: the next one still adopts.
     void anAdoptionCutShortFinishesOnTheNextRound() {
         FakeHub hub;
@@ -384,6 +408,43 @@ private slots:
         tablet.round();
         QVERIFY(!hub.docs[newer.id]->isDeleted());
         QCOMPARE(hub.docs[newer.id]->read(newer.id)->content, QString("New words, and more"));
+    }
+
+    // The newest copy's words go into the one that stays with that copy's own time: a copy edited elsewhere during
+    // the round, after that time, still wins on the next round.
+    void aCopyEditedDuringTheRoundStillWinsTheNextRound() {
+        FakeHub hub;
+        Device tablet(hub);
+        Draft older = article("Old words");
+        older.id = "ABCDEF12-0000-4000-8000-000000000001";
+        Draft newer = older;
+        newer.id = "ABCDEF12-0000-4000-8000-000000000002";
+        newer.content = "New words";
+        for (const auto &[d, at] : {std::pair{older, 1000}, std::pair{newer, 2000}}) {
+            auto doc = std::make_unique<DraftDoc>();
+            doc->write(d, at);
+            hub.docs[d.id] = std::move(doc);
+        }
+        tablet.sync.key = [](const QString &id) { return id; };   // copies not matched yet, as before this fix
+        tablet.round();
+        tablet.sync.key = [](const QString &id) { return id.left(8).toUpper(); };
+        // An offline device's edit to the newer copy, made at 3000, arrives as the tablet is about to delete it.
+        hub.meanwhile = [&](const QString &id) {
+            if (id != newer.id) return false;
+            Draft more = newer;
+            more.content = "New words, and more";
+            DraftDoc offline = hub.docs[newer.id]->fork();
+            offline.write(more, 3000);
+            hub.docs[newer.id]->merge(offline);
+            return true;
+        };
+        tablet.round();
+        QVERIFY(!hub.docs[newer.id]->isDeleted());
+        tablet.round();
+        QCOMPARE(hub.docs[older.id]->read(older.id)->content, QString("New words, and more"));
+        QVERIFY(hub.docs[newer.id]->isDeleted());
+        QCOMPARE(tablet.drafts.keys(), QStringList{older.id});
+        QCOMPARE(tablet.drafts[older.id].content, QString("New words, and more"));
     }
 
     void anAdoptedCopyKeepsAPictureOnlyThisDeviceHas() {

@@ -447,14 +447,23 @@ void DraftHubSync::adopt(std::shared_ptr<Round> round) {
         // draft itself isn't written to, so two devices adopting at once can't double its words.
         // It is sent already deleted, in one request, so a live second copy of old words can never be left behind.
         const QSet<QString> acked = headSet(*fetched);
-        if (round->remote.contains(id)) { finish(acked); return; }   // sent by an earlier round
-        DraftDoc archive;
-        archive.write(round->local[id], round->now);
-        archive.markDeleted(round->now);
-        m_hub->merge(id, archive.save(), [this, round, acked, finish, fail](QByteArray, std::optional<HubProblem> problem) {
+        auto send = [this, round, id, acked, finish, fail](DraftDoc archive) {
+            // An earlier round that stopped part way may have sent it already: sent again only if changed here since.
+            if (std::optional<Draft> sent = archive.read(id); sent && DraftDocs::fingerprint(*sent) == DraftDocs::fingerprint(round->local[id])) { finish(acked); return; }
+            archive.write(round->local[id], round->now);
+            archive.markDeleted(round->now);
+            m_hub->merge(id, archive.save(), [this, round, acked, finish, fail](QByteArray, std::optional<HubProblem> problem) {
+                if (m_cancelled) { round->done(round->result); return; }
+                if (problem) { fail(*problem); return; }
+                finish(acked);
+            });
+        };
+        if (!round->remote.contains(id)) { send(DraftDoc()); return; }
+        m_hub->document(id, [this, round, send, fail](QByteArray bytes, std::optional<HubProblem> problem) {
             if (m_cancelled) { round->done(round->result); return; }
             if (problem) { fail(*problem); return; }
-            finish(acked);
+            std::optional<DraftDoc> sent = DraftDoc::load(bytes);
+            send(sent ? std::move(*sent) : DraftDoc());
         });
     });
 }
@@ -546,6 +555,7 @@ void DraftHubSync::mergeCopy(std::shared_ptr<Round> round) {
     asKept.id = keeper;
     asKept.original = kept.original;
     if (DraftDocs::fingerprint(asKept) == DraftDocs::fingerprint(kept)) { next(); return; }
+    const qint64 version = document(other).modified();
     // Pictures not uploaded yet live only in the tablet's copies: the one that stays keeps their files.
     Draft local = kept;
     QSet<QString> ids;
@@ -554,7 +564,7 @@ void DraftHubSync::mergeCopy(std::shared_ptr<Round> round) {
         for (const Attachment &a : round->latest[id].attachments) if (!ids.contains(a.id)) { ids << a.id; local.attachments << a; }
     // Another device may be making these copies one right now: with the hub's latest copy that stays, its change
     // time shows when the newest words are already in it, so they aren't written in twice.
-    m_hub->document(keeper, [this, round, keeper, kept, local, asKept, next, fail](QByteArray bytes, std::optional<HubProblem> problem) {
+    m_hub->document(keeper, [this, round, keeper, kept, local, asKept, version, next, fail](QByteArray bytes, std::optional<HubProblem> problem) {
         if (m_cancelled) { round->done(round->result); return; }
         if (problem) { fail(*problem); return; }
         DraftDoc &keeperDoc = document(keeper);
@@ -588,7 +598,8 @@ void DraftHubSync::mergeCopy(std::shared_ptr<Round> round) {
             return;
         }
         const Draft keptNow = round->latest[keeper];
-        keeperDoc.write(asKept, round->now);
+        // Written with the newest copy's own change time, so a copy edited elsewhere meanwhile still ranks above it.
+        keeperDoc.write(asKept, version);
         m_hub->merge(keeper, keeperDoc.save(), [this, round, keeper, kept = keptNow, local, next, fail](QByteArray reply, std::optional<HubProblem> problem) {
             if (m_cancelled) { round->done(round->result); return; }
             if (problem) { fail(*problem); return; }
