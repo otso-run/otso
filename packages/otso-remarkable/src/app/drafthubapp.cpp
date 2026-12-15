@@ -247,8 +247,11 @@ void DraftHubApp::connectLive() {
         // Typing not yet written goes in first, so the merge keeps it.
         m_typing.stop();
         refresh();
-        if (std::optional<Draft> next = m_session->edit(*m_open, nowMs())) m_open = *next;
-        if (std::optional<Draft> next = m_session->receive(message, *m_open)) { m_open = *next; if (arrived) arrived(*next); }
+        // Either step can bring in changes the composer hasn't shown (the first, ones a sync round merged).
+        bool changed = false;
+        if (std::optional<Draft> next = m_session->edit(*m_open, nowMs())) { m_open = *next; changed = true; }
+        if (std::optional<Draft> next = m_session->receive(message, *m_open)) { m_open = *next; changed = true; }
+        if (changed && arrived) arrived(*m_open);
     });
     connect(socket, &QWebSocket::disconnected, this, [this, socket] {
         if (socket != m_socket) return;

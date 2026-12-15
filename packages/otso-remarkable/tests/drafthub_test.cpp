@@ -258,6 +258,11 @@ private slots:
         const Draft back = *doc.read(d.id);
         QVERIFY(back.socialCopy.has_value());
         QVERIFY(*back.socialCopy == copy);
+        // Cleared on one device, cleared on the others.
+        Draft cleared = d;
+        cleared.socialCopy.reset();
+        QVERIFY(doc.write(cleared, 2000));
+        QVERIFY(!doc.read(d.id, &d)->socialCopy.has_value());
     }
 
     void aCancelledRoundSendsNothingMore() {

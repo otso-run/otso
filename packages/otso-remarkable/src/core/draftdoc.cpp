@@ -150,6 +150,10 @@ std::optional<Draft> DraftDoc::read(const QString &id, const Draft *local) const
     // A device that doesn't know custom social text leaves the key out: the tablet's own copy is kept then.
     if (meta["social-copy"].isObject()) {
         const QJsonObject c = meta["social-copy"].toObject();
+        if (c.isEmpty()) d.socialCopy.reset();
+    }
+    if (meta["social-copy"].isObject() && !meta["social-copy"].toObject().isEmpty()) {
+        const QJsonObject c = meta["social-copy"].toObject();
         SocialCopy copy;
         for (const QJsonValue &v : c["shared"].toArray()) copy.shared << text(v);
         const QJsonObject targets = c["targets"].toObject();
@@ -233,8 +237,9 @@ QJsonObject meta(const Draft &d) {
         }
         m["attachments"] = list;
     }
-    // Custom text for Bluesky and Mastodon. Kept as soon as it's set, even empty, so clearing it reaches the
-    // other devices too.
+    // Custom text for Bluesky and Mastodon. Always written, as {} when there is none, so clearing it reaches
+    // the other devices; only a client that doesn't know it leaves the key out.
+    m["social-copy"] = QJsonObject();
     if (d.socialCopy) {
         QJsonObject targets;
         for (auto it = d.socialCopy->targets.begin(); it != d.socialCopy->targets.end(); ++it) targets[it.key()] = QJsonArray::fromStringList(it.value());
