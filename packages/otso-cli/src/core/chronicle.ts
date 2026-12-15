@@ -84,7 +84,10 @@ export class ChronicleStore {
   }
 
   ensureTable(def: TableDef): void {
-    if (this.ensured.has(def.name)) return;
+    // Keyed on the columns too: a table can gain columns while the store is
+    // open (the atproto source adds one per new record field).
+    const signature = `${def.name}\u0000${def.columns.join('\u0000')}`;
+    if (this.ensured.has(signature)) return;
     const cols = def.columns.map((c) => `${q(c)} TEXT`).join(', ');
     this.db.exec(`CREATE TABLE IF NOT EXISTS ${q(def.name)} (${cols})`);
 
@@ -110,7 +113,7 @@ export class ChronicleStore {
       );
       this.db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ${index} ON ${q(def.name)} (${q(def.key)})`);
     }
-    this.ensured.add(def.name);
+    this.ensured.add(signature);
   }
 
   upsert(def: TableDef, rows: Iterable<Row>): UpsertStats {

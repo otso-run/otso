@@ -72,6 +72,8 @@ export interface Settings {
   remarkableDir?: string;
   /** The address phones use to reach Otso Search on this Mac, for `otso pair` (e.g. a tailnet URL). */
   searchUrl?: string;
+  /** atproto source: also collect other people's replies, quotes, likes and reposts from Constellation. */
+  atprotoBacklinks?: boolean;
 }
 
 export function readSettings(): Settings {
