@@ -369,6 +369,19 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
                 kept = refreshed
             }
             val others = candidates
+            // Pictures and recordings whose bytes are only on this device, in any copy (the one that stays included, as it
+            // was before newer words were written into it), stay with the draft: one the draft lists without bytes gets
+            // them, one it no longer lists is added back. The next round sends them to the hub.
+            val sources = (listOfNotNull(latest[keeper]) + others.mapNotNull { latest[it] })
+                .flatMap { d -> DraftDocs.files(d).zip(d.attachments) }.filter { (_, a) -> a.data.isNotEmpty() }
+            fun withLocalMedia(d: Draft): Draft {
+                val files = DraftDocs.files(d)
+                val filled = d.attachments.zip(files).map { (a, file) ->
+                    if (a.data.isNotEmpty()) a else sources.firstOrNull { it.first == file }?.let { a.copy(data = it.second.data) } ?: a
+                }
+                val missing = sources.filter { (file, a) -> file !in files && a.remoteURL == null }.distinctBy { it.first }.map { it.second }
+                return d.copy(attachments = filled + missing)
+            }
             val newestCopy = newest?.let { latest[it] }
             if (newest != null && newestCopy != null) {
                 val asKept = newestCopy.copy(id = keeper, original = kept.original)
@@ -383,7 +396,8 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
                     // Pictures not uploaded yet live only in this device's copies: the one that stays keeps their bytes.
                     val ids = kept.attachments.map { it.id }.toSet()
                     val local = kept.copy(attachments = kept.attachments + others.flatMap { latest[it]?.attachments.orEmpty() }.filter { it.id !in ids }.distinctBy { it.id })
-                    val next = synchronized(keeperDoc) { DraftDocs.read(keeperDoc, keeper, local) } ?: continue
+                    // Saved with those bytes in the same change, so a refused later save can't leave them out.
+                    val next = synchronized(keeperDoc) { DraftDocs.read(keeperDoc, keeper, local) }?.let(::withLocalMedia) ?: continue
                     // The copies only go once the one that stays holds the newest version.
                     if (!apply(Change.Save(next, kept))) continue
                     saved += next
@@ -391,18 +405,8 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
                     kept = next
                 }
             }
-            // Pictures and recordings whose bytes are only on this device, in any copy (the one that stays included, as it
-            // was before newer words were written into it), stay with the draft: one the draft lists without bytes gets
-            // them, one it no longer lists is added back. The next round sends them to the hub.
-            val sources = (listOfNotNull(latest[keeper]) + others.mapNotNull { latest[it] })
-                .flatMap { d -> DraftDocs.files(d).zip(d.attachments) }.filter { (_, a) -> a.data.isNotEmpty() }
-            val keptFiles = DraftDocs.files(kept)
-            val filled = kept.attachments.zip(keptFiles).map { (a, file) ->
-                if (a.data.isNotEmpty()) a else sources.firstOrNull { it.first == file }?.let { a.copy(data = it.second.data) } ?: a
-            }
-            val missing = sources.filter { (file, a) -> file !in keptFiles && a.remoteURL == null }.distinctBy { it.first }.map { it.second }
-            if (filled != kept.attachments || missing.isNotEmpty()) {
-                val withThem = kept.copy(attachments = filled + missing)
+            val withThem = withLocalMedia(kept)
+            if (withThem.attachments != kept.attachments) {
                 if (!apply(Change.Save(withThem, kept))) continue
                 saved.removeAll { it.id == keeper }
                 saved += withThem
