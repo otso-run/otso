@@ -356,6 +356,18 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
                     kept = next
                 }
             }
+            // A picture or recording only a copy that goes has here, not uploaded anywhere, joins the one that stays
+            // first; the next round sends it to the hub.
+            val have = DraftDocs.files(kept).toSet()
+            val onlyThere = others.flatMap { o -> latest[o]?.let { d -> DraftDocs.files(d).zip(d.attachments) }.orEmpty() }
+                .filter { (file, a) -> file !in have && a.data.isNotEmpty() && a.remoteURL == null }.distinctBy { it.first }.map { it.second }
+            if (onlyThere.isNotEmpty()) {
+                val withThem = kept.copy(attachments = kept.attachments + onlyThere)
+                if (!apply(Change.Save(withThem, kept))) continue
+                saved.removeAll { it.id == keeper }
+                saved += withThem
+                kept = withThem
+            }
             for (other in others) {
                 val copy = latest[other] ?: continue
                 if (!apply(Change.Remove(other, copy))) continue
