@@ -131,3 +131,15 @@ fn the_same_move_on_two_devices_leaves_one_of_each_picture() {
     use automerge::ReadDoc;
     assert_eq!(a.length(&list), 2);
 }
+
+#[test]
+fn a_version_written_just_before_another_stays_in_the_history() {
+    let mut doc = AutoCommit::new();
+    write(&mut doc, &draft("Mine"), 1000).unwrap();
+    let mine = doc.get_heads();
+    write(&mut doc, &draft("Theirs"), 1000).unwrap();
+    assert_eq!(doc.get_changes(&[]).len(), 2);
+    let mut then = doc.fork_at(&mine).unwrap();
+    assert_eq!(read(&mut then).unwrap()["body"], "Mine");
+    assert_eq!(read(&mut doc).unwrap()["body"], "Theirs");
+}

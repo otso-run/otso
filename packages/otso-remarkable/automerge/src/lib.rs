@@ -50,6 +50,8 @@ pub fn write(doc: &mut AutoCommit, draft: &Json, now: i64) -> Result<bool, autom
     }
     if changed {
         doc.put(ROOT, "modified", now)?;
+        // Each write is its own change, so a version written just before another stays in the history.
+        doc.commit();
     }
     Ok(changed)
 }
@@ -101,6 +103,7 @@ fn one_per_file(items: &mut Vec<Json>) {
 pub fn delete(doc: &mut AutoCommit, now: i64) -> Result<(), automerge::AutomergeError> {
     doc.put(ROOT, "deleted", true)?;
     doc.put(ROOT, "modified", now)?;
+    doc.commit();
     Ok(())
 }
 
@@ -109,6 +112,7 @@ pub fn revive(doc: &mut AutoCommit, now: i64) -> Result<(), automerge::Automerge
     if is_deleted(doc) {
         doc.put(ROOT, "deleted", false)?;
         doc.put(ROOT, "modified", now)?;
+        doc.commit();
     }
     Ok(())
 }
