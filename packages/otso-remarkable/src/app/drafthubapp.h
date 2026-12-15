@@ -38,6 +38,7 @@ public:
     // Hooks the app sets.
     std::function<QString()> openDraft;                 // the composer's draft id, or empty
     std::function<void(const Draft &)> arrived;         // another device changed the open draft
+    std::function<std::optional<Draft>()> current;      // the composer's draft as it stands now
     std::function<void()> draftsChanged;
     std::function<void(const QString &)> log;
 
@@ -62,6 +63,9 @@ private:
     void startLive();
     void connectLive();
     void stopLive();
+    // Picks up composer changes that didn't come through edited() (drawings, pictures, targets), so a
+    // merge never writes over them.
+    void refresh();
     void say(const QString &line) { if (log) log("hub: " + line); }
 
     Store *m_store;

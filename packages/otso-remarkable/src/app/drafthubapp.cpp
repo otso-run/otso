@@ -19,6 +19,7 @@ DraftHubApp::DraftHubApp(Store *store, Http *http, QObject *parent) : QObject(pa
     m_typing.setInterval(150);
     connect(&m_typing, &QTimer::timeout, this, [this] {
         if (!m_session || !m_open) return;
+        refresh();
         if (std::optional<Draft> next = m_session->edit(*m_open, nowMs())) { m_open = *next; if (arrived) arrived(*next); }
     });
     m_reconnect.setSingleShot(true);
@@ -154,9 +155,15 @@ void DraftHubApp::opened(const Draft &draft) {
     if (!sync->document(draft.id).isEmpty() || (!draft.isBlank() && m_store->hasDraft(draft.id))) startLive();
 }
 
+void DraftHubApp::refresh() {
+    if (!m_open || !current) return;
+    if (std::optional<Draft> now = current(); now && now->id == m_open->id) m_open = *now;
+}
+
 void DraftHubApp::startLive() {
     DraftHubSync *sync = engine();
     if (!sync || !m_open) return;
+    refresh();
     // Edits made here while away go in, and what other devices wrote since comes back.
     if (std::optional<Draft> next = sync->open(*m_open, nowMs())) { m_open = *next; if (arrived) arrived(*next); }
     m_session = std::make_unique<LiveDraft>(m_open->id, sync->document(m_open->id), [this](const QByteArray &message) {
@@ -217,6 +224,7 @@ void DraftHubApp::connectLive() {
         m_live = true;
         emit changed();
         // What was typed while offline goes first.
+        refresh();
         if (m_open) if (std::optional<Draft> next = m_session->edit(*m_open, nowMs())) { m_open = *next; if (arrived) arrived(*next); }
         m_session->connected();
     });
@@ -224,6 +232,7 @@ void DraftHubApp::connectLive() {
         if (socket != m_socket || !m_session || !m_open) return;
         // Typing not yet written goes in first, so the merge keeps it.
         m_typing.stop();
+        refresh();
         if (std::optional<Draft> next = m_session->edit(*m_open, nowMs())) m_open = *next;
         if (std::optional<Draft> next = m_session->receive(message, *m_open)) { m_open = *next; if (arrived) arrived(*next); }
     });

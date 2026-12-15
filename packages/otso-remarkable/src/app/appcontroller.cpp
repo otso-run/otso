@@ -95,6 +95,7 @@ AppController::AppController(QObject *parent)
     // The drafts hub, when set, takes over from GitHub.
     m_github.paused = [this] { return m_hub.isOn(); };
     m_hub.openDraft = [this] { return m_current ? m_current->id : QString(); };
+    m_hub.current = [this] { return m_current; };
     m_hub.draftsChanged = [this] { emit draftsChanged(); };
     m_hub.log = [this](const QString &l) { log(l); };
     m_hub.arrived = [this](const Draft &d) {
