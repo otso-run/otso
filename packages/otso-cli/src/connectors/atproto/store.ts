@@ -102,7 +102,10 @@ export function upsertRecords(store: ChronicleStore, incoming: IncomingRecord[],
   for (const [collection, recs] of byCollection) {
     const fields = new Set<string>();
     for (const r of recs) for (const k of Object.keys(r.value ?? {})) if (k !== '$type') fields.add(k);
+    // Columns from earlier records too, so a field an update dropped is cleared, not left stale.
+    const existing = (store.db.query(`PRAGMA table_info(${q(collection)})`).all() as { name: string }[]).map((c) => c.name);
     const def = collectionTable(collection, [...fields]);
+    for (const c of existing) if (!def.columns.includes(c)) def.columns.push(c);
     store.upsert(
       def,
       recs.map((r) => {

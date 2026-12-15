@@ -145,9 +145,13 @@ export async function syncBacklinks(
         return ((await getJson<any>(`${APPVIEW}/xrpc/app.bsky.actor.getProfiles?${p}`))?.profiles ?? []) as any[];
       });
       const handles = new Map(profiles.map((p) => [p.did, p.handle]));
+      // When the AppView can't be reached, keep what an earlier sync stored
+      // rather than overwriting it with nothing.
+      const stored = store.db.prepare('SELECT handle, title, text, json, created_at FROM backlinks WHERE id = ?');
       for (const r of rows) {
+        Object.assign(r, (stored.get(r.id) as Record<string, unknown> | null) ?? {});
         const post = byUri.get(r.uri);
-        r.handle = post?.author?.handle ?? handles.get(r.did) ?? null;
+        r.handle = post?.author?.handle ?? handles.get(r.did) ?? r.handle ?? null;
         if (post?.record) {
           const { title, text } = describe(post.record);
           r.title = title;

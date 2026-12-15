@@ -35,7 +35,9 @@ const state = {
 
 export async function account(credentials: Record<string, string>): Promise<AtprotoAccount> {
   try {
-    return await resolveIdentity(credentials.handle || credentials.did);
+    // The DID saved at auth, not the handle: a handle can move to another
+    // account, and syncing that account would mark all of yours deleted.
+    return await resolveIdentity(credentials.did || credentials.handle);
   } catch (err) {
     // The PDS rarely moves; if resolution is down, use what auth saved.
     if (credentials.did && credentials.pds) return { did: credentials.did, pds: credentials.pds, handle: credentials.handle ?? credentials.did };

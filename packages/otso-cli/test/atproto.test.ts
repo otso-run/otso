@@ -96,13 +96,14 @@ const RECORDS_V1: Record<string, unknown> = {
   'site.standard.document/3ddd': { $type: 'site.standard.document', title: 'A long read', textContent: 'Words about owning your data.', publishedAt: '2026-11-30T09:00:00Z', tags: ['indieweb'] },
 };
 
-function mockNetwork(state: { rev: string; car: Uint8Array; blob?: Uint8Array }) {
+function mockNetwork(state: { rev: string; car: Uint8Array; blob?: Uint8Array; handleDid?: string; appViewDown?: boolean }) {
   const calls: string[] = [];
   globalThis.fetch = (async (input: any) => {
     const url = new URL(typeof input === 'string' ? input : input.url);
     calls.push(url.toString());
     const p = url.pathname;
-    if (p.endsWith('resolveHandle')) return Response.json({ did: DID });
+    if (p.endsWith('resolveHandle')) return Response.json({ did: state.handleDid ?? DID });
+    if (url.hostname === 'plc.directory' && url.pathname !== `/${DID}`) return Response.json({ id: url.pathname.slice(1), service: [{ id: '#atproto_pds', serviceEndpoint: 'https://other-pds.example.com' }] });
     if (url.hostname === 'plc.directory') return Response.json({ id: DID, alsoKnownAs: ['at://me.example.com'], service: [{ id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: PDS }] });
     if (p.endsWith('getLatestCommit')) return Response.json({ rev: state.rev, cid: 'bafycommit' });
     if (p.endsWith('getRepo')) return new Response(state.car, { headers: { 'content-type': 'application/vnd.ipld.car' } });
@@ -126,6 +127,7 @@ function mockNetwork(state: { rev: string; car: Uint8Array; blob?: Uint8Array })
             ];
       return Response.json({ total: records.length, records });
     }
+    if (state.appViewDown && (p.endsWith('getPosts') || p.endsWith('getProfiles'))) return new Response('{}', { status: 400 });
     if (p.endsWith('getPosts')) {
       return Response.json({ posts: [{ uri: `at://${FRIEND}/app.bsky.feed.post/3rp1`, author: { handle: 'friend.example.org' }, record: { text: 'lovely door', createdAt: '2026-12-01T11:00:00Z' } }] });
     }
@@ -206,6 +208,18 @@ test('atproto: syncs a whole repo into per-collection tables, blobs and search; 
   expect(runTomlQueries('atproto', sources).map((r: any) => r.title)).not.toContain('second post');
 });
 
+test('atproto: keeps syncing the saved DID when its old handle moves to another account', async () => {
+  sandbox();
+  const net: Parameters<typeof mockNetwork>[0] = { rev: '3rev1', car: buildCar(DID, '3rev1', RECORDS_V1) };
+  const calls = mockNetwork(net);
+  await authenticate('atproto', { handle: 'me.example.com' });
+  net.handleDid = 'did:plc:someoneelse';
+  calls.length = 0;
+  await runSync('atproto', { full: true });
+  expect(calls.some((c) => c.includes('someoneelse') || c.includes('other-pds'))).toBe(false);
+  expect(calls.find((c) => c.includes('getRepo'))).toContain(encodeURIComponent(DID));
+});
+
 test('atproto: refuses a blob whose bytes do not match its CID', async () => {
   const { sources } = sandbox();
   mockNetwork({ rev: '3rev1', car: buildCar(DID, '3rev1', RECORDS_V1), blob: enc.encode('tampered') });
@@ -223,7 +237,8 @@ test('atproto: backlinks from Constellation when turned on, without your own rec
   const { root, sources } = sandbox();
   mkdirSync(join(root, 'config'), { recursive: true });
   writeFileSync(join(root, 'config', 'settings.json'), JSON.stringify({ atprotoBacklinks: true }));
-  const calls = mockNetwork({ rev: '3rev1', car: buildCar(DID, '3rev1', RECORDS_V1) });
+  const net: Parameters<typeof mockNetwork>[0] = { rev: '3rev1', car: buildCar(DID, '3rev1', RECORDS_V1) };
+  const calls = mockNetwork(net);
   await authenticate('atproto', { handle: 'me.example.com' });
   await runSync('atproto');
 
@@ -238,6 +253,16 @@ test('atproto: backlinks from Constellation when turned on, without your own rec
     db.close();
   }
   expect(calls.find((c) => c.includes('getBacklinks'))).toContain('source=app.bsky.feed.like%3Asubject.uri');
+
+  // The AppView down on a later check: what was stored stays.
+  net.appViewDown = true;
+  await runSync('atproto', { full: true });
+  const kept = new Database(join(sources, 'atproto', 'chronicle', 'chronicle.db'), { readonly: true });
+  try {
+    expect(kept.query(`SELECT handle, text FROM backlinks WHERE kind = 'reply'`).get()).toEqual({ handle: 'friend.example.org', text: 'lovely door' });
+  } finally {
+    kept.close();
+  }
   const reply = runTomlQueries('atproto', sources).find((r: any) => r.title === 'lovely door');
   expect(reply).toMatchObject({ url: `https://bsky.app/profile/${FRIEND}/post/3rp1` });
   expect(reply.content).toContain('friend.example.org');
@@ -270,6 +295,10 @@ test('atproto jetstream: reads v1 and v2 events and applies creates, updates and
     const uris = applyEvents(store, DID, events, {});
     expect(uris).toEqual([`at://${DID}/app.bsky.feed.post/p2`, `at://${DID}/app.bsky.feed.post/p1`, `at://${DID}/site.standard.document/d1`]);
     applyEvents(store, DID, [parseEvent(v2('delete', 'p2', undefined, 5))!], {});
+    // An edit that drops a field clears its column in the collection table.
+    applyEvents(store, DID, [parseEvent(v2('update', 'p1', post('first, edited', '2026-12-10T00:00:00Z', { embed: { $type: 'app.bsky.embed.external', external: { uri: 'https://example.com' } } }), 6))!], {});
+    applyEvents(store, DID, [parseEvent(v2('update', 'p1', post('first, edited', '2026-12-10T00:00:00Z'), 7))!], {});
+    expect(store.db.query(`SELECT embed FROM "app.bsky.feed.post" WHERE rkey = 'p1'`).get()).toEqual({ embed: null });
 
     const rows = store.db.query('SELECT rkey, text, deleted_at IS NOT NULL AS gone FROM records ORDER BY rkey').all();
     expect(rows).toEqual([
@@ -277,7 +306,7 @@ test('atproto jetstream: reads v1 and v2 events and applies creates, updates and
       { rkey: 'p1', text: 'first, edited', gone: 0 },
       { rkey: 'p2', text: 'to delete', gone: 1 },
     ]);
-    expect(store.getState('repo_rev')).toBe('r5');
+    expect(store.getState('repo_rev')).toBe('r7');
   } finally {
     store.close();
   }
