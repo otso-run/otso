@@ -174,18 +174,21 @@ class DraftHubState(
         private var open = true
         private var delay = 1_000L
         private val doc = sync.document(id)
-        private val session = LiveDraft(id, doc) { message -> socket?.send(message.toByteString()) }
-        private var started = false
+        /** Made once the draft reaches the hub, from the document as the composer then shows it. */
+        private var session: LiveDraft? = null
 
         // A new, empty draft only reaches the hub once something is typed into it.
         init { if (!DraftDocs.isEmpty(doc) || !current().isBlank) start() }
 
         private fun start() {
-            started = true
             // Edits made here while away go in, and what other devices wrote since comes back.
             sync.open(current())?.let(arrived)
+            session = LiveDraft(id, doc) { message -> socket?.send(message.toByteString()) }
             connect()
         }
+
+        /** Writes what the composer shows, and shows what the document holds beyond it. */
+        private fun write(draft: Draft = current()) { session?.edit(draft)?.let(arrived) }
 
         private fun connect() {
             val hub = DraftHub(url ?: return, ::token)
@@ -198,8 +201,8 @@ class DraftHubState(
                         delay = 1_000L
                         live = true
                         // What was typed while offline goes first.
-                        session.edit(current())
-                        session.connected()
+                        write()
+                        session?.connected()
                     }
                 }
                 override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
@@ -207,9 +210,8 @@ class DraftHubState(
                     main.post {
                         if (socket !== webSocket) return@post
                         // Typing not yet written goes in first, so the merge keeps it.
-                        val mine = current()
-                        session.edit(mine)
-                        session.receive(data, mine)?.let(arrived)
+                        write()
+                        session?.receive(data, current())?.let(arrived)
                     }
                 }
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { main.post { dropped(webSocket, response?.code) } }
@@ -232,28 +234,31 @@ class DraftHubState(
          * is stopped the saved draft and the document still agree.
          */
         fun saved(draft: Draft) {
-            if (!open || !started) return
-            session.edit(draft)
-            sync.keep(id, socket != null && session.inSync)
+            val session = session ?: return
+            if (!open) return
+            val base = session.snapshot(draft)
+            sync.keep(id, socket != null && session.inSync, base)
         }
 
         /** A change typed here. */
         fun edit(draft: Draft) {
             if (!open) return
-            if (!started) { if (draft.isBlank) return; start() }
-            session.edit(draft)
+            if (session == null) { if (draft.isBlank) return; start() }
+            write(draft)
         }
 
         fun close() {
             if (!open) return
             open = false
-            if (!started) return
-            session.edit(current())
+            val session = session ?: return
+            // The composer saves what it shows as it closes; the base is the document holding exactly that.
+            val base = session.snapshot(current())
             val inSync = socket != null && session.inSync
             socket?.close(1000, null)
             socket = null
             live = false
-            scope.launch(Dispatchers.IO) { runCatching { sync.keep(id, inSync) } }
+            sync.keep(id, inSync, base)
+            session.close()
         }
     }
 }

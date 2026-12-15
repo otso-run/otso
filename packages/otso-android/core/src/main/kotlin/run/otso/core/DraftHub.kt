@@ -149,13 +149,15 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
         return synchronized(doc) { DraftDocs.read(doc, id, draft) }?.takeIf { !same(it, draft) }
     }
 
-    /** Keeps what a live session did to the draft's document. The composer's copy matches it when it closes. */
-    fun keep(id: String, inSync: Boolean) {
+    /**
+     * Keeps what a live session did to the draft's document, when the composer saved the draft. [base] is the
+     * document holding exactly the draft as saved ([LiveDraft.snapshot]).
+     */
+    fun keep(id: String, inSync: Boolean, base: ByteArray) {
         val doc = document(id)
         synchronized(doc) {
-            val bytes = doc.save()
-            store.save(id, bytes)
-            store.setBase(id, bytes)
+            store.save(id, doc.save())
+            store.setBase(id, base)
             if (inSync) store.setSynced(id, DraftDocs.heads(doc).toSet())
         }
     }
@@ -279,6 +281,11 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
  */
 class LiveDraft(private val id: String, private val doc: Document, private val send: (ByteArray) -> Unit) {
     private var state = SyncState()
+    /**
+     * The document as the composer last showed it. Typing is written as edits against it, so a change that reached
+     * the document some other way (a background round, say) is never undone by the composer's older copy.
+     */
+    private val seen: Document = synchronized(doc) { doc.fork() }
 
     /** A new socket: the hub remembers nothing of this device's last one, so the exchange starts over. */
     fun connected() = synchronized(doc) {
@@ -287,23 +294,47 @@ class LiveDraft(private val id: String, private val doc: Document, private val s
         flush()
     }
 
-    /** A change typed here. Returns true when it changed the document. */
-    fun edit(draft: Draft, now: Long = System.currentTimeMillis()): Boolean = synchronized(doc) {
-        val changed = DraftDocs.write(doc, draft, now)
-        if (changed) flush()
-        changed
+    /**
+     * A change typed here, as the whole draft the composer shows. Returns the draft as it now reads when the
+     * document also holds changes the composer hasn't shown yet, else null.
+     */
+    fun edit(draft: Draft, now: Long = System.currentTimeMillis()): Draft? = synchronized(doc) {
+        if (DraftDocs.write(seen, draft, now)) {
+            doc.merge(seen)
+            flush()
+        }
+        catchUp(draft)
     }
 
     /** A frame from the hub. Returns the draft as it now reads when someone else's change arrived, else null. */
     fun receive(message: ByteArray, local: Draft?): Draft? = synchronized(doc) {
-        val before = DraftDocs.heads(doc)
         doc.receiveSyncMessage(state, message)
         flush()
-        if (DraftDocs.heads(doc) == before) null else DraftDocs.read(doc, id, local)
+        catchUp(local)
+    }
+
+    /**
+     * Writes [draft], as the composer saved it, and answers with the document holding exactly that draft: the base
+     * for [DraftHubSync.keep]. Changes the composer hasn't shown yet aren't in it, so they still reach the saved draft.
+     */
+    fun snapshot(draft: Draft, now: Long = System.currentTimeMillis()): ByteArray = synchronized(doc) {
+        if (DraftDocs.write(seen, draft, now)) {
+            doc.merge(seen)
+            flush()
+        }
+        seen.save()
     }
 
     /** True when the hub has everything this device has, and the other way round. */
     val inSync: Boolean get() = synchronized(doc) { state.isInSync(doc) }
+
+    fun close() = synchronized(doc) { seen.free(); state.free() }
+
+    private fun catchUp(local: Draft?): Draft? {
+        if (DraftDocs.heads(doc).toSet() == DraftDocs.heads(seen).toSet()) return null
+        seen.merge(doc)
+        return DraftDocs.read(doc, id, local)
+    }
 
     private fun flush() {
         while (true) {

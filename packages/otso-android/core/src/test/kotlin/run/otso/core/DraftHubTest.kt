@@ -255,6 +255,22 @@ class DraftHubTest {
         assertEquals("Hello world", DraftDocs.read(hub.docs.getValue(full.id), full.id)!!.content)
     }
 
+    @Test fun theComposerNeverUndoesChangesThatReachedItsDocumentAnotherWay() {
+        val doc = Document()
+        DraftDocs.write(doc, full.copy(content = "Hello"))
+        val live = LiveDraft(full.id, doc) {}
+        // A background round merges another device's edit into the same document.
+        val other = doc.fork()
+        DraftDocs.write(other, full.copy(content = "Hello there"))
+        doc.merge(other)
+        // The composer still shows "Hello", and the person types.
+        val shown = live.edit(full.copy(content = "Oh, Hello"))
+        assertEquals("Oh, Hello there", shown?.content)
+        assertEquals("Oh, Hello there", DraftDocs.read(doc, full.id)!!.content)
+        // A snapshot holds exactly what the composer saved.
+        assertEquals("Oh, Hello there", DraftDocs.read(Document.load(live.snapshot(shown!!)), full.id)!!.content)
+    }
+
     @Test fun theOpenDraftIsLeftToTheLiveSession() = blocking {
         val hub = FakeHub()
         val phone = device(hub)
