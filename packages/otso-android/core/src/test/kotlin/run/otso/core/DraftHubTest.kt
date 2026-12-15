@@ -18,8 +18,8 @@ class FakeHub : Transport {
     val requests = mutableListOf<String>()
     /** Merges of this draft fail, as when the connection drops mid-round. */
     var failing: String? = null
-    /** Runs once, before a draft is read or merged: another device's change landing while a round runs. */
-    var meanwhile: (suspend (String) -> Unit)? = null
+    /** Runs before a draft is read or merged, until it returns true: another device's change landing while a round runs. */
+    var meanwhile: (suspend (String) -> Boolean)? = null
 
     override suspend fun send(request: HttpRequest): HttpResponse {
         requests += "${request.method} ${path(request.url)}"
@@ -34,7 +34,7 @@ class FakeHub : Transport {
             return ok(request, obj("drafts" to JsonArray(list)).toString())
         }
         val id = parts[0].uppercase()
-        if (request.method == "GET" || request.method == "POST") meanwhile?.let { meanwhile = null; it(id) }
+        if (request.method == "GET" || request.method == "POST") meanwhile?.let { hook -> meanwhile = null; if (!hook(id)) meanwhile = hook }
         val doc = docs[id]
         return when (request.method) {
             "GET" -> if (doc == null) HttpResponse(404, request.url) else HttpResponse(200, request.url, body = doc.save())
@@ -242,12 +242,32 @@ class DraftHubTest {
         val onPhone = phone.sync(emptyList(), now = 3000).saved
         val onTablet = tablet.sync(emptyList(), now = 3000).saved
         // The phone makes the copies one while the tablet's round is under way.
-        hub.meanwhile = { phone.sync(onPhone, now = 4000) }
+        hub.meanwhile = { phone.sync(onPhone, now = 4000); true }
         val changes = tablet.sync(onTablet, now = 5000)
         assertEquals("Hello brave world", DraftDocs.read(hub.docs[older.id]!!, older.id)!!.content)
         // The tablet took the phone's change too, not only the hub.
         assertEquals("Hello brave world", changes.saved.single { it.id == older.id }.content)
         assertTrue(DraftDocs.isDeleted(hub.docs[newer.id]!!))
+    }
+
+    @Test fun aCopyEditedElsewhereDuringTheRoundIsNotDeleted() = blocking {
+        val hub = FakeHub()
+        val older = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Old words", attachments = emptyList())
+        val newer = older.copy(id = "ABCDEF12-0000-4000-8000-000000000002", content = "New words")
+        hub.docs[older.id] = Document().also { DraftDocs.write(it, older, now = 1000) }
+        hub.docs[newer.id] = Document().also { DraftDocs.write(it, newer, now = 2000) }
+        val tablet = device(hub)
+        val both = tablet.sync(emptyList(), now = 3000).saved
+        // Someone types into the newer copy on another device just as the tablet is about to delete it.
+        var reads = 0
+        hub.meanwhile = { id ->
+            (id == newer.id && ++reads == 1).also { hit ->
+                if (hit) DraftDocs.write(hub.docs[newer.id]!!, newer.copy(content = "New words, and more"), now = 4500)
+            }
+        }
+        tablet.sync(both, now = 4000)
+        assertFalse(DraftDocs.isDeleted(hub.docs[newer.id]!!))
+        assertEquals("New words, and more", DraftDocs.read(hub.docs[newer.id]!!, newer.id)!!.content)
     }
 
     @Test fun anAdoptedCopyKeepsAPictureOnlyThisDeviceHas() = blocking {

@@ -381,6 +381,11 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             }
             for (other in others) {
                 val copy = latest[other] ?: continue
+                // A copy changed on another device since this round read it is left for the next round, which reads
+                // the change first: its words aren't deleted unseen.
+                val onHub = hub.document(other)?.let { runCatching { Document.load(it) }.getOrNull() }
+                val moved = onHub?.let { try { DraftDocs.heads(it).toSet() != synchronized(document(other)) { DraftDocs.heads(document(other)).toSet() } } finally { it.free() } } ?: false
+                if (moved) continue
                 if (!apply(Change.Remove(other, copy))) continue
                 removed += other
                 store.setPendingDelete(other, true)
