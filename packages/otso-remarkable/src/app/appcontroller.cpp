@@ -335,6 +335,7 @@ void AppController::signedInWith(const Account &a, const QString &token) {
     emit libraryChanged();
     sync();
     m_outbox.process(true);
+    m_hub.accountChanged();
 }
 
 void AppController::signOut() {
@@ -345,6 +346,7 @@ void AppController::signOut() {
     m_token.clear();
     m_outbox.setAccount(std::nullopt, {});
     log("signed out");
+    m_hub.accountChanged();
     emit accountChanged();
     emit libraryChanged();
 }

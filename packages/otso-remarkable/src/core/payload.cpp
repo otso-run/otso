@@ -290,7 +290,9 @@ QJsonObject update(const Draft &d, const Preferences &prefs, QString *error) {
     for (auto it = values.begin(); it != values.end(); ++it) {
         const QString &k = it.key(), &value = it.value();
         if (value == original.value(k)) continue;
-        if (value.trimmed().isEmpty()) { if (!original.value(k).isEmpty()) removed << k; continue; }
+        // With no baseline (an edit that came from another device) an empty value can't be told apart from
+        // one cleared here, so it is removed: the phone apps do the same.
+        if (value.trimmed().isEmpty()) { if (!d.original || !original.value(k).isEmpty()) removed << k; continue; }
         if (k == "photo") {
             for (const Attachment &a : d.attachments)
                 if (!a.isAudio() && a.remoteUrl.isEmpty()) return fail(QString::fromUtf8("Your site has no media endpoint, so photos can’t be added to a post that’s already published."));

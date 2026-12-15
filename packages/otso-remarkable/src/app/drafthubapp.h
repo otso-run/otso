@@ -52,12 +52,15 @@ public:
     // Hear about other devices' changes while the app is in front.
     void listen();
     void stopListening();
+    // Signed in or out: sockets and requests made with the old token stop, and new ones use the current one.
+    void accountChanged();
 
 signals:
     void changed();
 
 private:
     void run();
+    void reset();
     bool apply(const DraftHubSync::Change &change);
     DraftHubSync *engine();
     void startLive();

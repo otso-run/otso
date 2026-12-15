@@ -58,7 +58,18 @@ void DraftHubApp::setUrl(const QString &value) {
     m_url = next;
     m_problem.clear();
     m_store->writeJson("drafthub.json", {{"url", m_url}, {"synced", double(m_synced)}});
-    // A round still running for the old address changes nothing here.
+    reset();
+    emit changed();
+    if (isOn()) {
+        say("on: " + m_url);
+        listen();
+        soon(0);
+        if (m_open) opened(*m_open);
+    }
+}
+
+void DraftHubApp::reset() {
+    // A round still running for the old address or token changes nothing here.
     m_generation++;
     if (m_busy && m_sync) m_retired.push_back({std::move(m_client), std::move(m_sync)});
     m_busy = false;
@@ -67,13 +78,16 @@ void DraftHubApp::setUrl(const QString &value) {
     m_client.reset();
     stopLive();
     stopListening();
+}
+
+void DraftHubApp::accountChanged() {
+    if (!isOn()) return;
+    const std::optional<Draft> open = m_open;
+    reset();
     emit changed();
-    if (isOn()) {
-        say("on: " + m_url);
-        listen();
-        soon(0);
-        if (m_open) opened(*m_open);
-    }
+    listen();
+    soon(0);
+    if (open) opened(*open);
 }
 
 DraftHubSync *DraftHubApp::engine() {
