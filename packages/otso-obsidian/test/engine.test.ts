@@ -193,4 +193,45 @@ describe('sync engine', () => {
 		const { engine } = device(hub, 'Drafts', 'expired');
 		await expect(engine.syncAll()).rejects.toThrow('Sign in again');
 	});
+
+	test('a note copied while Obsidian was closed becomes a draft of its own on the next full sync', async () => {
+		const hub = new FakeHub();
+		const { notes, engine, state } = device(hub);
+		notes.files.set('Drafts/a.md', 'Original');
+		await engine.noteChanged('Drafts/a.md');
+		const id = Object.keys(state.paths)[0]!;
+		notes.files.set('Drafts/a copy.md', notes.files.get('Drafts/a.md')!.replace('Original', 'Copy'));
+		await engine.syncAll();
+		await engine.syncAll();
+		expect(Object.keys(state.paths).length).toBe(2);
+		expect(state.paths[id]).toBe('Drafts/a.md');
+		expect(String(hub.room(id).doc.body)).toBe('Original');
+		expect(readNote(notes.files.get('Drafts/a.md')!).fields.body).toBe('Original');
+		expect(readNote(notes.files.get('Drafts/a copy.md')!).fields.body).toBe('Copy');
+	});
+
+	test('typing while a change is on its way to the hub isn’t overwritten by the hub’s answer', async () => {
+		const hub = new FakeHub();
+		const id = nextId();
+		await appDraft(hub, id, { title: 'Busy', body: 'one' });
+		// The client keeps the hub's http, so the typing hook goes in before the device is made.
+		const http = hub.http;
+		let typing: (() => void) | null = null;
+		hub.http = async request => {
+			if (request.method === 'POST' && typing) { typing(); typing = null; }
+			return http(request);
+		};
+		const { notes, engine, state } = device(hub);
+		await engine.syncAll();
+		const path = state.paths[id]!;
+		// Another device adds a word; then this vault types, and keeps typing while its POST is out.
+		const phone = Automerge.change(Automerge.load<Record<string, unknown>>(hub.room(id).save()), draft => Automerge.splice(draft, ['body'], 0, 0, 'zero '));
+		await hub.room(id).merge(Automerge.save(phone));
+		typing = () => notes.files.set(path, notes.files.get(path)!.replace('one two', 'one two three'));
+		notes.files.set(path, notes.files.get(path)!.replace('one', 'one two'));
+		await engine.noteChanged(path);
+		expect(readNote(notes.files.get(path)!).fields.body).toBe('zero one two three');
+		await engine.noteChanged(path);
+		expect(String(hub.room(id).doc.body)).toBe('zero one two three');
+	});
 });

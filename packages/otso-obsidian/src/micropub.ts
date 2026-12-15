@@ -439,12 +439,15 @@ export async function publish(draft: DraftFields, deps: PublishDeps): Promise<st
 			uploaded.set(key, picture.url);
 		}
 	}
-	const article = draft.type === 'article';
+	const editing = !!text(draft.meta.edits);
+	// A Micropub update replaces properties rather than adding photos, so an edit keeps its
+	// pictures in the text, as an article does.
+	const article = draft.type === 'article' || editing;
 	let content = publishableMarkdown(draft.body, embeds, article);
 	if (article) {
 		const images = attachments.filter(picture => picture.url).map(picture => `![${picture.alt.replace(/]/g, '\\]')}](${picture.url})`);
 		content = [content, ...images].filter(Boolean).join('\n\n');
 	}
-	const payload = text(draft.meta.edits) ? updatePayload(draft, content, deps.options) : createPayload(draft, content, article ? [] : pictures, deps.options);
+	const payload = editing ? updatePayload(draft, content, deps.options) : createPayload(draft, content, article ? [] : pictures, deps.options);
 	return send(deps.account, payload, deps.http);
 }

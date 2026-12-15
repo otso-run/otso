@@ -207,11 +207,20 @@ export class SyncEngine {
 
 	/** Posts the document and takes in the hub's merged answer. */
 	private async push(id: string): Promise<void> {
-		const doc = await this.doc(id);
-		const merged = mergeBytes(doc, await this.options.hub.post(id, save(doc)));
-		await this.keep(id, merged);
-		await this.remember(state => { state.synced[id] = heads(merged); });
-		await this.reflect(id);
+		// Typing that happened while a request was out is taken in before the hub's answer,
+		// whose changes it doesn't have, so reflecting the answer can't overwrite it; it is
+		// then sent too (a few rounds at most; anything left goes with the next change).
+		for (let round = 0; round < 3; round++) {
+			const response = await this.options.hub.post(id, save(await this.doc(id)));
+			const path = this.state.paths[id];
+			const text = path ? await this.options.notes.read(path) : null;
+			const typed = path && text !== null ? (await this.absorb(path, text, id)).changed : false;
+			const merged = mergeBytes(await this.doc(id), response);
+			await this.keep(id, merged);
+			await this.remember(state => { state.synced[id] = heads(merged); });
+			await this.reflect(id);
+			if (!typed) break;
+		}
 	}
 
 	/** Fetches the hub's copy and merges it, after taking in the note's current text. */
@@ -291,14 +300,16 @@ export class SyncEngine {
 			if (text === null) continue;
 			const note = readNote(text);
 			let id = this.identify(path, note);
+			// Only a file matched by its name is tied to a draft here; an id the note carries goes
+			// through absorb's check for a copied note.
+			let matched: string | undefined;
 			if (!id) {
 				// A file the apps wrote, synced into the vault some other way: match it by its name.
 				const short = path.match(SHORT_ID)?.[1]?.toLowerCase();
 				const match = short ? byShort.get(short) : undefined;
-				if (match && !(match in this.state.paths)) id = match;
+				if (match && !(match in this.state.paths)) id = matched = match;
 			}
-			const known = id;
-			const outcome = await (known ? this.lock(known, () => this.absorb(path, text, known)) : this.absorb(path, text));
+			const outcome = await (id ? this.lock(id, () => this.absorb(path, text, matched)) : this.absorb(path, text));
 			seen.add(outcome.id);
 			await this.lock(outcome.id, () => this.reconcile(outcome.id, remote.get(outcome.id)));
 		}

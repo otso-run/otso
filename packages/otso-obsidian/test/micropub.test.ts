@@ -94,4 +94,20 @@ describe('posts', () => {
 			photo: [{ value: 'https://example.com/media/1.jpg', alt: 'A cat' }, 'https://example.com/media/1.jpg']
 		} });
 	});
+
+	test('an edit with a new picture keeps it in the text, since an update can’t add photos', async () => {
+		const account: Account = { me: 'https://example.com/', micropub: 'https://example.com/micropub', scope: 'update media', token: 't' };
+		const posted: unknown[] = [];
+		const http: Http = async (request): Promise<HttpResponse> => {
+			if (request.url.endsWith('q=config')) return { status: 200, headers: {}, text: JSON.stringify({ 'media-endpoint': 'https://example.com/media' }) };
+			if (request.url === 'https://example.com/media') return { status: 201, headers: { Location: 'https://example.com/media/p.png' }, text: '' };
+			posted.push(JSON.parse(String(request.body)));
+			return { status: 200, headers: {}, text: '' };
+		};
+		const url = await publish(draft('note', 'See ![[photo.png]]', { edits: 'https://example.com/notes/1' }), {
+			account, http, options, readFile: async source => ({ name: source, type: 'image/png', data: new ArrayBuffer(1) })
+		});
+		expect(url).toBe('https://example.com/notes/1');
+		expect((posted[0] as { replace: { content: string[] } }).replace.content).toEqual(['See ![](https://example.com/media/p.png)']);
+	});
 });
