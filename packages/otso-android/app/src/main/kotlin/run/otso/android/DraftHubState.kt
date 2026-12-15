@@ -65,6 +65,8 @@ class DraftHubState(
     private var again = false
     private var events: WebSocket? = null
     private var listening = false
+    /** Bumped when the address changes, so a round still running for the old hub changes nothing here. */
+    private var generation = 0
 
     private fun token(): String? = account()?.me?.let { storage.secrets.token(it) }
 
@@ -84,6 +86,12 @@ class DraftHubState(
         storage.prefs.edit().apply { if (next == null) remove("draftHub") else putString("draftHub", next) }.apply()
         url = next
         problem = null
+        generation++
+        pending?.cancel()
+        pending = null
+        syncing = false
+        again = false
+        engine = null
         stopListening()
         if (next != null) { schedule(); listen() }
     }
@@ -101,21 +109,24 @@ class DraftHubState(
 
     private suspend fun run() {
         val sync = hub() ?: return
+        val round = generation
         syncing = true
         val local = drafts()
         val open = openDraft()
         try {
             withContext(Dispatchers.IO) {
-                sync.sync(local, open) { change -> withContext(Dispatchers.Main) { apply(change) } }
+                sync.sync(local, open) { change -> withContext(Dispatchers.Main) { round == generation && apply(change) } }
             }
+            if (round != generation) return
             problem = null
             synced = System.currentTimeMillis().also { storage.setLong("draftHubSynced", it) }
         } catch (e: CancellationException) { throw e } catch (e: DraftHubSignIn) {
-            problem = e.message
+            if (round == generation) problem = e.message
         } catch (e: Exception) {
-            problem = e.message ?: "Couldn’t reach the drafts hub."
+            if (round == generation) problem = e.message ?: "Couldn’t reach the drafts hub."
         } finally {
-            syncing = false
+            // A round for an address since changed leaves the flags to the rounds that followed it.
+            if (round == generation) syncing = false
         }
         if (again) { again = false; schedule() }
     }

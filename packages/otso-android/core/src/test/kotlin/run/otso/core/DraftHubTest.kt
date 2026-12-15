@@ -307,6 +307,21 @@ class DraftHubTest {
         assertFalse(DraftDocs.isDeleted(doc))
     }
 
+    @Test fun importingADraftKeepsTheDocumentAComposerAlreadyShares() = blocking {
+        val hub = FakeHub()
+        device(hub).sync(listOf(full))
+        val tablet = device(hub)
+        // A composer on the tablet opened this draft just after the round looked at what was open.
+        val shared = tablet.document(full.id)
+        val live = LiveDraft(full.id, shared) {}
+        tablet.sync(emptyList())
+        assertTrue(shared === tablet.document(full.id))
+        assertEquals(full.content, DraftDocs.read(shared, full.id)!!.content)
+        // The composer's session still works on it.
+        live.connected()
+        live.close()
+    }
+
     @Test fun theOpenDraftIsLeftToTheLiveSession() = blocking {
         val hub = FakeHub()
         val phone = device(hub)

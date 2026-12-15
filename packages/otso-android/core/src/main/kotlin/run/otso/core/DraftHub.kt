@@ -225,12 +225,15 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
         for ((id, there) in remote) {
             if (id in local || id == open?.uppercase() || id in pending || there.deleted) continue
             val bytes = hub.document(id) ?: continue
-            val doc = runCatching { Document.load(bytes) }.getOrNull() ?: continue
-            if (DraftDocs.isDeleted(doc)) { doc.free(); continue }
-            val draft = DraftDocs.read(doc, id) ?: continue
-            synchronized(docs) { docs[id]?.free(); docs[id] = doc }
+            val fetched = runCatching { Document.load(bytes) }.getOrNull() ?: continue
+            if (DraftDocs.isDeleted(fetched)) { fetched.free(); continue }
+            // A composer opened since the round began may already share this draft's document, so the hub's copy
+            // goes into it rather than replacing it.
+            val doc = document(id)
+            try { synchronized(doc) { doc.merge(fetched) } } finally { fetched.free() }
+            val draft = synchronized(doc) { if (DraftDocs.isDeleted(doc)) null else DraftDocs.read(doc, id) } ?: continue
             keepDocument(id, doc)
-            if (apply(Change.Save(draft, null))) { saved += draft; store.setBase(id, bytes) }
+            if (apply(Change.Save(draft, null))) { saved += draft; synchronized(doc) { store.setBase(id, doc.save()) } }
         }
         Changes(saved, removed)
     }
