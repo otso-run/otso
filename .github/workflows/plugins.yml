@@ -3,9 +3,9 @@ name: Plugins
 on:
   push:
     branches: [main]
-    paths: ["packages/otso-core/**", "packages/otso-testkit/**", "packages/plugin-*/**", "packages/otso-drafts-hub/**", "specs/protocols/plugin-manifest*", "pnpm-lock.yaml", ".github/workflows/plugins.yml"]
+    paths: ["packages/otso-core/**", "packages/otso-testkit/**", "packages/plugin-*/**", "packages/otso-drafts-hub/**", "packages/otso-obsidian/**", "specs/protocols/plugin-manifest*", "pnpm-lock.yaml", ".github/workflows/plugins.yml"]
   pull_request:
-    paths: ["packages/otso-core/**", "packages/otso-testkit/**", "packages/plugin-*/**", "packages/otso-drafts-hub/**", "specs/protocols/plugin-manifest*", "pnpm-lock.yaml", ".github/workflows/plugins.yml"]
+    paths: ["packages/otso-core/**", "packages/otso-testkit/**", "packages/plugin-*/**", "packages/otso-drafts-hub/**", "packages/otso-obsidian/**", "specs/protocols/plugin-manifest*", "pnpm-lock.yaml", ".github/workflows/plugins.yml"]
 
 jobs:
   test:
@@ -20,13 +20,14 @@ jobs:
         with:
           bun-version: 1.4.4
       - name: Install the plugin packages
-        run: pnpm install --frozen-lockfile --filter "@otso/core..." --filter "@otso/testkit..." --filter "./packages/plugin-*..." --filter "@otso/drafts-hub..."
+        run: pnpm install --frozen-lockfile --filter "@otso/core..." --filter "@otso/testkit..." --filter "./packages/plugin-*..." --filter "@otso/drafts-hub..." --filter "@otso/obsidian..."
       - name: Test and type-check each package
         run: |
           set -e
-          for dir in packages/otso-core packages/plugin-* packages/otso-drafts-hub; do
+          for dir in packages/otso-core packages/plugin-* packages/otso-drafts-hub packages/otso-obsidian; do
             echo "::group::$dir"
             (cd "$dir" && bun test && npx tsc --noEmit)
             echo "::endgroup::"
           done
           (cd packages/otso-testkit && npx tsc --noEmit)
+          (cd packages/otso-obsidian && bun build.ts)

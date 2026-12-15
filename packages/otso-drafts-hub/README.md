@@ -18,6 +18,8 @@ Every request carries `Authorization: Bearer <token>`, and the token needs the `
 | `GET /v1/drafts/:id/sync` | WebSocket for live editing. Binary frames both ways are Automerge sync messages (`generateSyncMessage` and `receiveSyncMessage`, in every Automerge binding). |
 | `GET /v1/drafts/:id/history` | Every change: hash, actor (one per device), time and message. `?at=<hash>` returns the draft as Markdown at that change. |
 
+A WebSocket from a browser, which can't set headers, can carry the token as a subprotocol instead: offer `otso-drafts` and `otso.bearer.<token in base64url>` (`bearerProtocol` in `@otso/drafts-hub/protocol` builds it), and the hub answers with `otso-drafts`.
+
 Draft ids are the apps' UUIDs. The document's fields are `id`, `type`, `title`, `body` (collaborative text), `meta` (every other front matter key: `tags`, `slug`, `fields`, `legs`, `attachments` and so on), `created`, `modified` and `deleted`. A device creates a new draft's fields in its own first change; the hub never writes them, so there are no competing first versions.
 
 Snapshots use the apps' file format and names (`<title-slug>-<first 8 of id>.md` in the folder), so a repository the apps synced directly keeps working. A snapshot is committed once edits pause for `SNAPSHOT_AFTER` seconds (60 by default), and at least every ten minutes during long sessions. Renaming a draft moves its file in one commit. Attachments are not synced by the hub yet.
