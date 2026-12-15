@@ -1,0 +1,105 @@
+/**
+ * Otso drafts hub: live sync of the apps' drafts through Cloudflare.
+ *
+ *   // worker.ts
+ *   export { DraftRoomObject, DraftIndexObject } from '@otso/drafts-hub';
+ *   import { draftsHub } from '@otso/drafts-hub';
+ *   export default draftsHub();
+ *
+ * Every request carries the Bearer token the app already uses for Micropub; the hub checks it
+ * at the site's IndieAuth introspection endpoint, so there is no second sign-in.
+ *
+ *   GET    /v1/drafts                 every draft's id, title, type, modified time and heads
+ *   GET    /v1/drafts/events          WebSocket: {"type":"changed","draft":{...}} when any draft changes
+ *   GET    /v1/drafts/:id             the draft as Markdown, or its Automerge document with Accept: application/octet-stream
+ *   POST   /v1/drafts/:id             Automerge changes or a whole document; answers with the merged document
+ *   DELETE /v1/drafts/:id             marks the draft deleted on every device; its history stays
+ *   GET    /v1/drafts/:id/sync        WebSocket of Automerge sync messages, for live editing
+ *   GET    /v1/drafts/:id/history     every change: hash, device (actor), time
+ *   GET    /v1/drafts/:id/history?at=<hash>   the draft as Markdown at that change
+ */
+import { authorize, ProtocolError } from '@otso/core';
+import type { HubEnv } from './objects';
+
+export { DraftRoomObject, DraftIndexObject, type HubEnv } from './objects';
+export { DraftRoom, type DraftDoc, type DraftSummary, type RoomStorage } from './room';
+export { toMarkdown, draftPath, slug, type DraftFields, type JSONValue } from './markdown';
+export { commitSnapshot, type Committed } from './snapshot';
+
+const DRAFT_ID = /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
+const CACHE_FOR = 60_000;
+
+/** Introspection results for a minute, keyed by a hash of the token, so a busy socket doesn't ask each time. */
+const cache = new Map<string, { value: unknown; until: number }>();
+
+async function digest(token: string): Promise<string> {
+	const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+	return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function introspector(env: HubEnv, fetcher: typeof fetch) {
+	return async (token: string): Promise<unknown> => {
+		const key = await digest(token);
+		const hit = cache.get(key);
+		if (hit && hit.until > Date.now()) return hit.value;
+		const response = await fetcher(env.INTROSPECTION_ENDPOINT, {
+			method: 'POST', redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(8000),
+			headers: { ...(env.INTROSPECTION_TOKEN?.trim() ? { Authorization: `Bearer ${env.INTROSPECTION_TOKEN}` } : {}), Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+			body: new URLSearchParams({ token }).toString()
+		});
+		if (response.status >= 500 || response.status === 429) throw new Error('Introspection unavailable');
+		const value = response.ok ? await response.json().catch(() => ({ active: false })) : { active: false };
+		// Only accepted tokens are kept, so a token that becomes valid isn't refused for a minute.
+		if ((value as { active?: unknown }).active === true) {
+			if (cache.size > 500) cache.clear();
+			cache.set(key, { value, until: Date.now() + CACHE_FOR });
+		}
+		return value;
+	};
+}
+
+export interface HubOptions { fetcher?: typeof fetch }
+
+export function draftsHub(options: HubOptions = {}) {
+	return {
+		async fetch(request: Request, env: HubEnv): Promise<Response> {
+			const url = new URL(request.url);
+			const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean);
+			if (parts[0] !== 'v1' || parts[1] !== 'drafts') return new Response('Not found', { status: 404 });
+			try {
+				await authorize(request, env.SCOPE || 'create', {
+					me: env.ME, introspectionEndpoint: env.INTROSPECTION_ENDPOINT,
+					introspect: introspector(env, options.fetcher ?? fetch)
+				});
+			} catch (error) {
+				if (error instanceof ProtocolError) {
+					return new Response(JSON.stringify({ error: error.code, error_description: error.message }), {
+						status: error.status, headers: { 'Content-Type': 'application/json', ...(error.status === 401 ? { 'WWW-Authenticate': 'Bearer error="invalid_token"' } : {}) }
+					});
+				}
+				throw error;
+			}
+
+			const index = () => env.DRAFT_INDEX.get(env.DRAFT_INDEX.idFromName('index'));
+			if (parts.length === 2) {
+				if (request.method !== 'GET') return new Response(null, { status: 405 });
+				return index().fetch(new Request(`https://index/list${url.search}`, { method: 'GET' }));
+			}
+			if (parts.length === 3 && parts[2] === 'events') return index().fetch(request);
+
+			const id = parts[2]!.toUpperCase();
+			if (!DRAFT_ID.test(id) || parts.length > 4 || (parts[3] && !['sync', 'history'].includes(parts[3]))) {
+				return new Response('Not found', { status: 404 });
+			}
+			if (parts[3] === 'sync' && request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+				return new Response('Expected a WebSocket', { status: 426, headers: { Upgrade: 'websocket' } });
+			}
+			const headers = new Headers(request.headers);
+			headers.set('X-Draft-Id', id);
+			headers.delete('Authorization');
+			const room = env.DRAFT_ROOMS.get(env.DRAFT_ROOMS.idFromName(id));
+			const body = ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer();
+			return room.fetch(new Request(request.url, { method: request.method, headers, body }));
+		}
+	};
+}
