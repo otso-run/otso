@@ -90,7 +90,7 @@ object CrashLog {
     }
 
     /** The tool's version, as in lighttool.toml, for crash reports. */
-    const val VERSION = "0.3.2"
+    const val VERSION = "0.4.0"
 
     fun clear() {
         val dir = folder ?: return

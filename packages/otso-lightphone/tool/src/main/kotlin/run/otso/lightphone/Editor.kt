@@ -14,7 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -32,6 +31,8 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.thelightphone.sdk.ui.LightScrollView
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -78,6 +79,8 @@ class EditorViewModel(id: String, audio: LightAudio, filesDir: File) : LightView
     /** A note under the title (voice typing), until the next edit. */
     val notice = MutableStateFlow<String?>(null)
     val dictation = Dictation(audio, filesDir)
+    /** Whether the keyboard is up. A draft with text opens for reading, like Notes; tapping the text starts editing. */
+    val editing = MutableStateFlow(false)
     private val dictated = DictationText()
     private val live = LiveEditor(viewModelScope, Otso.store, Otso.signIn.value, id, ::arrived) { status.value = it }
 
@@ -85,6 +88,7 @@ class EditorViewModel(id: String, audio: LightAudio, filesDir: File) : LightView
         CrashLog.step("opened a draft")
         title.value = live.title
         body.setTextAndPlaceCursorAtEnd(live.body)
+        editing.value = live.body.isBlank()
         // Every change to the text goes to the document, and from there to the other devices, as it is typed.
         viewModelScope.launch { snapshotFlow { body.text.toString() }.collect { live.edit(title.value, it) } }
         // What the microphone hears goes in at the caret as it's recognized, and on to the other devices like typing.
@@ -110,6 +114,12 @@ class EditorViewModel(id: String, audio: LightAudio, filesDir: File) : LightView
 
     override fun onScreenHide(screen: SimpleLightScreen<Unit>) {
         dictation.stop()
+    }
+
+    /** DONE: the keyboard goes away and the text can be read and scrolled. Everything typed is already kept. */
+    fun stopEditing() {
+        dictation.stop()
+        editing.value = false
     }
 
     fun rename(value: String) {
@@ -231,7 +241,9 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
         LaunchedEffect(system) { system.collect { options.value = it.copy(displayVoice = true) } }
         val keyboard = remember { keyboardFor(options) }
         val colors = LightThemeTokens.colors
-        val style = LightThemeTokens.typography.paragraph.copy(color = colors.content)
+        val editing by viewModel.editing.collectAsState()
+        // Smaller than the SDK's paragraph style, as in Notes, so more of a draft fits on the small screen.
+        val style = LightThemeTokens.typography.paragraph.copy(color = colors.content, fontSize = 17.sp, lineHeight = 21.sp, letterSpacing = 0.sp)
         val body = viewModel.body
         var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
         val scroll = rememberScrollState()
@@ -242,7 +254,8 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
             snapshotFlow { body.selection to body.text.toString() }.collect { typing?.updateCapsMode() }
         }
         // Keeps the caret in view as the text grows.
-        LaunchedEffect(layout, body.selection, viewport) {
+        LaunchedEffect(layout, body.selection, viewport, editing) {
+            if (!editing) return@LaunchedEffect
             val rect = layout?.let { it.getCursorRect(caretIn(it, body.selection.start)) } ?: return@LaunchedEffect
             val bottom = rect.bottom.toInt() + 16
             if (bottom > scroll.value + viewport) scroll.scrollTo(bottom - viewport)
@@ -265,28 +278,30 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
                     else -> null
                 }
                 line?.let { LightText(it, LightTextVariant.Detail, lighten = true, modifier = Modifier.padding(horizontal = 2f.gridUnitsAsDp())) }
-                Box(
-                    Modifier.weight(1f).fillMaxWidth().padding(horizontal = 2f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp())
-                        .onSizeChanged { viewport = it.height }
-                        .verticalScroll(scroll),
+                LightScrollView(
+                    Modifier.weight(1f).fillMaxWidth().onSizeChanged { viewport = it.height },
+                    scrollState = scroll,
                 ) {
+                  Box(Modifier.fillMaxWidth().padding(start = 2f.gridUnitsAsDp(), end = 1f.gridUnitsAsDp(), top = 0.5f.gridUnitsAsDp(), bottom = 1f.gridUnitsAsDp())) {
                     BasicText(
                         text = body.text.toString().ifEmpty { " " },
                         style = style,
                         onTextLayout = { layout = it },
+                        // A tap puts the caret there, and brings the keyboard up if it was down.
                         modifier = Modifier.fillMaxWidth().pointerInput(Unit) {
                             detectTapGestures { position ->
                                 layout?.let { result ->
                                     val offset = result.getOffsetForPosition(position).coerceIn(0, body.text.length)
                                     body.edit { selection = TextRange(offset) }
                                 }
+                                viewModel.editing.value = true
                             }
                         },
                     )
                     if (body.text.isEmpty()) {
-                        LightText("Start typing", LightTextVariant.Paragraph, lighten = true)
+                        BasicText("Start typing", style = style.copy(color = colors.contentSecondary))
                     }
-                    layout?.let { result ->
+                    if (editing) layout?.let { result ->
                         val rect = result.getCursorRect(caretIn(result, body.selection.start))
                         Box(
                             Modifier.offset { IntOffset(rect.left.toInt(), rect.top.toInt()) }
@@ -295,14 +310,15 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
                                 .background(colors.content),
                         )
                     }
+                  }
                 }
-                LightEmbeddedLp3Keyboard(
+                if (editing)                 LightEmbeddedLp3Keyboard(
                     viewModel = keyboard,
                     additionalBottomHeight = 5f.gridUnitsAsDp(),
                     bottomBar = {
                         LightBottomBar(listOf(
                             null,
-                            LightBarButton.Text("DONE", onClick = { goBack() }),
+                            LightBarButton.Text("DONE", onClick = { viewModel.stopEditing() }),
                             null,
                         ))
                     },
