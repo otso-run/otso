@@ -217,9 +217,10 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             val unpushed = wrote || store.synced(id) != before
             val there = remote[id]
             if (there != null && there.deleted && !unpushed) {
-                // Made one with a copy that stays, which this device doesn't have yet: it waits for that copy to
-                // arrive (below), so the next round moves the pictures only this device has into it first.
-                if (hasMediaOnlyHere(draft) && remote.values.any { !it.deleted && it.id.uppercase() != id && short(it.id) == short(id) && it.id.uppercase() !in local }) continue
+                // Made one with a copy that stays: it waits until that copy here holds every picture only this device
+                // has, which keepMediaOfMergedCopies does once the copy has arrived, isn't open and saves.
+                if (hasMediaOnlyHere(draft) && remote.values.any { !it.deleted && it.id.uppercase() != id && short(it.id) == short(id) } &&
+                    !mediaKeptElsewhere(id, draft, local, remote)) continue
                 // Deleted on another device, and not changed here since: delete it here too.
                 if (apply(Change.Remove(id, draft))) { removed += id; forget(id) }
                 continue
@@ -336,6 +337,14 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
      * its bytes were never on the hub, so the other device couldn't keep them. The next round sends it to the hub.
      */
     private fun hasMediaOnlyHere(draft: Draft) = draft.attachments.any { it.data.isNotEmpty() && it.remoteURL == null }
+
+    /** Whether a copy of [id] that stays on the hub holds, here, the bytes of every picture only this device has. */
+    private fun mediaKeptElsewhere(id: String, draft: Draft, local: Map<String, Draft>, remote: Map<String, DraftHub.Summary>): Boolean {
+        val keepers = local.filter { (other, _) -> other != id && short(other) == short(id) && remote[other]?.deleted == false }.values
+        return DraftDocs.files(draft).zip(draft.attachments).filter { (_, a) -> a.data.isNotEmpty() && a.remoteURL == null }.all { (file, _) ->
+            keepers.any { k -> DraftDocs.files(k).zip(k.attachments).any { (f, a) -> f == file && a.data.isNotEmpty() } }
+        }
+    }
 
     private suspend fun keepMediaOfMergedCopies(
         local: MutableMap<String, Draft>, remote: Map<String, DraftHub.Summary>, open: String?,

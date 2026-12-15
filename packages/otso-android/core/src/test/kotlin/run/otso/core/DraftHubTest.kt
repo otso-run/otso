@@ -387,6 +387,34 @@ class DraftHubTest {
         assertEquals(listOf(9.toByte()), mine.single().attachments.single().data.toList())
     }
 
+    // This device already has the copy that stays, but can't save into it yet (here: refused). The copy that went
+    // keeps its picture until the one that stays has it.
+    @Test fun aPictureWaitsUntilTheCopyThatStaysHasIt() = blocking {
+        val hub = FakeHub()
+        val picture = Attachment(id = "CCCCCCCC-0000-4000-8000-000000000000", data = byteArrayOf(9), filename = "c.png", mimeType = "image/png")
+        val newer = full.copy(id = "ABCDEF12-0000-4000-8000-000000000002", content = "New words", attachments = listOf(picture))
+        val phone = device(hub)
+        phone.sync(listOf(newer), now = 2000)
+        val older = newer.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Old words", attachments = emptyList())
+        hub.docs[older.id] = Document().also { DraftDocs.write(it, older, now = 1000) }
+        // The phone gets the older copy while the newer one is open, so it doesn't make them one itself.
+        var mine = listOf(newer) + phone.sync(listOf(newer), open = newer.id, now = 2500).saved
+        assertEquals(setOf(older.id, newer.id), mine.map { it.id }.toSet())
+        val tablet = device(hub)
+        val both = tablet.sync(emptyList(), now = 3000).saved
+        tablet.sync(both, now = 4000)
+        assertTrue(DraftDocs.isDeleted(hub.docs[newer.id]!!))
+        suspend fun round(at: Long, apply: suspend (DraftHubSync.Change) -> Boolean) {
+            val r = phone.sync(mine, now = at, apply = apply)
+            mine = (mine.filter { d -> r.saved.none { it.id == d.id } } + r.saved.associateBy { it.id }.values).filter { it.id !in r.removed }
+        }
+        repeat(3) { round(5000L + it) { c -> !(c is DraftHubSync.Change.Save && c.draft.id == older.id) } }
+        assertEquals(listOf(9.toByte()), mine.single { it.id == newer.id }.attachments.single().data.toList())
+        repeat(3) { round(6000L + it) { true } }
+        assertEquals(listOf(older.id), mine.map { it.id })
+        assertEquals(listOf(9.toByte()), mine.single().attachments.single().data.toList())
+    }
+
     @Test fun aCopyEditedElsewhereDuringTheRoundIsNotDeleted() = blocking {
         val hub = FakeHub()
         val older = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Old words", attachments = emptyList())
