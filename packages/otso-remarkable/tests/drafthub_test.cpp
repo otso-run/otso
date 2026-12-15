@@ -237,6 +237,9 @@ private slots:
         tablet.round();
         QCOMPARE(hub.docs[older.id]->read(older.id)->content, QString("Hello brave world"));
         QVERIFY(hub.docs[newer.id]->isDeleted());
+        // The tablet took the phone's change too, not only the hub.
+        QCOMPARE(tablet.drafts.keys(), QStringList{older.id});
+        QCOMPARE(tablet.drafts[older.id].content, QString("Hello brave world"));
     }
 
     void anAdoptedCopyKeepsAPictureOnlyThisDeviceHas() {

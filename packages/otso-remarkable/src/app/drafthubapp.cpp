@@ -164,9 +164,10 @@ bool DraftHubApp::apply(const DraftHubSync::Change &c) {
     if (c.remove) m_store->deleteDraft(stored->id, !c.keepMedia);
     else if (c.replace) {
         // The hub's id takes over; the pictures stay where they are, the new copy points at them.
-        m_store->saveDraft(c.draft, false);
+        // Only once the replacement is safely saved does the tablet's copy go.
+        if (!m_store->saveDraft(c.draft, false)) return false;
         m_store->deleteDraft(stored->id, false);
-    } else m_store->saveDraft(c.draft, false);
+    } else if (!m_store->saveDraft(c.draft, false)) return false;
     if (!c.into.isEmpty() && moved) moved(stored->id, c.into);
     if (draftsChanged) draftsChanged();
     return true;

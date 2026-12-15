@@ -538,10 +538,27 @@ void DraftHubSync::mergeCopy(std::shared_ptr<Round> round) {
         if (m_cancelled) { round->done(round->result); return; }
         if (problem) { fail(*problem); return; }
         DraftDoc &keeperDoc = document(keeper);
-        if (std::optional<DraftDoc> fresh = DraftDoc::load(bytes)) keeperDoc.merge(*fresh);
+        std::optional<DraftDoc> fresh = DraftDoc::load(bytes);
+        if (fresh) {
+            const QStringList before = keeperDoc.heads();
+            keeperDoc.merge(*fresh);
+            if (keeperDoc.heads() != before && !keeperDoc.isDeleted()) {
+                // The hub's copy moved on since this round read it: the tablet takes it before going further.
+                std::optional<Draft> refreshed = keeperDoc.read(keeper, &kept);
+                if (!refreshed || !round->apply(Change{false, keeper, *refreshed, kept})) { round->blocked << keeper; next(); return; }
+                keepDocument(keeper, keeperDoc, headSet(*fresh));
+                m_store->setBase(keeper, keeperDoc.save());
+                m_settled.remove(keeper.toUpper());
+                m_settled.remove(keeper);
+                for (int i = round->result.saved.size() - 1; i >= 0; --i) if (round->result.saved[i].id == keeper) round->result.saved.removeAt(i);
+                round->result.saved << *refreshed;
+                round->latest[keeper] = *refreshed;
+            }
+        }
         if (keeperDoc.isDeleted() || keeperDoc.modified() >= copyModified) { next(); return; }
+        const Draft keptNow = round->latest[keeper];
         keeperDoc.write(asKept, round->now);
-        m_hub->merge(keeper, keeperDoc.save(), [this, round, keeper, kept, local, next, fail](QByteArray reply, std::optional<HubProblem> problem) {
+        m_hub->merge(keeper, keeperDoc.save(), [this, round, keeper, kept = keptNow, local, next, fail](QByteArray reply, std::optional<HubProblem> problem) {
             if (m_cancelled) { round->done(round->result); return; }
             if (problem) { fail(*problem); return; }
             DraftDoc &doc = document(keeper);
