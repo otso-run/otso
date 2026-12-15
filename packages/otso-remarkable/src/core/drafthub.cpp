@@ -564,6 +564,9 @@ void DraftHubSync::mergeCopy(std::shared_ptr<Round> round) {
         for (const Attachment &a : round->latest[id].attachments) if (!ids.contains(a.id)) { ids << a.id; local.attachments << a; }
     // Another device may be making these copies one right now: with the hub's latest copy that stays, its change
     // time shows when the newest words are already in it, so they aren't written in twice.
+    // Its document may move on below while the tablet refuses the change (it is open, say): the next round then reads
+    // it again rather than trusting what the tablet last had.
+    m_settled.remove(keeper);
     m_hub->document(keeper, [this, round, keeper, kept, local, asKept, version, next, fail](QByteArray bytes, std::optional<HubProblem> problem) {
         if (m_cancelled) { round->done(round->result); return; }
         if (problem) { fail(*problem); return; }
