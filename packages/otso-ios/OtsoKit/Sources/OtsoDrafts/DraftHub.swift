@@ -321,7 +321,8 @@ public final class DraftHubSync {
             if same(next, draft) || apply(.save(next, previous: draft)) {
                 if !same(next, draft) { changes.saved.append(next) }
                 store.setBase(id, doc.save())
-                latest[id] = next
+                // What the device holds now: the draft as saved, when nothing needed saving.
+                latest[id] = same(next, draft) ? draft : next
                 settled[id] = next
             } else {
                 latest[id] = draft
@@ -466,6 +467,10 @@ public final class DraftHubSync {
             }
             for other in others {
                 guard let copy = latest[other], copy.kind == kept.kind else { continue }
+                // A copy edited on another device since this round read it waits for the next round, which takes
+                // that edit into account.
+                if let bytes = try await hub.document(other), let fresh = try? Document(bytes),
+                   DraftDocs.heads(fresh) != DraftDocs.heads(document(other)) { continue }
                 guard apply(.remove(other, previous: copy)) else { continue }
                 changes.removed.append(other)
                 store.setPendingDelete(other, true)
