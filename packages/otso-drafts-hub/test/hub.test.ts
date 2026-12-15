@@ -144,10 +144,20 @@ describe('drafts hub', () => {
 		await fire();
 		expect(store.files.get('drafts/second-abcdef12.md')!.content).toContain('text!');
 
+		// An edit lands while GitHub is still answering: its snapshot stays scheduled.
+		const write = store.write.bind(store);
+		store.write = async (...args) => { store.write = write; await post(Automerge.change(doc, draft => Automerge.splice(draft, ['body'], 0, 0, '> '))); return write(...args); };
+		doc = Automerge.change(doc, draft => { draft.title = 'Second'; draft.meta = { slug: 'x' }; });
+		doc = await post(doc);
+		await fire();
+		expect(state.storage.data.has('snapshotDue')).toBe(true);
+		await fire();
+		expect(store.files.get('drafts/second-abcdef12.md')!.content).toContain('> text!');
+
 		expect((await call(`/v1/drafts/${ID}`, { method: 'DELETE' })).status).toBe(204);
 		await fire();
 		expect(store.files.size).toBe(0);
-		expect(store.commits).toEqual(['Save draft: First', 'Update draft: Second', 'Update draft: Second', 'Remove draft: Second']);
+		expect(store.commits).toEqual(['Save draft: First', 'Update draft: Second', 'Update draft: Second', 'Update draft: Second', 'Update draft: Second', 'Remove draft: Second']);
 	});
 
 	test('sends a missed index update again until the index takes it', async () => {

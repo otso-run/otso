@@ -163,6 +163,8 @@ export class DraftRoomObject {
 	private async changed(): Promise<void> {
 		// Kept until the index says it has the change, so a missed update is sent again.
 		await this.ctx.storage.put('indexPending', true);
+		// Counts changes, so a snapshot that finishes after a newer change doesn't clear that change's snapshot.
+		await this.ctx.storage.put('generation', ((await this.ctx.storage.get<number>('generation')) ?? 0) + 1);
 		await this.publish();
 		if (this.store()) {
 			const now = Date.now();
@@ -208,6 +210,7 @@ export class DraftRoomObject {
 		if (due !== undefined && !store) await this.ctx.storage.delete(['snapshotDue', 'pendingSince']);
 		else if (due !== undefined && store && due <= Date.now()) {
 			const committed = await this.ctx.storage.get<Committed>('committed');
+			const generation = await this.ctx.storage.get<number>('generation');
 			try {
 				const next = await commitSnapshot(store, {
 					path: path(room.doc, room.id, this.env.GITHUB_FOLDER ?? 'drafts'),
@@ -217,7 +220,8 @@ export class DraftRoomObject {
 				}, committed);
 				if (next) await this.ctx.storage.put('committed', next);
 				else await this.ctx.storage.delete(['committed']);
-				await this.ctx.storage.delete(['pendingSince', 'snapshotDue']);
+				// Edits that arrived while GitHub answered keep their own snapshot.
+				if ((await this.ctx.storage.get<number>('generation')) === generation) await this.ctx.storage.delete(['pendingSince', 'snapshotDue']);
 			} catch {
 				await this.ctx.storage.put('snapshotDue', Date.now() + RETRY_SNAPSHOT);
 			}
