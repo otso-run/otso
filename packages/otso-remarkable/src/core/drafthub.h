@@ -71,6 +71,8 @@ public:
         bool replace = false;
         // A removed copy of a draft that stays: its pictures' files may be the ones the copy that stays now uses.
         bool keepMedia = false;
+        // The draft that now stands for `id` (the replacement, or the copy that stays): it takes over `id`'s GitHub files.
+        QString into;
     };
     // Which GitHub file a draft came from: the 8 characters that end its file name (`<title>-<8>.md`), which other
     // devices' copies of that file start their ids with. By default the first 8 characters of the id.

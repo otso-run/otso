@@ -38,6 +38,8 @@ public:
     QString folder() const { return m_mirror.folder; }
     // The 8 characters that end the name of the file a draft came from (`<title>-<8>.md`), or the id's first 8.
     QString fileKey(const QString &id) const;
+    // The drafts hub put draft `to` in place of `from`: `to` takes over `from`'s files in the repository.
+    void moved(const QString &from, const QString &to);
     QString userCode() const { return m_userCode; }
     QString verificationUrl() const { return m_verification; }
     QVariantList repositories() const { return m_repositories; }

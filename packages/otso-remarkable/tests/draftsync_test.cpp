@@ -128,6 +128,31 @@ private slots:
         QCOMPARE(s[0].writes[0].path, QString("drafts/phone-note-99999999.md"));
         QVERIFY(s[0].removals.isEmpty());
     }
+    void aDraftTheHubReplacedKeepsItsFile() {
+        Draft d = note("From the phone", "Phone note");
+        d.id = "44444444-0000-0000-0000-000000000000";
+        DraftMirror m; m.repository = "me/drafts"; m.folder = "drafts";
+        m.drafts[d.id].markdownPath = "drafts/phone-note-1a2b3c4d.md";
+        m.drafts[d.id].files["drafts/phone-note-1a2b3c4d.md"] = "x";
+        m.drafts[d.id].digest = DraftExport::digest(m.markdownFor(d));
+        Draft hub = d;
+        hub.id = "1A2B3C4D-0000-0000-0000-000000000000";
+        hub.content = "The hub's words";
+        m.moved(d.id.toUpper(), hub.id);
+        QVERIFY(!m.drafts.contains(d.id));
+        const auto s = m.plan({hub});
+        QCOMPARE(s.size(), 1);
+        QCOMPARE(s[0].writes.size(), 1);
+        QCOMPARE(s[0].writes[0].path, QString("drafts/phone-note-1a2b3c4d.md"));
+        QVERIFY(s[0].removals.isEmpty());
+        // A copy that already has files of its own keeps them; the other copy's go.
+        DraftMirror two; two.repository = "me/drafts"; two.folder = "drafts";
+        two.drafts["A"].files["drafts/a.md"] = "1";
+        two.drafts["B"].files["drafts/b.md"] = "2";
+        two.moved("A", "B");
+        QCOMPARE(two.drafts["B"].files.keys(), QStringList{"drafts/b.md"});
+        QVERIFY(two.drafts.contains("A"));
+    }
 };
 QTEST_MAIN(DraftSyncTest)
 #include "draftsync_test.moc"

@@ -167,6 +167,7 @@ bool DraftHubApp::apply(const DraftHubSync::Change &c) {
         m_store->saveDraft(c.draft, false);
         m_store->deleteDraft(stored->id, false);
     } else m_store->saveDraft(c.draft, false);
+    if (!c.into.isEmpty() && moved) moved(stored->id, c.into);
     if (draftsChanged) draftsChanged();
     return true;
 }

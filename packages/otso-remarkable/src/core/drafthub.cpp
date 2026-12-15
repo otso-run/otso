@@ -419,6 +419,7 @@ void DraftHubSync::adopt(std::shared_ptr<Round> round) {
             round->handled << id << target;
             Change c{false, id, *adopted, round->local[id]};
             c.replace = true;
+            c.into = target;
             if (round->apply(c)) {
                 round->result.saved << *adopted;
                 round->result.removed << id;
@@ -484,6 +485,7 @@ void DraftHubSync::mergeCopy(std::shared_ptr<Round> round) {
     if (!step.write) {
         Change c{true, other, {}, copy};
         c.keepMedia = true;
+        c.into = keeper;
         if (!round->apply(c)) { next(); return; }
         round->result.removed << other;
         m_store->setPendingDelete(other, true);

@@ -465,6 +465,11 @@ void GitHubSync::removeFile(const QString &path, const QString &sha, const QStri
         });
 }
 
+void GitHubSync::moved(const QString &from, const QString &to) {
+    m_mirror.moved(from, to);
+    save();
+}
+
 QString GitHubSync::fileKey(const QString &id) const {
     static const QRegularExpression suffix("-([0-9A-Fa-f]{8})\\.md$");
     for (auto it = m_mirror.drafts.begin(); it != m_mirror.drafts.end(); ++it) {

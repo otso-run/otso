@@ -52,6 +52,10 @@ struct DraftMirror {
     void wrote(const QString &id, const QString &path, const QString &sha) { drafts[id].files[path] = sha; }
     void removed(const QString &id, const QString &path) { if (drafts.contains(id)) drafts[id].files.remove(path); }
     void finished(const Step &step);
+    // Draft `from` became draft `to` (the drafts hub's copy of the same draft took its place): `to` keeps the
+    // files `from` wrote or was read from, so a sync updates them instead of removing them. Nothing happens
+    // when `to` has files of its own; then `from`'s are a second copy and go.
+    void moved(const QString &from, const QString &to);
 
     // Reading back. `remote` is the folder's Markdown files (path -> sha).
     struct Pull {

@@ -298,6 +298,18 @@ QString DraftMirror::markdownFor(const Draft &d) const {
     return DraftExport::markdown(d, relative);
 }
 
+void DraftMirror::moved(const QString &from, const QString &to) {
+    auto find = [this](const QString &id) {
+        for (auto it = drafts.begin(); it != drafts.end(); ++it) if (it.key().compare(id, Qt::CaseInsensitive) == 0) return it.key();
+        return QString();
+    };
+    const QString source = find(from), target = find(to);
+    if (source.isEmpty() || source == target) return;
+    if (!target.isEmpty() && !drafts[target].files.isEmpty()) return;
+    if (!target.isEmpty()) drafts.remove(target);
+    drafts[to] = drafts.take(source);
+}
+
 QList<DraftMirror::Step> DraftMirror::plan(const QList<Draft> &list) const {
     QList<Step> steps;
     QSet<QString> kept;

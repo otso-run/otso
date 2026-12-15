@@ -100,6 +100,7 @@ AppController::AppController(QObject *parent)
     m_hub.log = [this](const QString &l) { log(l); };
     // Drafts the tablet imported from GitHub have ids of their own: their files' names tie them to other devices' copies.
     m_hub.fileKey = [this](const QString &id) { return m_github.fileKey(id); };
+    m_hub.moved = [this](const QString &from, const QString &to) { m_github.moved(from, to); };
     m_hub.arrived = [this](const Draft &d) {
         // Another device changed the open draft: show it, and keep the tablet's copy in step.
         if (!m_current || m_current->id != d.id) return;
