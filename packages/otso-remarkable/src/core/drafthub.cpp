@@ -303,11 +303,24 @@ void DraftHubSync::step(std::shared_ptr<Round> round) {
         const bool unpushed = wrote || m_store->synced(id) != before;
         const auto there = round->remote.find(id);
         if (there != round->remote.end() && there->deleted && !unpushed) {
-            // Made one with a copy that stays, which the tablet doesn't have yet: it waits for that copy to arrive
-            // (below), so the next round moves the drawings only the tablet has into it first.
-            if (hasMediaOnlyHere(draft))
+            // Made one with a copy that stays: it waits until that copy here lists every drawing or recording only the
+            // tablet has, which keepMediaOfMergedCopies does once the copy has arrived, isn't open and saves.
+            if (hasMediaOnlyHere(draft)) {
+                bool copyStays = false;
                 for (const auto &s : round->remote)
-                    if (!s.deleted && s.id.toUpper() != id && keyOf(s.id.toUpper()) == keyOf(id) && !round->local.contains(s.id.toUpper())) { next(); return; }
+                    if (!s.deleted && s.id.toUpper() != id && keyOf(s.id.toUpper()) == keyOf(id)) copyStays = true;
+                if (copyStays)
+                    for (const Attachment &mine : draft.attachments) {
+                        if (mine.path.isEmpty() || !mine.remoteUrl.isEmpty()) continue;
+                        bool kept = false;
+                        for (const QString &other : round->localIds) {
+                            const auto s = round->remote.find(other);
+                            if (other == id || keyOf(other) != keyOf(id) || s == round->remote.end() || s->deleted) continue;
+                            for (const Attachment &a : round->local[other].attachments) if (a.path == mine.path) kept = true;
+                        }
+                        if (!kept) { next(); return; }
+                    }
+            }
             // Deleted on another device, and not changed here since: delete it here too. Files the copy that stays
             // took over (above) are kept.
             Change c{true, id, {}, draft};

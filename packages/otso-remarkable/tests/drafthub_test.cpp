@@ -436,6 +436,43 @@ private slots:
         QCOMPARE(tablet.drafts[older.id].attachments[0].path, pic.path);
     }
 
+    // The tablet already has the copy that stays, but can't save into it yet (here: refused). The copy that went
+    // keeps its drawing until the one that stays has it.
+    void aDrawingWaitsUntilTheCopyThatStaysHasIt() {
+        FakeHub hub;
+        Device phone(hub), tablet(hub);
+        auto byFile = [](const QString &id) { return id.left(8).toUpper(); };
+        phone.sync.key = byFile;
+        tablet.sync.key = byFile;
+        Attachment pic = Attachment::make("/tmp/otso-test-drawing.png", "image/png");
+        Draft older = article("Old words");
+        older.id = "ABCDEF12-0000-4000-8000-000000000001";
+        auto doc = std::make_unique<DraftDoc>();
+        doc->write(older, 1000);
+        hub.docs[older.id] = std::move(doc);
+        tablet.sync.key = [](const QString &id) { return id; };   // both copies on the tablet, not matched yet
+        tablet.round();
+        Draft newer = article("New words");
+        newer.id = "ABCDEF12-0000-4000-8000-000000000002";
+        newer.attachments << pic;
+        tablet.drafts[newer.id] = newer;
+        tablet.round();
+        tablet.sync.key = byFile;
+        QVERIFY(tablet.drafts.contains(older.id));
+        phone.round();
+        phone.round();
+        QVERIFY(hub.docs[newer.id]->isDeleted());
+        tablet.refuse << older.id;
+        for (int i = 0; i < 3; ++i) tablet.round();
+        QVERIFY(tablet.drafts.contains(newer.id));
+        QCOMPARE(tablet.drafts[newer.id].attachments.size(), 1);
+        tablet.refuse.clear();
+        for (int i = 0; i < 3; ++i) tablet.round();
+        QCOMPARE(tablet.drafts.keys(), QStringList{older.id});
+        QCOMPARE(tablet.drafts[older.id].attachments.size(), 1);
+        QCOMPARE(tablet.drafts[older.id].attachments[0].path, pic.path);
+    }
+
     void aCopyEditedElsewhereDuringTheRoundIsNotDeleted() {
         FakeHub hub;
         Device tablet(hub);
