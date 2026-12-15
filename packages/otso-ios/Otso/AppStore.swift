@@ -332,6 +332,8 @@ final class AppStore {
         guard let account else { return }
         let token = try? Keychain.token(for: account.me.absoluteString)
         syncTask?.cancel(); syncTask = nil
+        // The events socket signed in as this site; the next site's sign-in opens its own.
+        hub.stopListening()
         libraryStore?.delete(); library = Library()
         // The next site signed in to is asked again.
         syncEnabled = nil; SharedStorage.defaults.removeObject(forKey: "syncEnabled")

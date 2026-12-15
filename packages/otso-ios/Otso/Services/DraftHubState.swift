@@ -25,7 +25,7 @@ final class DraftHubState {
 
     var isOn: Bool { url != nil && account() != nil }
 
-    @ObservationIgnored private var engine: (address: String, sync: DraftHubSync)?
+    @ObservationIgnored private var engine: (key: String, sync: DraftHubSync)?
     @ObservationIgnored private var pending: Task<Void, Never>?
     @ObservationIgnored private var again = false
     @ObservationIgnored private var events: HubSocket?
@@ -40,11 +40,14 @@ final class DraftHubState {
         return DraftHub(url: address, token: { me.flatMap { try? Keychain.token(for: $0) } })
     }
 
+    /// The sync engine for this address and site. Signing in to another site makes a new one, since the client
+    /// reads that site's token.
     private func hub() -> DraftHubSync? {
         guard let address = url else { return nil }
-        if let engine, engine.address == address { return engine.sync }
+        let key = address + " " + (account()?.me.absoluteString ?? "")
+        if let engine, engine.key == key { return engine.sync }
         let sync = DraftHubSync(hub: client(address), store: DraftHubState.store)
-        engine = (address, sync)
+        engine = (key, sync)
         return sync
     }
 
