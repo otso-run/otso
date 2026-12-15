@@ -8,6 +8,8 @@
 #
 #   ./build.sh                       unit tests and the debug APK (build/otso-drafts-debug.apk)
 #   ./build.sh :tool:uploadTool -Pdevice.ip=... -Pdevice.token=...   also installs it through the Tool Manager
+#   OTSO_EMULATOR=1 ./build.sh       a build for the SDK's LightOS emulator app (build/otso-drafts-emulator.apk), see
+#                                    the SDK's docs/system_app
 #
 # Any arguments replace the default Gradle tasks. Needs JDK 17 and the Android SDK (ANDROID_HOME, or sdk.dir in
 # build/light-sdk/local.properties).
@@ -38,6 +40,13 @@ fi
 rm -rf "$sdk/tool/src"
 cp -R "$here/tool/src" "$sdk/tool/src"
 cp "$here/tool/lighttool.toml" "$sdk/tool/lighttool.toml"
+flags=(-DlightSdk.toolOnly=true)
+output="otso-drafts-debug.apk"
+if [ -n "${OTSO_EMULATOR:-}" ]; then
+  sed -i.bak 's/^serverPackage = .*/serverPackage = "com.thelightphone.sdk.emulator"/' "$sdk/tool/lighttool.toml" && rm -f "$sdk/tool/lighttool.toml.bak"
+  flags+=(-DlightSdk.allowAltServerPackage=true)
+  output="otso-drafts-emulator.apk"
+fi
 cat "$here/tool/otso.gradle.kts.part" >> "$sdk/tool/build.gradle.kts"
 
 # The voice typing model, as Java resources the tool copies out on first use.
@@ -79,10 +88,10 @@ printf 'org.automerge\nai.moonshine\n' >> "$sdk/plugin/src/main/resources/com/th
 
 tasks=("$@")
 if [ ${#tasks[@]} -eq 0 ]; then tasks=(:tool:testDebugUnitTest :tool:assembleDebug); fi
-(cd "$sdk" && ./gradlew -DlightSdk.toolOnly=true --console=plain "${tasks[@]}")
+(cd "$sdk" && ./gradlew "${flags[@]}" --console=plain "${tasks[@]}")
 
 apk="$(ls "$sdk"/tool/build/outputs/apk/debug/*.apk 2>/dev/null | head -1 || true)"
 if [ -n "$apk" ]; then
-  cp "$apk" "$here/build/otso-drafts-debug.apk"
-  echo "APK: $here/build/otso-drafts-debug.apk"
+  cp "$apk" "$here/build/$output"
+  echo "APK: $here/build/$output"
 fi
