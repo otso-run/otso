@@ -207,9 +207,11 @@ class DraftHubTest {
         assertEquals(theirs.id, replace.draft.id)
         assertEquals(mine.id, replace.previous.id)
         assertEquals(listOf(mine.id), changes.removed)
-        // One draft on the hub. The hub's version stays; Android's was written into its history first.
-        assertEquals(setOf(theirs.id), hub.docs.keys)
+        // One draft on the hub. The hub's version stays, untouched; Android's is kept there as a deleted draft.
         assertEquals("Day one", DraftDocs.read(hub.docs[theirs.id]!!, theirs.id)!!.content)
+        assertTrue(DraftDocs.isDeleted(hub.docs[mine.id]!!))
+        assertEquals("Day one\nDay two", DraftDocs.read(hub.docs[mine.id]!!, mine.id)!!.content)
+        assertEquals(1, hub.docs.values.count { !DraftDocs.isDeleted(it) })
         // The next round has nothing left to settle.
         assertEquals(DraftHubSync.Changes(emptyList(), emptyList()), android.sync(listOf(replace.draft)))
     }

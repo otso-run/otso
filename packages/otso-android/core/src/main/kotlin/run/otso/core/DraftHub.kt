@@ -287,11 +287,14 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             val mine = draft.copy(id = targetId)
             val theirs = synchronized(doc) { DraftDocs.read(doc, targetId, mine) } ?: continue
             if (DraftDocs.fingerprint(mine) != DraftDocs.fingerprint(theirs)) {
-                // The hub's version goes back with its own change time: adopting it changes no words, so it mustn't
-                // look newer than other copies of the same draft.
-                val theirsModified = synchronized(doc) { DraftDocs.modified(doc) }
-                synchronized(doc) { DraftDocs.write(doc, mine, now); DraftDocs.write(doc, theirs, theirsModified) }
-                merge(targetId, doc)
+                // This device's version is kept on the hub under its own id, as a deleted draft whose history stays.
+                // The hub's draft itself isn't written to, so two devices adopting at once can't double its words.
+                val archive = Document()
+                try {
+                    DraftDocs.write(archive, draft, now)
+                    hub.merge(id, archive.save())
+                } finally { archive.free() }
+                hub.delete(id)
             }
             keepDocument(targetId, doc)
             val read = synchronized(doc) { DraftDocs.read(doc, targetId, mine) } ?: continue
