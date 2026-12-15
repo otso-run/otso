@@ -242,6 +242,36 @@ private slots:
         QCOMPARE(tablet.drafts[older.id].content, QString("Hello brave world"));
     }
 
+    void aCopyEditedElsewhereDuringTheRoundIsNotDeleted() {
+        FakeHub hub;
+        Device tablet(hub);
+        Draft older = article("Old words");
+        older.id = "ABCDEF12-0000-4000-8000-000000000001";
+        Draft newer = older;
+        newer.id = "ABCDEF12-0000-4000-8000-000000000002";
+        newer.content = "New words";
+        for (const auto &[d, at] : {std::pair{older, 1000}, std::pair{newer, 2000}}) {
+            auto doc = std::make_unique<DraftDoc>();
+            doc->write(d, at);
+            hub.docs[d.id] = std::move(doc);
+        }
+        tablet.sync.key = [](const QString &id) { return id; };   // copies not matched yet, as before this fix
+        tablet.round();
+        tablet.sync.key = [](const QString &id) { return id.left(8).toUpper(); };
+        // Someone types into the newer copy on another device just as the tablet is about to delete it.
+        int reads = 0;
+        hub.meanwhile = [&](const QString &id) {
+            if (id != newer.id || ++reads < 1) return false;
+            Draft more = newer;
+            more.content = "New words, and more";
+            hub.docs[newer.id]->write(more, 4500);
+            return true;
+        };
+        tablet.round();
+        QVERIFY(!hub.docs[newer.id]->isDeleted());
+        QCOMPARE(hub.docs[newer.id]->read(newer.id)->content, QString("New words, and more"));
+    }
+
     void anAdoptedCopyKeepsAPictureOnlyThisDeviceHas() {
         FakeHub hub;
         Device phone(hub), tablet(hub);

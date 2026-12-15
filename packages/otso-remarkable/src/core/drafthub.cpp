@@ -491,32 +491,39 @@ void DraftHubSync::mergeCopy(std::shared_ptr<Round> round) {
         || touchedSince(keeper, round->started) || touchedSince(other, round->started)) { next(); return; }
     const Draft copy = round->latest[other];
     if (!step.write) {
-        // A picture or recording only this copy has here, not uploaded anywhere, joins the copy that stays first
-        // (its file is kept); the next round sends it to the hub.
-        const Draft kept = round->latest[keeper];
-        QSet<QString> have;
-        for (const Attachment &a : kept.attachments) have << a.id.left(8).toLower();
-        Draft with = kept;
-        for (const Attachment &a : copy.attachments)
-            if (!have.contains(a.id.left(8).toLower()) && !a.path.isEmpty() && a.remoteUrl.isEmpty()) { have << a.id.left(8).toLower(); with.attachments << a; }
-        if (with.attachments.size() > kept.attachments.size()) {
-            if (!round->apply(Change{false, keeper, with, kept})) { next(); return; }
-            for (int i = round->result.saved.size() - 1; i >= 0; --i) if (round->result.saved[i].id == keeper) round->result.saved.removeAt(i);
-            round->result.saved << with;
-            round->latest[keeper] = with;
-        }
-        Change c{true, other, {}, copy};
-        c.keepMedia = true;
-        c.into = keeper;
-        if (!round->apply(c)) { next(); return; }
-        round->result.removed << other;
-        m_store->setPendingDelete(other, true);
-        m_hub->remove(other, [this, round, other, next, fail](std::optional<HubProblem> problem) {
+        // A copy changed on another device since this round read it is left for the next round, which reads the
+        // change first: its words aren't deleted unseen.
+        m_hub->document(other, [this, round, keeper, other, copy, next, fail](QByteArray bytes, std::optional<HubProblem> problem) {
             if (m_cancelled) { round->done(round->result); return; }
             if (problem) { fail(*problem); return; }
-            m_store->setPendingDelete(other, false);
-            forget(other);
-            next();
+            if (std::optional<DraftDoc> onHub = DraftDoc::load(bytes); onHub && onHub->heads() != document(other).heads()) { next(); return; }
+            // A picture or recording only this copy has here, not uploaded anywhere, joins the copy that stays first
+            // (its file is kept); the next round sends it to the hub.
+            const Draft kept = round->latest[keeper];
+            QSet<QString> have;
+            for (const Attachment &a : kept.attachments) have << a.id.left(8).toLower();
+            Draft with = kept;
+            for (const Attachment &a : copy.attachments)
+                if (!have.contains(a.id.left(8).toLower()) && !a.path.isEmpty() && a.remoteUrl.isEmpty()) { have << a.id.left(8).toLower(); with.attachments << a; }
+            if (with.attachments.size() > kept.attachments.size()) {
+                if (!round->apply(Change{false, keeper, with, kept})) { next(); return; }
+                for (int i = round->result.saved.size() - 1; i >= 0; --i) if (round->result.saved[i].id == keeper) round->result.saved.removeAt(i);
+                round->result.saved << with;
+                round->latest[keeper] = with;
+            }
+            Change c{true, other, {}, copy};
+            c.keepMedia = true;
+            c.into = keeper;
+            if (!round->apply(c)) { next(); return; }
+            round->result.removed << other;
+            m_store->setPendingDelete(other, true);
+            m_hub->remove(other, [this, round, other, next, fail](std::optional<HubProblem> problem) {
+                if (m_cancelled) { round->done(round->result); return; }
+                if (problem) { fail(*problem); return; }
+                m_store->setPendingDelete(other, false);
+                forget(other);
+                next();
+            });
         });
         return;
     }
