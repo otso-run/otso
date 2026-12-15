@@ -367,13 +367,18 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
                     kept = next
                 }
             }
-            // A picture or recording only a copy that goes has here, not uploaded anywhere, joins the one that stays
-            // first; the next round sends it to the hub.
-            val have = DraftDocs.files(kept).toSet()
-            val onlyThere = others.flatMap { o -> latest[o]?.let { d -> DraftDocs.files(d).zip(d.attachments) }.orEmpty() }
-                .filter { (file, a) -> file !in have && a.data.isNotEmpty() && a.remoteURL == null }.distinctBy { it.first }.map { it.second }
-            if (onlyThere.isNotEmpty()) {
-                val withThem = kept.copy(attachments = kept.attachments + onlyThere)
+            // Pictures and recordings whose bytes are only on this device, in any copy (the one that stays included, as it
+            // was before newer words were written into it), stay with the draft: one the draft lists without bytes gets
+            // them, one it no longer lists is added back. The next round sends them to the hub.
+            val sources = (listOfNotNull(latest[keeper]) + others.mapNotNull { latest[it] })
+                .flatMap { d -> DraftDocs.files(d).zip(d.attachments) }.filter { (_, a) -> a.data.isNotEmpty() }
+            val keptFiles = DraftDocs.files(kept)
+            val filled = kept.attachments.zip(keptFiles).map { (a, file) ->
+                if (a.data.isNotEmpty()) a else sources.firstOrNull { it.first == file }?.let { a.copy(data = it.second.data) } ?: a
+            }
+            val missing = sources.filter { (file, a) -> file !in keptFiles && a.remoteURL == null }.distinctBy { it.first }.map { it.second }
+            if (filled != kept.attachments || missing.isNotEmpty()) {
+                val withThem = kept.copy(attachments = filled + missing)
                 if (!apply(Change.Save(withThem, kept))) continue
                 saved.removeAll { it.id == keeper }
                 saved += withThem

@@ -314,6 +314,21 @@ class DraftHubTest {
         assertEquals(listOf(9.toByte()), kept.attachments.single().data.toList())
     }
 
+    @Test fun theCopyThatStaysGetsPictureBytesFromACopyThatGoes() = blocking {
+        val hub = FakeHub()
+        val picture = Attachment(id = "12345678-0000-4000-8000-000000000000", data = byteArrayOf(5), filename = "p.jpg", mimeType = "image/jpeg")
+        val older = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Words", attachments = listOf(picture))
+        val newer = older.copy(id = "ABCDEF12-0000-4000-8000-000000000002")
+        hub.docs[older.id] = Document().also { DraftDocs.write(it, older, now = 1000) }
+        hub.docs[newer.id] = Document().also { DraftDocs.write(it, newer, now = 2000) }
+        val tablet = device(hub)
+        // Only the copy that goes has the picture's bytes here.
+        val here = tablet.sync(emptyList(), now = 3000).saved.map { d -> if (d.id == newer.id) d.copy(attachments = listOf(picture)) else d }
+        val changes = tablet.sync(here, now = 4000)
+        assertEquals(listOf(newer.id), changes.removed)
+        assertEquals(listOf(5.toByte()), changes.saved.single { it.id == older.id }.attachments.single().data.toList())
+    }
+
     @Test fun aRoundSkipsDraftsUnchangedHereAndOnTheHub() = blocking {
         val hub = FakeHub()
         val phone = device(hub)
