@@ -385,7 +385,7 @@ public final class DraftHubSync {
             let others = group.filter { $0 != keeper }.sorted(by: { $0.uuidString < $1.uuidString })
             // The newest copy that differs, judged by each copy's own last change before anything is rewritten.
             let keptChanged = DraftDocs.modified(keeperDoc)
-            let newer = others.compactMap { other -> (copy: Draft, changed: Date)? in
+            let newer = others.compactMap { other -> (copy: Draft, changed: Int64)? in
                 guard var copy = latest[other], copy.kind == kept.kind else { return nil }
                 copy.id = keeper
                 copy.original = kept.original
