@@ -238,11 +238,12 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
         val base = store.base(id)?.let { runCatching { Document.load(it) }.getOrNull() }
             ?: return synchronized(doc) {
                 // The first time, the copy here is all there is to go by; from now on it matches the document.
-                DraftDocs.write(doc, draft, now).also { store.setBase(id, doc.save()) }
+                DraftDocs.write(doc, draft, now).also { val bytes = doc.save(); store.save(id, bytes); store.setBase(id, bytes) }
             }
         try {
             if (!DraftDocs.write(base, draft, now)) return false
-            synchronized(doc) { doc.merge(base) }
+            // The document is saved first, so the base never holds edits the saved document lacks.
+            synchronized(doc) { doc.merge(base); store.save(id, doc.save()) }
             // The copy here now matches the base with its edits, which the document holds.
             store.setBase(id, base.save())
             return true

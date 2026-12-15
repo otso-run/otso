@@ -242,6 +242,19 @@ class DraftHubTest {
         assertTrue(DraftDocs.isDeleted(hub.docs.getValue(full.id)))
     }
 
+    @Test fun anEditSurvivesAFailedPushAndARestart() = blocking {
+        val hub = FakeHub()
+        val folder = Files.createTempDirectory("docs").toFile()
+        fun phone() = DraftHubSync(DraftHub("https://hub.example", { "t" }, hub), FileDraftDocStore(folder))
+        phone().sync(listOf(full.copy(content = "Hello")))
+        hub.failing = full.id
+        assertFails<OtsoException> { blocking { phone().sync(listOf(full.copy(content = "Hello world"))) } }
+        hub.failing = null
+        // A new instance, as after the app restarts, with the edit still in the saved draft.
+        phone().sync(listOf(full.copy(content = "Hello world")))
+        assertEquals("Hello world", DraftDocs.read(hub.docs.getValue(full.id), full.id)!!.content)
+    }
+
     @Test fun theOpenDraftIsLeftToTheLiveSession() = blocking {
         val hub = FakeHub()
         val phone = device(hub)
