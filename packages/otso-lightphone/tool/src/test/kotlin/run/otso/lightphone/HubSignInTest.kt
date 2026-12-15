@@ -24,4 +24,11 @@ class HubSignInTest {
         assertNull(HubSignIn.fromForm(form("drafts.example.com", "")))
         assertNull(HubSignIn.fromForm("not json"))
     }
+
+    @Test
+    fun postsToTheSiteBehindTheHub() {
+        assertEquals("https://example.com", HubSignIn("https://drafts.example.com", "t").siteURL())
+        assertEquals("https://example.com", HubSignIn("https://example.com", "t").siteURL())
+        assertEquals("https://blog.example.org", HubSignIn("https://drafts.example.com", "t", "blog.example.org").siteURL())
+    }
 }

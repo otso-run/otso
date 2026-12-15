@@ -1,8 +1,8 @@
 [tool]
 id = "run.otso.lightphone"
 label = "Otso Drafts"
-versionCode = 8
-versionName = "0.5.0"
+versionCode = 9
+versionName = "0.6.0"
 permissions = ["android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE", "android.permission.RECORD_AUDIO"]
 capabilities = ["tool-manager-provider"]
 # for the LightOS emulator, use the line below and build with -DlightSdk.allowAltServerPackage=true

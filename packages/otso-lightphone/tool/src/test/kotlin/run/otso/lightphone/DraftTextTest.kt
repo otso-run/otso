@@ -86,4 +86,20 @@ class DraftTextTest {
         DraftText.setBody(doc, "xy")
         assertEquals("xy", DraftText.summary(doc, id)!!.body)
     }
+
+    @Test
+    fun cursorsFollowTheirCharacterAcrossDevices() {
+        val phone = Document()
+        DraftText.create(phone, id)
+        DraftText.setBody(phone, "Hi 👋 there")
+        val (cursor, index) = DraftText.cursorAt(phone, 6) // before "there", after the emoji's two chars
+        assertEquals(5, index)
+        val other = phone.fork()
+        DraftText.setBody(other, "Oh, Hi 👋 there")
+        assertEquals(10, DraftText.offsetOf(other, cursor, index))
+        // The end of the text goes as a position alone.
+        val (end, at) = DraftText.cursorAt(phone, DraftText.body(phone).length)
+        assertNull(end)
+        assertEquals(DraftText.body(phone).length, DraftText.offsetOf(phone, null, at))
+    }
 }

@@ -11,6 +11,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -142,7 +145,12 @@ class SignInScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit
         val signIn by Otso.signIn.collectAsState()
         var url by remember { mutableStateOf(signIn?.url.orEmpty()) }
         var token by remember { mutableStateOf(signIn?.token.orEmpty()) }
-        fun keep() { if (url.isNotBlank() && token.isNotBlank()) Otso.setSignIn(HubSignIn(run.otso.core.DraftHub.normalize(url), token.trim())) }
+        var site by remember { mutableStateOf(signIn?.site.orEmpty()) }
+        fun keep() {
+            if (url.isNotBlank() && token.isNotBlank()) {
+                Otso.setSignIn(HubSignIn(run.otso.core.DraftHub.normalize(url), token.trim(), site.trim().ifEmpty { null }))
+            }
+        }
         val pad = Modifier.padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp())
         Themed {
             Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
@@ -166,6 +174,11 @@ class SignInScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit
                             if (result is LightTextEditResult.Submitted && result.text.isNotBlank()) { token = result.text.trim(); keep() }
                         }
                     }, modifier = pad)
+                    LightTextField("Site to post to", site, signIn?.copy(site = null)?.siteURL()?.removePrefix("https://") ?: "example.com", onClick = {
+                        editText(title = "Site to post to", text = site, singleLine = true, autoCapitalize = false, submitLabel = "DONE") { result ->
+                            if (result is LightTextEditResult.Submitted) { site = result.text.trim(); keep() }
+                        }
+                    }, modifier = pad)
                 }
                 if (signIn != null) {
                     LightBottomBar(listOf(LightBarButton.Text("DISCONNECT", onClick = { url = ""; token = ""; Otso.setSignIn(null) })))
@@ -186,6 +199,10 @@ class DraftOptionsScreen(sealedActivity: SealedLightActivity, private val id: St
         val drafts by Otso.drafts.collectAsState()
         val draft = drafts.firstOrNull { it.id == id }
         var confirming by remember { mutableStateOf(false) }
+        var posting by remember { mutableStateOf(Posting.Idle) }
+        var problem by remember { mutableStateOf<String?>(null) }
+        val scope = rememberCoroutineScope()
+        val signIn by Otso.signIn.collectAsState()
         Themed {
             Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
                 LightTopBar(
@@ -193,6 +210,34 @@ class DraftOptionsScreen(sealedActivity: SealedLightActivity, private val id: St
                     center = LightTopBarCenter.Text(draft?.heading ?: "Draft"),
                 )
                 LightScrollView(Modifier.weight(1f).fillMaxWidth()) {
+                    val site = signIn?.siteURL()?.removePrefix("https://")
+                    OptionRow(when (posting) {
+                        Posting.Idle -> "Post to ${site ?: "your site"}"
+                        Posting.Confirming -> "Tap again to post now"
+                        Posting.Sending -> "Posting…"
+                    }) {
+                        when (posting) {
+                            Posting.Idle -> { problem = null; posting = Posting.Confirming }
+                            Posting.Confirming -> {
+                                posting = Posting.Sending
+                                scope.launch {
+                                    try {
+                                        Otso.publish(id)
+                                        goBack(true)
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        problem = e.message ?: "Couldn’t post."
+                                        posting = Posting.Idle
+                                    }
+                                }
+                            }
+                            Posting.Sending -> Unit
+                        }
+                    }
+                    problem?.let {
+                        LightText(it, LightTextVariant.Detail, modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp()))
+                    }
                     OptionRow("Type: ${kindLabel(draft?.kind ?: "note")}") { navigateTo({ TypeScreen(it, id) }) }
                     if (!inEditor) {
                         OptionRow("Move to top") { Otso.move(id, Int.MIN_VALUE); goBack(false) }
@@ -230,6 +275,8 @@ class TypeScreen(sealedActivity: SealedLightActivity, private val id: String) : 
         }
     }
 }
+
+private enum class Posting { Idle, Confirming, Sending }
 
 private val KINDS = listOf("note", "article", "photo", "reply", "bookmark", "like", "repost", "event", "review", "code")
 

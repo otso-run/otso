@@ -49,8 +49,28 @@ export function gitHubStore(env: HubEnv): ContentStore | undefined {
 
 interface PeerAttachment { peer: string; sync?: string }
 
+/** Where a device is in the draft, as it last said: relayed to the draft's other sockets, never stored. */
+export interface Presence { type: 'presence'; peer: string; name?: string; cursor?: string; index?: number; gone?: true }
+
+/** A device's presence message, cleaned up, or null when the text isn't one. */
+export function presence(peer: string, text: string): Presence | null {
+	if (text.length > 1024) return null;
+	let parsed: unknown;
+	try { parsed = JSON.parse(text); } catch { return null; }
+	if (!parsed || typeof parsed !== 'object' || (parsed as { type?: unknown }).type !== 'presence') return null;
+	const { name, cursor, index } = parsed as { name?: unknown; cursor?: unknown; index?: unknown };
+	return {
+		type: 'presence', peer,
+		...(typeof name === 'string' && name ? { name: name.slice(0, 60) } : {}),
+		...(typeof cursor === 'string' && cursor ? { cursor: cursor.slice(0, 200) } : {}),
+		...(typeof index === 'number' && Number.isInteger(index) && index >= 0 ? { index } : {}),
+	};
+}
+
 export class DraftRoomObject {
 	private room?: DraftRoom;
+	/** Each open socket's last presence, so a device that joins sees where the others are. */
+	private readonly presences = new Map<string, string>();
 	private readonly ready: Promise<void>;
 
 	constructor(private readonly ctx: StateLike, private readonly env: HubEnv,
@@ -132,6 +152,15 @@ export class DraftRoomObject {
 		this.ctx.acceptWebSocket(socket);
 		this.room!.connect(peer, message => socket.send(message));
 		this.remember(socket, peer);
+		for (const message of this.presences.values()) { try { socket.send(message); } catch { /* closed */ } }
+	}
+
+	/** Sends a presence message to every other socket on this draft. */
+	private relay(from: SocketLike | null, message: string): void {
+		for (const socket of this.ctx.getWebSockets()) {
+			if (socket === from) continue;
+			try { socket.send(message); } catch { /* A closed socket is dropped by the runtime. */ }
+		}
 	}
 
 	async webSocketMessage(socket: SocketLike, message: string | ArrayBuffer): Promise<void> {
@@ -139,7 +168,15 @@ export class DraftRoomObject {
 		const room = this.room;
 		const attachment = socket.deserializeAttachment() as PeerAttachment | null;
 		if (!room || !attachment?.peer) { socket.close(1011, 'Unknown draft'); return; }
-		if (typeof message === 'string') return; // No text messages from devices yet.
+		if (typeof message === 'string') {
+			// Text frames carry where a device's cursor is, for the others to show; nothing else is accepted.
+			const update = presence(attachment.peer, message);
+			if (!update) return;
+			const encoded = JSON.stringify(update);
+			this.presences.set(attachment.peer, encoded);
+			this.relay(socket, encoded);
+			return;
+		}
 		if (!room.peers.has(attachment.peer)) room.connect(attachment.peer, data => socket.send(data), attachment.sync ? unbase64(attachment.sync) : undefined);
 		try { await room.receive(attachment.peer, bytes(message)); }
 		catch { socket.close(1003, 'Not an Automerge sync message'); return; }
@@ -148,7 +185,10 @@ export class DraftRoomObject {
 
 	async webSocketClose(socket: SocketLike): Promise<void> {
 		const attachment = socket.deserializeAttachment() as PeerAttachment | null;
-		if (attachment?.peer) this.room?.disconnect(attachment.peer);
+		if (attachment?.peer) {
+			this.room?.disconnect(attachment.peer);
+			if (this.presences.delete(attachment.peer)) this.relay(socket, JSON.stringify({ type: 'presence', peer: attachment.peer, gone: true } satisfies Presence));
+		}
 	}
 
 	async webSocketError(socket: SocketLike): Promise<void> { await this.webSocketClose(socket); }

@@ -5,7 +5,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -36,6 +45,17 @@ class LiveEditor(
     private val status: (Status) -> Unit,
 ) {
     enum class Status { Connecting, Live, Offline, SignedOut, NotSignedIn }
+
+    /** Another device with this draft open, and where its cursor is in the text as the editor shows it. */
+    data class OtherCursor(val peer: String, val name: String, val offset: Int)
+
+    /** The other devices' cursors, kept up to date as they move and as the text changes. */
+    val others = MutableStateFlow<List<OtherCursor>>(emptyList())
+    /** What each other device last said: its name, its Automerge cursor and its position in code points. */
+    private val presences = mutableMapOf<String, Triple<String, String?, Int?>>()
+    private var caret = 0
+    private var sharing: Job? = null
+    private var shared: Pair<String?, Int>? = null
 
     private val doc: Document = store.document(id)
     private val seen: Document = synchronized(doc) { doc.fork() }
@@ -72,6 +92,49 @@ class LiveEditor(
         committing = scope.launch { delay(COALESCE_MS); guarded("saving typing") { commit() } }
     }
 
+    /** The editor's caret moved: the other devices hear where it is, a moment later. */
+    fun moved(caret: Int) {
+        if (!open) return
+        this.caret = caret
+        if (sharing?.isActive == true) return
+        sharing = scope.launch { delay(PRESENCE_MS); guarded("sharing the cursor") { share() } }
+    }
+
+    private fun share() {
+        val socket = socket ?: return
+        if (!open || DraftDocs.isEmpty(seen)) return
+        commit()
+        val at = DraftText.cursorAt(seen, caret)
+        if (at == shared) return
+        shared = at
+        socket.send(buildJsonObject {
+            put("type", "presence")
+            put("name", NAME)
+            at.first?.let { put("cursor", it) }
+            put("index", at.second)
+        }.toString())
+    }
+
+    private fun heard(text: String) {
+        val o = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
+        if (o["type"]?.jsonPrimitive?.contentOrNull != "presence") return
+        val peer = o["peer"]?.jsonPrimitive?.contentOrNull ?: return
+        if (o["gone"]?.jsonPrimitive?.booleanOrNull == true) presences.remove(peer)
+        else presences[peer] = Triple(
+            o["name"]?.jsonPrimitive?.contentOrNull ?: "Another device",
+            o["cursor"]?.jsonPrimitive?.contentOrNull,
+            o["index"]?.jsonPrimitive?.intOrNull,
+        )
+        placeOthers()
+    }
+
+    /** Places the other devices' cursors in the text as it is now. */
+    private fun placeOthers() {
+        others.value = presences.mapNotNull { (peer, said) ->
+            DraftText.offsetOf(seen, said.second, said.third)?.let { OtherCursor(peer, said.first, it) }
+        }
+    }
+
     private fun commit() {
         val (title, body) = pending ?: return
         pending = null
@@ -86,6 +149,7 @@ class LiveEditor(
         synchronized(doc) { doc.merge(seen) }
         flush()
         saveSoon()
+        if (presences.isNotEmpty()) placeOthers()
         if (fresh) connect()
     }
 
@@ -123,7 +187,16 @@ class LiveEditor(
                     guarded("starting live sync") {
                         synchronized(doc) { state.free(); state = SyncState() }
                         flush()
+                        shared = null
+                        share()
                     }
+                }
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                scope.launch(Dispatchers.Main) {
+                    if (socket !== webSocket) return@launch
+                    guarded("showing another device's cursor") { heard(text) }
                 }
             }
 
@@ -154,6 +227,8 @@ class LiveEditor(
         if (socket !== webSocket) return
         CrashLog.step("live sync dropped (${code ?: "no response"})")
         socket = null
+        presences.clear()
+        others.value = emptyList()
         if (code == 401 || code == 403) { status(Status.SignedOut); return }
         status(Status.Offline)
         if (!open) return
@@ -184,6 +259,7 @@ class LiveEditor(
         }
         if (!moved) return
         saveSoon()
+        if (presences.isNotEmpty()) placeOthers()
         arrived(DraftText.title(seen), DraftText.body(seen))
         if (socket == null && !DraftDocs.isEmpty(seen)) connect()
     }
@@ -214,6 +290,9 @@ class LiveEditor(
 
     companion object {
         private const val COALESCE_MS = 150L
+        private const val PRESENCE_MS = 250L
+        /** How this phone is named next to its cursor on the other devices. */
+        const val NAME = "Light Phone"
         val http: OkHttpClient by lazy { OkHttpClient.Builder().pingInterval(30, TimeUnit.SECONDS).build() }
     }
 }

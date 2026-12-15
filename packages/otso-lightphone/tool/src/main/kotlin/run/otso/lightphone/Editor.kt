@@ -90,6 +90,8 @@ class EditorViewModel(id: String, audio: LightAudio, filesDir: File) : LightView
     /** Whether the keyboard is up. A draft with text opens for reading, like Notes; tapping the text starts editing. */
     val editing = MutableStateFlow(false)
     private val dictated = DictationText()
+    /** The other devices with this draft open, and where they are in it. */
+    val others get() = live.others
     private val live = LiveEditor(viewModelScope, Otso.store, Otso.signIn.value, id, ::arrived) { status.value = it }
 
     init {
@@ -99,6 +101,8 @@ class EditorViewModel(id: String, audio: LightAudio, filesDir: File) : LightView
         editing.value = live.body.isBlank()
         // Every change to the text goes to the document, and from there to the other devices, as it is typed.
         viewModelScope.launch { snapshotFlow { body.text.toString() }.collect { live.edit(title.value, it) } }
+        // Where the caret is goes to the other devices with this draft open, so they can show it.
+        viewModelScope.launch { snapshotFlow { body.selection.start }.collect { live.moved(it) } }
         // What the microphone hears goes in at the caret as it's recognized, and on to the other devices like typing.
         viewModelScope.launch {
             var active = false
@@ -305,6 +309,7 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
         KeyboardSettings(options)
         val colors = LightThemeTokens.colors
         val editing by viewModel.editing.collectAsState()
+        val others by viewModel.others.collectAsState()
         // Smaller than the SDK's paragraph style, as in Notes, so more of a draft fits on the small screen.
         val style = LightThemeTokens.typography.paragraph.copy(color = colors.content, fontSize = 15.sp, lineHeight = 19.sp, letterSpacing = 0.sp)
         val body = viewModel.body
@@ -357,7 +362,14 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
             ) {
               Box(Modifier.fillMaxWidth().padding(start = 2f.gridUnitsAsDp(), end = 1f.gridUnitsAsDp(), top = 0.5f.gridUnitsAsDp(), bottom = 1f.gridUnitsAsDp())) {
                 val text = body.text.toString()
-                val styled = remember(text, colors) { markdown(text.ifEmpty { " " }, colors.contentSecondary) }
+                // The marks show on the line being typed on; everywhere else only the formatting shows.
+                val caretLine = if (!editing) null else body.selection.start.let { at ->
+                    val clamped = at.coerceIn(0, text.length)
+                    val start = text.lastIndexOf('\n', clamped - 1) + 1
+                    val end = text.indexOf('\n', clamped).let { if (it < 0) text.length else it }
+                    start..end
+                }
+                val styled = remember(text, colors, caretLine) { markdown(text.ifEmpty { " " }, colors.contentSecondary, caretLine) }
                 BasicText(
                     text = styled,
                     style = style,
@@ -375,6 +387,25 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
                 )
                 if (body.text.isEmpty()) {
                     BasicText("Start typing", style = style.copy(color = colors.contentSecondary))
+                }
+                // The other devices' cursors: a thin grey bar with the device's name above it.
+                layout?.let { result ->
+                    for (other in others) {
+                        val rect = result.getCursorRect(caretIn(result, other.offset))
+                        val density = LocalDensity.current
+                        Box(
+                            Modifier.offset { IntOffset(rect.left.toInt(), rect.top.toInt()) }
+                                .width(2.dp)
+                                .height(with(density) { rect.height.toDp() })
+                                .background(colors.contentSecondary),
+                        )
+                        BasicText(
+                            other.name,
+                            style = style.copy(fontSize = 9.sp, lineHeight = 10.sp, color = colors.background),
+                            modifier = Modifier.offset { IntOffset(rect.left.toInt(), (rect.top - 10.sp.toPx()).toInt().coerceAtLeast(0)) }
+                                .background(colors.contentSecondary).padding(horizontal = 2.dp),
+                        )
+                    }
                 }
                 if (editing) layout?.let { result ->
                     val rect = result.getCursorRect(caretIn(result, body.selection.start))
@@ -415,10 +446,11 @@ private fun KeyboardSettings(options: MutableStateFlow<KeyboardOptions>) {
 private fun forEditor(options: KeyboardOptions) = options.copy(displayVoice = true, swipeEnabled = false)
 
 /**
- * The text with its Markdown shown as formatting, the way the other apps' editors do: headings larger and bold,
- * emphasis, code and quotes styled, and the marks themselves faded. The text itself is unchanged, so offsets match.
+ * The text with its Markdown shown as formatting: headings larger and bold, emphasis, code and quotes styled. The marks
+ * themselves (`#`, `**`, a link's address) are shrunk to nothing and hidden, except on [reveal], the line being typed
+ * on, where they show faded so they can be edited. The text itself is unchanged, so every offset still matches it.
  */
-private fun markdown(source: String, faded: androidx.compose.ui.graphics.Color): AnnotatedString {
+internal fun markdown(source: String, faded: androidx.compose.ui.graphics.Color, reveal: IntRange? = null): AnnotatedString {
     val styled = AnnotatedString.Builder(source)
     val order = listOf(
         MarkdownSpan.Kind.HEADING1, MarkdownSpan.Kind.HEADING2, MarkdownSpan.Kind.HEADING3, MarkdownSpan.Kind.QUOTE, MarkdownSpan.Kind.CODE_BLOCK,
@@ -438,7 +470,9 @@ private fun markdown(source: String, faded: androidx.compose.ui.graphics.Color):
                 MarkdownSpan.Kind.EMPHASIS -> SpanStyle(fontStyle = FontStyle.Italic)
                 MarkdownSpan.Kind.STRIKETHROUGH -> SpanStyle(textDecoration = TextDecoration.LineThrough)
                 MarkdownSpan.Kind.LINK -> SpanStyle(textDecoration = TextDecoration.Underline)
-                MarkdownSpan.Kind.MARKER -> SpanStyle(color = faded)
+                MarkdownSpan.Kind.MARKER ->
+                    if (reveal != null && span.start <= reveal.last && reveal.first <= span.end) SpanStyle(color = faded)
+                    else SpanStyle(color = androidx.compose.ui.graphics.Color.Transparent, fontSize = 0.5.sp, letterSpacing = 0.sp)
             },
             span.start, span.end,
         )

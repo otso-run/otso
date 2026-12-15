@@ -1,6 +1,7 @@
 package run.otso.lightphone
 
 import org.automerge.AmValue
+import org.automerge.Cursor
 import org.automerge.Document
 import org.automerge.NewValue
 import org.automerge.ObjectId
@@ -102,6 +103,30 @@ object DraftText {
             tx.commit()
             return true
         }
+    }
+
+    /**
+     * Where [offset] (a position in the body as Kotlin counts it) is, for other devices: an Automerge cursor, which
+     * stays with its character as the text changes, and the position in Unicode code points as Automerge counts them.
+     * The end of the text has no character to hold on to, so it goes as a position alone.
+     */
+    fun cursorAt(doc: Read, offset: Int): Pair<String?, Int> {
+        val body = doc.get(root, "body").orElse(null) as? AmValue.Text ?: return null to 0
+        val text = doc.text(body.id).orElse("")
+        val index = text.codePointCount(0, offset.coerceIn(0, text.length))
+        val length = text.codePointCount(0, text.length)
+        val cursor = if (index < length) runCatching { doc.makeCursor(body.id, index.toLong()).toString() }.getOrNull() else null
+        return cursor to index
+    }
+
+    /** A position another device sent, as an offset into the body now, or null if it can't be placed. */
+    fun offsetOf(doc: Read, cursor: String?, index: Int?): Int? {
+        val body = doc.get(root, "body").orElse(null) as? AmValue.Text ?: return null
+        val text = doc.text(body.id).orElse("")
+        val length = text.codePointCount(0, text.length)
+        val at = cursor?.let { runCatching { doc.lookupCursorIndex(body.id, Cursor.fromString(it)).toInt() }.getOrNull() }
+            ?: index ?: return null
+        return text.offsetByCodePoints(0, at.coerceIn(0, length))
     }
 
     private fun text(doc: Read, key: String): String = when (val value = doc.get(root, key).orElse(null)) {

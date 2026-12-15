@@ -15,7 +15,14 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import run.otso.core.DraftDocs
 import run.otso.core.DraftHubSignIn
+import run.otso.core.Discovery
+import run.otso.core.HttpRequest
+import run.otso.core.MicropubClient
+import run.otso.core.Network
+import run.otso.core.OtsoException
+import run.otso.core.Payload
 import java.io.File
 
 /**
@@ -146,9 +153,35 @@ object Otso {
 
     /** Deletes the draft everywhere: it is marked deleted, and the next sync tells the hub and the other devices. */
     fun delete(id: String) {
-        store.change(id) { run.otso.core.DraftDocs.delete(it) }
+        store.change(id) { DraftDocs.delete(it) }
         refresh()
         schedule(0)
+    }
+
+    /**
+     * Posts the draft to the site with Micropub, as the other apps do, then deletes the draft everywhere. A draft that
+     * was fetched from a post (it has an edit address) updates that post. Returns the post's address.
+     */
+    suspend fun publish(id: String): String {
+        val signIn = _signIn.value ?: throw OtsoException("Connect your drafts hub first.")
+        val doc = store.document(id)
+        val draft = synchronized(doc) { DraftDocs.read(doc, id) } ?: throw OtsoException("This draft is empty.")
+        if (draft.attachments.any { it.remoteURL == null }) {
+            throw OtsoException("This draft has a picture another device hasn’t uploaded yet. Post it from that device.")
+        }
+        Payload.validate(draft)
+        val site = draft.accountURL ?: signIn.siteURL()
+        val url = withContext(Dispatchers.IO) {
+            val page = Network.transport.send(HttpRequest(site))
+            Network.check(page)
+            val links = Discovery.parse(page.text, page.header("Link"), page.url.ifEmpty { site })
+            val endpoint = links["micropub"]?.takeIf { it.startsWith("https://") } ?: throw OtsoException("No Micropub endpoint found on $site.")
+            val client = MicropubClient(endpoint, signIn.token)
+            if (draft.editURL != null) client.update(draft) else client.create(draft)
+        }
+        CrashLog.step("posted a draft")
+        delete(id)
+        return url
     }
 
     fun setType(id: String, type: String) {

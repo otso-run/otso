@@ -25,6 +25,7 @@ object ToolEntryPoint : LightEntryPoint {
                     items = listOf(
                         FormItem(id = HubSignIn.FIELD_URL, label = "Hub address", hint = "drafts.example.com", required = true),
                         FormItem(id = HubSignIn.FIELD_TOKEN, label = "Token", hidden = true, required = true),
+                        FormItem(id = HubSignIn.FIELD_SITE, label = "Site to post to (if not the hub’s address without drafts.)", hint = "example.com", required = false),
                     ),
                     buttonText = "Sign in",
                 )
