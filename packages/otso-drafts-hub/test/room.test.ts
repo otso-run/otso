@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import * as Automerge from '@automerge/automerge';
-import { DraftRoom, type DraftDoc, type RoomStorage } from '../src/room';
+import { DraftRoom, markdown, path, summary as summarize, type DraftDoc, type RoomStorage } from '../src/room';
 
 const ID = 'ABCDEF12-0000-4000-8000-000000000000';
 
@@ -96,5 +96,25 @@ describe('DraftRoom', () => {
 		expect(history.at(-1)?.message).toBe('Delete draft');
 		expect(room.at(before).deleted).toBeUndefined();
 		expect(await room.remove()).toBe(false);
+	});
+});
+
+describe('scalar strings', () => {
+	test('a draft whose id and type are scalar strings, as Android writes them, reads as plain strings', async () => {
+		const room = new DraftRoom(ID, memory());
+		const doc = Automerge.change(Automerge.init<DraftDoc>(), draft => {
+			draft.id = new Automerge.ImmutableString(ID);
+			draft.type = new Automerge.ImmutableString('article');
+			draft.title = 'Scalar fields';
+			draft.body = 'Body';
+			draft.meta = { slug: new Automerge.ImmutableString('scalar') } as never;
+		});
+		await room.merge(Automerge.save(doc));
+		const summary = summarize(room.doc, ID);
+		expect(summary.id).toBe(ID);
+		expect(summary.type).toBe('article');
+		expect(typeof summary.title).toBe('string');
+		expect(path(room.doc, ID, 'drafts')).toBe('drafts/scalar-fields-abcdef12.md');
+		expect(markdown(room.doc, ID)).toContain('type: article\ntitle: "Scalar fields"\nslug: "scalar"');
 	});
 });

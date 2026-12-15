@@ -5,7 +5,7 @@
 import { createGitHubStore } from '@otso/plugin-store-github';
 import type { ContentStore } from '@otso/core';
 import { workersSocketPair, upgraded, type NamespaceLike, type SocketLike, type SocketPairFactory, type StateLike } from './cloudflare';
-import { DraftRoom, markdown, path, summary, type DraftSummary, type RoomStorage } from './room';
+import { DraftRoom, markdown, path, str, summary, type DraftSummary, type RoomStorage } from './room';
 import { commitSnapshot, type Committed } from './snapshot';
 
 export interface HubEnv {
@@ -215,7 +215,7 @@ export class DraftRoomObject {
 				const next = await commitSnapshot(store, {
 					path: path(room.doc, room.id, this.env.GITHUB_FOLDER ?? 'drafts'),
 					markdown: markdown(room.doc, room.id),
-					title: room.doc.title ?? '',
+					title: str(room.doc.title),
 					deleted: room.doc.deleted === true
 				}, committed);
 				if (next) await this.ctx.storage.put('committed', next);
