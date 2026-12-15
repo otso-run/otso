@@ -92,13 +92,14 @@ struct Device {
     DraftHubSync sync;
     QMap<QString, Draft> drafts;
     QString open;
+    QSet<QString> refuse;   // drafts the app can't take changes to right now
     explicit Device(FakeHub &hub, const QString &token = "fixture-token")
         : client(&http, hub.url(), [token] { return token; }), store(dir.filePath("automerge")), sync(&client, &store) {}
 
     DraftHubSync::Result round() {
         std::optional<DraftHubSync::Result> result;
         sync.sync(drafts.values(), open, [this](const DraftHubSync::Change &c) {
-            if (c.id == open.toUpper()) return false;
+            if (c.id == open.toUpper() || refuse.contains(c.id)) return false;
             if (c.remove) drafts.remove(c.id);
             else if (c.replace) { drafts.remove(c.id); drafts[c.draft.id] = c.draft; }
             else drafts[c.id] = c.draft;
@@ -378,6 +379,33 @@ private slots:
         tablet.round();
         QCOMPARE(tablet.drafts.keys(), QStringList{older.id});
         QCOMPARE(tablet.drafts[older.id].content, QString("New words"));
+    }
+
+    void aCopyWhoseSaveWasRefusedIsNotMerged() {
+        FakeHub hub;
+        Device tablet(hub);
+        Draft older = article("Old words");
+        older.id = "ABCDEF12-0000-4000-8000-000000000001";
+        Draft newer = older;
+        newer.id = "ABCDEF12-0000-4000-8000-000000000002";
+        newer.content = "New words";
+        for (const auto &[d, at] : {std::pair{older, 1000}, std::pair{newer, 2000}}) {
+            auto doc = std::make_unique<DraftDoc>();
+            doc->write(d, at);
+            hub.docs[d.id] = std::move(doc);
+        }
+        tablet.sync.key = [](const QString &id) { return id; };   // copies not matched yet, as before this fix
+        tablet.round();
+        tablet.sync.key = [](const QString &id) { return id.left(8).toUpper(); };
+        Draft newest = newer;
+        newest.content = "Newest words";
+        hub.docs[newer.id]->write(newest, 3500);
+        // The tablet can't take the newer copy's change yet.
+        tablet.refuse << newer.id;
+        tablet.round();
+        QVERIFY(!hub.docs[newer.id]->isDeleted());
+        QCOMPARE(hub.docs[newer.id]->read(newer.id)->content, QString("Newest words"));
+        QCOMPARE(hub.docs[older.id]->read(older.id)->content, QString("Old words"));
     }
 
     void aCopyEditedElsewhereDuringTheRoundIsNotDeleted() {

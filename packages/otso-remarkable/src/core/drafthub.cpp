@@ -635,7 +635,8 @@ void DraftHubSync::finishLocal(std::shared_ptr<Round> round, const QString &id, 
             m_store->setBase(id, doc.save());
             round->latest[id] = *next;
             m_settled[id] = *next;
-        } else round->latest[id] = draft;
+        }
+        // A draft whose save was refused is left out of finding copies until the tablet has what the hub has.
     }
     round->index++;
     step(round);
