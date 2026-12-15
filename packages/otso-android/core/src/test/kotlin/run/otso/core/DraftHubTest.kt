@@ -190,6 +190,44 @@ class DraftHubTest {
         assertEquals(listOf("GET /v1/drafts"), hub.requests)
     }
 
+    @Test fun aCopyImportedFromTheSameFileTakesTheHubsDraftInstead() = blocking {
+        val hub = FakeHub()
+        // The iPhone sent its copy of a GitHub file; Android imported the same file under another id with the same 8-character start.
+        val iphone = device(hub)
+        val theirs = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Day one", attachments = emptyList())
+        iphone.sync(listOf(theirs))
+        val android = device(hub)
+        val mine = theirs.copy(id = "ABCDEF12-0000-4000-8000-0000000000AA", content = "Day one\nDay two")
+        val applied = mutableListOf<DraftHubSync.Change>()
+        val changes = android.sync(listOf(mine)) { applied += it; true }
+        val replace = applied.single() as DraftHubSync.Change.Replace
+        assertEquals(theirs.id, replace.draft.id)
+        assertEquals(mine.id, replace.previous.id)
+        assertEquals(listOf(mine.id), changes.removed)
+        // One draft on the hub. The hub's version stays; Android's was written into its history first.
+        assertEquals(setOf(theirs.id), hub.docs.keys)
+        assertEquals("Day one", DraftDocs.read(hub.docs[theirs.id]!!, theirs.id)!!.content)
+        // The next round has nothing left to settle.
+        assertEquals(DraftHubSync.Changes(emptyList(), emptyList()), android.sync(listOf(replace.draft)))
+    }
+
+    @Test fun copiesAlreadyOnTheHubBecomeOne() = blocking {
+        val hub = FakeHub()
+        // Two devices sent their copies of one GitHub file before they looked for copies.
+        val older = full.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Old words", attachments = emptyList())
+        val newer = older.copy(id = "ABCDEF12-0000-4000-8000-000000000002", content = "New words")
+        hub.docs[older.id] = Document().also { DraftDocs.write(it, older, now = 1000) }
+        hub.docs[newer.id] = Document().also { DraftDocs.write(it, newer, now = 2000) }
+        // A device that has both keeps the copy created first, with the newer copy's words.
+        val tablet = device(hub)
+        val both = tablet.sync(emptyList(), now = 3000).saved
+        val changes = tablet.sync(both, now = 4000)
+        assertEquals(listOf(newer.id), changes.removed)
+        assertEquals("New words", changes.saved.single { it.id == older.id }.content)
+        assertTrue(DraftDocs.isDeleted(hub.docs[newer.id]!!))
+        assertEquals("New words", DraftDocs.read(hub.docs[older.id]!!, older.id)!!.content)
+    }
+
     @Test fun deletionsReachEveryDeviceUnlessChangedSince() = blocking {
         val hub = FakeHub()
         val phone = device(hub)
@@ -255,7 +293,8 @@ class DraftHubTest {
         val phone = device(hub)
         val tablet = device(hub)
         val first = full.copy(content = "First")
-        val second = full.copy(id = "0A1B2C3D-0000-4000-8000-000000000002", content = "Second")
+        // Another file's draft: ids that start alike would be copies of one file.
+        val second = full.copy(id = "1A1B2C3D-0000-4000-8000-000000000002", content = "Second")
         phone.sync(listOf(first, second))
         val copies = tablet.sync(emptyList()).saved.associateBy { it.id }
         tablet.sync(listOf(copies.getValue(first.id).copy(content = "First, edited"), copies.getValue(second.id)))

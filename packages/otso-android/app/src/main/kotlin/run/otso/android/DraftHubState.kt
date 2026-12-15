@@ -143,6 +143,8 @@ class DraftHubState(
         when (change) {
             is DraftHubSync.Change.Save -> storage.drafts.save(change.draft)
             is DraftHubSync.Change.Remove -> storage.drafts.delete(change.previous.id)
+            // The same draft the hub has under another id: the hub's id takes over.
+            is DraftHubSync.Change.Replace -> { storage.drafts.save(change.draft); storage.drafts.delete(change.previous.id) }
         }
         pulled()
         return true

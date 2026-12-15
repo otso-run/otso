@@ -128,6 +128,8 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
         abstract val previous: Draft?
         data class Save(val draft: Draft, override val previous: Draft?) : Change() { override val id get() = draft.id }
         data class Remove(override val id: String, override val previous: Draft) : Change()
+        /** This device's copy of a draft the hub already has under another id: [previous] goes, [draft] takes its place. */
+        data class Replace(val draft: Draft, override val previous: Draft) : Change() { override val id get() = previous.id }
     }
 
     private val docs = mutableMapOf<String, Document>()
@@ -177,7 +179,7 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
         val saved = mutableListOf<Draft>()
         val removed = mutableListOf<String>()
         val pending = store.pendingDeletes()
-        val local = drafts.associateBy { it.id.uppercase() }
+        val local = drafts.associateBy { it.id.uppercase() }.toMutableMap()
 
         for (id in pending) {
             if (id in local) { store.setPendingDelete(id, false); continue }
@@ -187,10 +189,15 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             store.setPendingDelete(id, false)
             forget(id)
         }
-        val remote = hub.list().associateBy { it.id }
+        val remote = hub.list().associateBy { it.id.uppercase() }
+        // Drafts this round already settled by matching copies.
+        val handled = mutableSetOf<String>()
+        adoptCopies(local, remote, pending, open?.uppercase(), now, handled, saved, removed, apply)
+        // Each draft as this device now has it, for finding copies of one draft on the hub.
+        val latest = mutableMapOf<String, Draft>()
 
-        for ((id, draft) in local) {
-            if (id == open?.uppercase()) continue
+        for ((id, draft) in local.toSortedMap()) {
+            if (id == open?.uppercase() || id in handled) continue
             val doc = document(id)
             val before = synchronized(doc) { DraftDocs.heads(doc).toSet() }
             val wrote = absorb(id, doc, draft, now)
@@ -219,11 +226,14 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             if (same(next, draft) || apply(Change.Save(next, draft))) {
                 if (!same(next, draft)) saved += next
                 synchronized(doc) { store.setBase(id, doc.save()) }
-            }
+                latest[id] = next
+            } else latest[id] = draft
         }
 
-        for ((id, there) in remote) {
-            if (id in local || id == open?.uppercase() || id in pending || there.deleted) continue
+        mergeCopies(latest, remote, open?.uppercase(), now, saved, removed, apply)
+
+        for ((id, there) in remote.toSortedMap()) {
+            if (id in local || id in handled || id == open?.uppercase() || id in pending || there.deleted) continue
             val bytes = hub.document(id) ?: continue
             val fetched = runCatching { Document.load(bytes) }.getOrNull() ?: continue
             if (DraftDocs.isDeleted(fetched)) { fetched.free(); continue }
@@ -236,6 +246,94 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             if (apply(Change.Save(draft, null))) { saved += draft; synchronized(doc) { store.setBase(id, doc.save()) } }
         }
         Changes(saved, removed)
+    }
+
+    /**
+     * Before this device sends a draft the hub has never seen, it looks for the same draft already there: a copy that
+     * another device imported from the same file in a GitHub folder, so its id shares the first 8 characters. Such a
+     * draft takes the hub's id instead of becoming a second draft. When the two differ, the hub's version stays and
+     * this device's is written into the draft's history first, so neither is lost. (The iPhone app does the same.)
+     */
+    private suspend fun adoptCopies(
+        local: MutableMap<String, Draft>, remote: Map<String, DraftHub.Summary>, pending: Set<String>, open: String?, now: Long,
+        handled: MutableSet<String>, saved: MutableList<Draft>, removed: MutableList<String>, apply: suspend (Change) -> Boolean,
+    ) {
+        val candidates = remote.values.filter { !it.deleted && it.id.uppercase() !in local && it.id.uppercase() !in pending && it.id.uppercase() != open }
+            .groupBy { short(it.id) }.mapValues { it.value.toMutableList() }
+        for ((id, draft) in local.toSortedMap()) {
+            if (id == open || id in remote || store.synced(id) != null) continue
+            val options = candidates[short(id)]?.takeIf { it.isNotEmpty() } ?: continue
+            // Two copies with the same short id: the one with the same title first.
+            options.sortWith(compareBy({ if (it.title == draft.title) 0 else 1 }, { it.id.uppercase() }))
+            val targetId = options.removeAt(0).id.uppercase()
+            val bytes = hub.document(targetId) ?: continue
+            val fetched = runCatching { Document.load(bytes) }.getOrNull() ?: continue
+            val doc = document(targetId)
+            try { synchronized(doc) { doc.merge(fetched) } } finally { fetched.free() }
+            if (synchronized(doc) { DraftDocs.isDeleted(doc) }) continue
+            val mine = draft.copy(id = targetId)
+            val theirs = synchronized(doc) { DraftDocs.read(doc, targetId, mine) } ?: continue
+            if (DraftDocs.fingerprint(mine) != DraftDocs.fingerprint(theirs)) {
+                synchronized(doc) { DraftDocs.write(doc, mine, now); DraftDocs.write(doc, theirs, now) }
+                merge(targetId, doc)
+            }
+            keepDocument(targetId, doc)
+            val adopted = synchronized(doc) { DraftDocs.read(doc, targetId, mine) } ?: continue
+            // Either way neither id is sent or imported again this round; a refused change is tried on the next.
+            handled += id
+            handled += targetId
+            if (apply(Change.Replace(adopted, draft))) {
+                saved += adopted
+                removed += id
+                synchronized(doc) { store.setBase(targetId, doc.save()) }
+                forget(id)
+                local.remove(id)
+                local[targetId] = adopted
+            }
+        }
+    }
+
+    /**
+     * Copies of one draft that already reached the hub under different ids, as when devices that had imported the same
+     * file from a GitHub folder each sent their copy, become one. The copy created first stays (ties go to the smaller
+     * id, so every device picks the same one); when another copy was changed more recently, its version is written
+     * into the one that stays. The others are deleted, which keeps their history on the hub.
+     */
+    private suspend fun mergeCopies(
+        latest: Map<String, Draft>, remote: Map<String, DraftHub.Summary>, open: String?, now: Long,
+        saved: MutableList<Draft>, removed: MutableList<String>, apply: suspend (Change) -> Boolean,
+    ) {
+        val ids = latest.keys.filter { it in remote && it != open && !synchronized(document(it)) { DraftDocs.isDeleted(document(it)) } }
+        for (group in ids.groupBy(::short).values) {
+            if (group.size < 2) continue
+            val keeper = group.minWith(compareBy({ synchronized(document(it)) { DraftDocs.created(document(it)) } }, { it }))
+            var kept = latest[keeper] ?: continue
+            val keeperDoc = document(keeper)
+            for (other in group.sorted()) {
+                if (other == keeper) continue
+                val copy = latest[other] ?: continue
+                if (copy.kind != kept.kind) continue
+                val asKept = copy.copy(id = keeper, original = kept.original)
+                val newer = synchronized(document(other)) { DraftDocs.modified(document(other)) } > synchronized(keeperDoc) { DraftDocs.modified(keeperDoc) }
+                if (DraftDocs.fingerprint(asKept) != DraftDocs.fingerprint(kept) && newer) {
+                    synchronized(keeperDoc) { DraftDocs.write(keeperDoc, asKept, now) }
+                    merge(keeper, keeperDoc)
+                    keepDocument(keeper, keeperDoc)
+                    val next = synchronized(keeperDoc) { DraftDocs.read(keeperDoc, keeper, kept) } ?: continue
+                    // The copy only goes once the one that stays holds its version.
+                    if (!apply(Change.Save(next, kept))) continue
+                    saved += next
+                    synchronized(keeperDoc) { store.setBase(keeper, keeperDoc.save()) }
+                    kept = next
+                }
+                if (!apply(Change.Remove(other, copy))) continue
+                removed += other
+                store.setPendingDelete(other, true)
+                hub.delete(other)
+                store.setPendingDelete(other, false)
+                forget(other)
+            }
+        }
     }
 
     /** Writes this device's copy into the document as edits against [DraftDocStore.base]. Returns true if it changed anything. */
@@ -269,6 +367,14 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
         val bytes = synchronized(doc) { doc.save() }
         val merged = Document.load(hub.merge(id, bytes))
         try { synchronized(doc) { doc.merge(merged) } } finally { merged.free() }
+    }
+
+    companion object {
+        /**
+         * The 8 characters of an id that name a draft's file in a GitHub folder (`<title>-<8>.md`). A draft imported
+         * from the folder gets an id that starts with them, so every device's copy of one file shares them.
+         */
+        fun short(id: String): String = id.uppercase().take(8)
     }
 
     /** True when both hold the same draft, ignoring when each was last saved. */
