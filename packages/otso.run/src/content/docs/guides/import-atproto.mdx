@@ -1,0 +1,42 @@
+---
+title: Sync an AT Protocol repo
+description: Archive your whole atproto repository, every app's records and their images, and keep it current.
+sidebar:
+  order: 8
+---
+
+```bash
+otso auth atproto     # asks for your handle; nothing to sign in to
+otso sync atproto
+```
+
+Every app on the AT Protocol (Bluesky, Tangled, Leaflet, standard.site and the rest) writes your records into one repository on your PDS, and the PDS serves that repository publicly. The `atproto` source downloads it whole, so you get every collection, not only Bluesky's.
+
+## What comes in
+
+- **The repository itself**, as the CAR file your PDS exports, kept in `<sources-dir>/atproto/repo/` with the DID document it was fetched under.
+- **Every record**, in a `records` table (searchable text pulled out of posts, documents and anything else with words in it) and in one table per collection, such as `app.bsky.feed.post` or `site.standard.document`, with a column per field.
+- **Blobs**: the images and video your records point at, in `<sources-dir>/atproto/blobs/`, each checked against its CID.
+
+A sync first asks the PDS for its latest revision and stops there if nothing changed. A record you delete stays in the database with `deleted_at` set and drops out of search.
+
+If you also sync the `bluesky` source, your Bluesky posts show up under both. The Bluesky source adds bookmarks and the text of posts you liked; this one adds everything else.
+
+## Replies, quotes and likes from other people
+
+Those live in other people's repositories, not yours. Otso can collect them from [Constellation](https://constellation.microcosm.blue), a public index of links between atproto records:
+
+```bash
+otso config set atproto-backlinks on
+otso sync atproto
+```
+
+They land in a `backlinks` table; replies and quotes are searchable with their text and author. Each sync checks your records from the last 30 days and any new ones; `otso sync atproto --full` checks all of them again.
+
+## Keeping it current
+
+```bash
+otso watch atproto
+```
+
+This runs a sync, then follows your commits on [Jetstream](https://bsky.network/docs/jetstream) and writes them every minute (`--interval` to change that). If it stops, the next start replays what it missed from the last day, and the opening sync's revision check catches anything older. Set `OTSO_JETSTREAM_URL` to use another Jetstream instance.

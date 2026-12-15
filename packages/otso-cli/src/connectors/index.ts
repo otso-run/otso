@@ -7,6 +7,7 @@ import { lastfm } from './lastfm.js';
 import { github } from './github.js';
 import { mastodon } from './mastodon.js';
 import { bluesky } from './bluesky.js';
+import { atproto } from './atproto/index.js';
 import { foursquare } from './foursquare.js';
 import { notion } from './notion.js';
 import { todoist } from './todoist.js';
@@ -58,6 +59,7 @@ export const CONNECTORS: Connector[] = [
   github,
   mastodon,
   bluesky,
+  atproto,
   foursquare,
   notion,
   todoist,

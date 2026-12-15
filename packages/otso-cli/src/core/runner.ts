@@ -159,6 +159,30 @@ export async function runSync(id: string, opts: { full?: boolean; log?: Log } = 
 }
 
 /**
+ * Open a source's database the way a sync does (lock, staging on a share),
+ * for writers outside a sync such as `otso watch`. Throws SourceBusyError
+ * while another run holds it.
+ */
+export async function withSourceStore<T>(
+  id: string,
+  fn: (store: ChronicleStore, ctx: { credentials: Credentials; sourceDir: string }) => Promise<T>
+): Promise<T> {
+  const connector = requireConnector(id);
+  const credentials = connector.auth ? ((await loadCredentials(id)) ?? {}) : {};
+  assertSourcesDirMounted(getSourcesDir());
+  const target = await syncTarget(connector);
+  return withLocalStaging(storePath(target.dbPath), async (path) => {
+    const store = ChronicleStore.open(path);
+    try {
+      prepare(store, connector);
+      return await fn(store, { credentials, sourceDir: join(getSourcesDir(), target.dbPath.split('/')[0]) });
+    } finally {
+      store.close();
+    }
+  });
+}
+
+/**
  * Before per-device sources, every Mac wrote browser history into one shared
  * <id>/ source. Whatever this Mac's sync just stored is this Mac's, so take
  * those rows out of the shared source; what's left there is history no Mac
