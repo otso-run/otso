@@ -440,8 +440,11 @@ void DraftHubSync::adopt(std::shared_ptr<Round> round) {
             next();
         };
         if (DraftDocs::fingerprint(mine) == DraftDocs::fingerprint(*theirs)) { finish(headSet(*fetched)); return; }
+        // The hub's version goes back with its own change time: adopting it changes no words, so it mustn't look
+        // newer than other copies of the same draft.
+        const qint64 theirsModified = doc.modified();
         doc.write(mine, round->now);
-        doc.write(*theirs, round->now);
+        doc.write(*theirs, theirsModified);
         m_hub->merge(target, doc.save(), [this, round, target, finish, fail](QByteArray reply, std::optional<HubProblem> problem) {
             if (m_cancelled) { round->done(round->result); return; }
             if (problem) { fail(*problem); return; }
@@ -465,6 +468,7 @@ void DraftHubSync::groupCopies(std::shared_ptr<Round> round) {
     for (auto g = groups.begin(); g != groups.end(); ++g) {
         if (g->size() < 2) continue;
         auto rank = [&](const QString &id) { return std::make_tuple(shortId(id) == g.key() ? 0 : 1, document(id).created(), id); };
+        auto version = [&](const QString &id) { return document(id).modified(); };
         QString keeper = g->first();
         for (const QString &id : *g) if (rank(id) < rank(keeper)) keeper = id;
         QStringList others;
@@ -474,8 +478,8 @@ void DraftHubSync::groupCopies(std::shared_ptr<Round> round) {
         // that stays makes it the newest.
         QString newest;
         for (const QString &id : others)
-            if (newest.isEmpty() || std::make_pair(document(id).modified(), id) > std::make_pair(document(newest).modified(), newest)) newest = id;
-        if (!newest.isEmpty() && document(newest).modified() > document(keeper).modified()) round->copies << Round::CopyStep{keeper, newest, true, others};
+            if (newest.isEmpty() || std::make_pair(version(id), id) > std::make_pair(version(newest), newest)) newest = id;
+        if (!newest.isEmpty() && version(newest) > version(keeper)) round->copies << Round::CopyStep{keeper, newest, true, others};
         for (const QString &other : others) round->copies << Round::CopyStep{keeper, other, false, others};
     }
 }
@@ -544,18 +548,19 @@ void DraftHubSync::mergeCopy(std::shared_ptr<Round> round) {
     for (const Attachment &a : kept.attachments) ids << a.id;
     for (const QString &id : step.group)
         for (const Attachment &a : round->latest[id].attachments) if (!ids.contains(a.id)) { ids << a.id; local.attachments << a; }
-    const qint64 copyModified = document(other).modified();
     // Another device may be making these copies one right now: with the hub's latest copy that stays, its change
     // time shows when the newest words are already in it, so they aren't written in twice.
-    m_hub->document(keeper, [this, round, keeper, kept, local, asKept, copyModified, next, fail](QByteArray bytes, std::optional<HubProblem> problem) {
+    m_hub->document(keeper, [this, round, keeper, kept, local, asKept, next, fail](QByteArray bytes, std::optional<HubProblem> problem) {
         if (m_cancelled) { round->done(round->result); return; }
         if (problem) { fail(*problem); return; }
         DraftDoc &keeperDoc = document(keeper);
         std::optional<DraftDoc> fresh = DraftDoc::load(bytes);
+        bool moved = false;
         if (fresh) {
             const QStringList before = keeperDoc.heads();
             keeperDoc.merge(*fresh);
-            if (keeperDoc.heads() != before && !keeperDoc.isDeleted()) {
+            moved = keeperDoc.heads() != before;
+            if (moved && !keeperDoc.isDeleted()) {
                 // The hub's copy moved on since this round read it: the tablet takes it before going further.
                 std::optional<Draft> refreshed = keeperDoc.read(keeper, &kept);
                 if (!refreshed || !round->apply(Change{false, keeper, *refreshed, kept})) { round->blocked << keeper; next(); return; }
@@ -568,7 +573,9 @@ void DraftHubSync::mergeCopy(std::shared_ptr<Round> round) {
                 round->latest[keeper] = *refreshed;
             }
         }
-        if (keeperDoc.isDeleted() || keeperDoc.modified() >= copyModified) { next(); return; }
+        // Another device already wrote these words into it: they aren't written in twice.
+        if (keeperDoc.isDeleted()) { next(); return; }
+        if (moved) if (std::optional<Draft> now = keeperDoc.read(keeper); now && DraftDocs::fingerprint(*now) == DraftDocs::fingerprint(asKept)) { next(); return; }
         const Draft keptNow = round->latest[keeper];
         keeperDoc.write(asKept, round->now);
         m_hub->merge(keeper, keeperDoc.save(), [this, round, keeper, kept = keptNow, local, next, fail](QByteArray reply, std::optional<HubProblem> problem) {

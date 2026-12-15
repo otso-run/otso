@@ -267,6 +267,31 @@ private slots:
         QCOMPARE(tablet.drafts[older.id].attachments[0].path, pic.path);
     }
 
+    // The tablet's own copy adopts the older of two hub copies in the same round that makes them one.
+    void adoptingTheOlderCopyFirstStillKeepsTheNewestWords() {
+        FakeHub hub;
+        Device tablet(hub);
+        Draft older = article("Old words");
+        older.id = "ABCDEF12-0000-4000-8000-000000000001";
+        Draft newer = older;
+        newer.id = "ABCDEF12-0000-4000-8000-000000000002";
+        newer.content = "New words";
+        for (const auto &[d, at] : {std::pair{older, 1000}, std::pair{newer, 2000}}) {
+            auto doc = std::make_unique<DraftDoc>();
+            doc->write(d, at);
+            hub.docs[d.id] = std::move(doc);
+        }
+        Draft mine = older;
+        mine.id = "9F9F9F9F-0000-4000-8000-0000000000AA";
+        mine.content = "Tablet words";
+        tablet.drafts[mine.id] = mine;
+        tablet.sync.key = [](const QString &id) { return id.startsWith("9F9F9F9F") ? QString("ABCDEF12") : id.left(8); };
+        tablet.round();
+        tablet.round();
+        QCOMPARE(tablet.drafts.keys(), QStringList{older.id});
+        QCOMPARE(tablet.drafts[older.id].content, QString("New words"));
+    }
+
     void aCopyEditedElsewhereDuringTheRoundIsNotDeleted() {
         FakeHub hub;
         Device tablet(hub);
