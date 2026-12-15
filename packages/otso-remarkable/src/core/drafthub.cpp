@@ -590,8 +590,8 @@ void DraftHubSync::mergeCopy(std::shared_ptr<Round> round) {
                 round->latest[keeper] = *refreshed;
             }
         }
-        // Another device already wrote these words into it: they aren't written in twice.
-        if (keeperDoc.isDeleted()) { next(); return; }
+        // Deleted on another device meanwhile: the copies are left for the next round, so none goes unseen.
+        if (keeperDoc.isDeleted()) { round->blocked << keeper; next(); return; }
         // Otherwise the copy that stays changed on another device after this round picked the newest words: the
         // copies are left for the next round, which compares their times again, so that change isn't written over.
         if (moved) {
