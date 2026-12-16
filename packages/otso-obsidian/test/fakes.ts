@@ -5,7 +5,7 @@
 import * as Automerge from '@automerge/automerge';
 import { DraftRoom, type RoomStorage } from '@otso/drafts-hub';
 import { summary } from '../../otso-drafts-hub/src/room';
-import { SyncEngine, type DocStore, type EngineState, type Notes } from '../src/engine';
+import { SyncEngine, type DocStore, type EngineOptions, type EngineState, type Notes } from '../src/engine';
 import { HubClient, type Http, type Socket } from '../src/hub';
 
 function memory(): RoomStorage {
@@ -76,15 +76,31 @@ export class FakeHub {
 		const peer = `peer-${++this.peer}`;
 		const room = this.room(id);
 		const later = (work: () => unknown) => { const p = Promise.resolve().then(work); this.pending.push(p); };
+		const others = () => [...this.sockets.entries()].filter(([other, info]) => other !== socket && info.id === id && other.readyState === 1);
+		const relay = (text: string) => { for (const [other] of others()) later(() => other.readyState === 1 && other.emit('message', text)); };
 		later(() => {
 			socket.readyState = 1;
 			room.connect(peer, message => later(() => socket.readyState === 1 && socket.emit('message', message.slice().buffer)));
 			socket.emit('open');
+			for (const [, info] of others()) if (info.presence) later(() => socket.emit('message', info.presence));
 		});
-		socket.onSend = data => later(() => room.receive(peer, data as Uint8Array));
-		socket.onClose = () => room.disconnect(peer);
+		this.sockets.set(socket, { id, presence: '' });
+		// Text frames are presence, as on the hub: tagged with the socket's peer and relayed.
+		socket.onSend = data => later(() => {
+			if (typeof data !== 'string') return room.receive(peer, data);
+			const frame = JSON.stringify({ ...JSON.parse(data), peer });
+			this.sockets.get(socket)!.presence = frame;
+			relay(frame);
+		});
+		socket.onClose = () => {
+			room.disconnect(peer);
+			this.sockets.delete(socket);
+			relay(JSON.stringify({ type: 'presence', peer, gone: true }));
+		};
 		return socket;
 	};
+
+	private sockets = new Map<FakeSocket, { id: string; presence: string }>();
 
 	/** Waits until every message in flight has been delivered. */
 	async settle(): Promise<void> {
@@ -126,13 +142,13 @@ let counter = 0;
 /** Ids like the apps' uppercase UUIDs, predictable in tests. */
 export const nextId = () => `${(++counter).toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`.toUpperCase();
 
-export function device(hub: FakeHub, folder = 'Drafts', token = 'good') {
+export function device(hub: FakeHub, folder = 'Drafts', token = 'good', extra: Partial<EngineOptions> = {}) {
 	const notes = new MemoryNotes();
 	const docs = new MemoryDocs();
 	const state: EngineState = { paths: {}, synced: {} };
 	const logs: string[] = [];
 	const client = new HubClient('https://hub.example.com', () => token, hub.http, hub.socket);
-	const engine = new SyncEngine({ folder, notes, docs, hub: client, state, saveState: () => {}, newId: nextId, log: (message, error) => logs.push(error ? `${message} ${error} ${(error as Error).stack}` : message) });
+	const engine = new SyncEngine({ folder, notes, docs, hub: client, state, saveState: () => {}, newId: nextId, log: (message, error) => logs.push(error ? `${message} ${error} ${(error as Error).stack}` : message), ...extra });
 	return { notes, docs, state, engine, logs };
 }
 

@@ -3,11 +3,13 @@
  * other Otso apps through the drafts hub (live while a note is open), show up in a Base, and
  * post to your website with Micropub.
  */
+import type { EditorView } from '@codemirror/view';
 import {
-	App, FuzzySuggestModal, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, TFile, TFolder,
+	App, FuzzySuggestModal, MarkdownView, Notice, Platform, Plugin, PluginSettingTab, Setting, TFile, TFolder,
 	normalizePath, requestUrl, type ObsidianProtocolData, type RequestUrlParam
 } from 'obsidian';
 import { draftsBase } from './base';
+import { cursorExtension, showCursors } from './cursors';
 import { SyncEngine, type DocStore, type EngineState, type Notes } from './engine';
 import { HubClient, HubError, type DraftSummary, type Http as HubHttp, type Socket } from './hub';
 import {
@@ -27,18 +29,24 @@ interface Settings {
 	afterPublish: 'move' | 'trash';
 	publishedFolder: string;
 	markdown: boolean;
+	/** The name beside this device's caret in the other apps; empty keeps the caret to itself. */
+	deviceName: string;
+	cursors: boolean;
 }
 
 interface Data { settings: Settings; state: EngineState; pending?: PendingSignIn }
 
 const DEFAULTS: Settings = {
 	me: '', micropub: '', scope: '', hub: '', folder: 'Otso Drafts', sync: true, live: true,
-	afterPublish: 'move', publishedFolder: 'Otso Published', markdown: true
+	afterPublish: 'move', publishedFolder: 'Otso Published', markdown: true,
+	deviceName: Platform.isMobile ? 'Obsidian on mobile' : 'Obsidian', cursors: true
 };
 const SECRET = 'otso-token';
 const EDIT_DELAY = 400;
 const SAVE_DELAY = 1500;
 const FULL_SYNC_EVERY = 5 * 60_000;
+/** How long the caret rests before it is sent, so a held arrow key sends one frame, not dozens. */
+const CARET_DELAY = 80;
 
 /** `requestUrl` (not held to CORS, and on mobile too) in the shape the sync and Micropub code use. */
 async function request(params: { url: string; method: string; headers: Record<string, string>; body?: ArrayBuffer | string }) {
@@ -74,6 +82,8 @@ export default class OtsoPlugin extends Plugin {
 	private status!: HTMLElement;
 	private saving: number | null = null;
 	private stopped = false;
+	private editors = new Set<EditorView>();
+	private caretTimer: number | null = null;
 
 	async onload(): Promise<void> {
 		const saved = (await this.loadData()) as Partial<Data> | null;
@@ -103,6 +113,9 @@ export default class OtsoPlugin extends Plugin {
 			if (!(file instanceof TFile) || !this.isDraft(file)) return;
 			menu.addItem(item => item.setTitle('Publish with Otso').setIcon('send').onClick(() => { void this.publishFile(file); }));
 		}));
+
+		// Other devices' carets in the editor, and this device's sent as it moves.
+		this.registerEditorExtension(cursorExtension(this.editors, (path, offset) => this.caretMoved(path, offset)));
 
 		this.app.workspace.onLayoutReady(() => { void this.start(); });
 	}
@@ -187,7 +200,9 @@ export default class OtsoPlugin extends Plugin {
 		this.engine = new SyncEngine({
 			folder: this.folder(), notes: this.notes(), docs: this.docStore(), hub,
 			state: this.data.state, saveState: state => { this.data.state = state; this.saveSoon(); },
-			log: (message, error) => { console.warn('Otso:', message, error ?? ''); }
+			log: (message, error) => { console.warn('Otso:', message, error ?? ''); },
+			deviceName: () => (this.settings.cursors ? this.settings.deviceName.trim() : ''),
+			onCursors: (path, cursors) => showCursors(this.editors, path, this.settings.cursors ? cursors : [])
 		});
 		this.watchVault();
 		await this.syncNow(false);
@@ -203,6 +218,8 @@ export default class OtsoPlugin extends Plugin {
 		if (this.eventsTimer !== null) window.clearTimeout(this.eventsTimer);
 		this.events?.close();
 		this.events = null;
+		if (this.caretTimer !== null) window.clearTimeout(this.caretTimer);
+		this.caretTimer = null;
 		for (const timer of this.timers.values()) window.clearTimeout(timer);
 		this.timers.clear();
 	}
@@ -275,6 +292,15 @@ export default class OtsoPlugin extends Plugin {
 		this.registerEvent(this.app.workspace.on('editor-change', (_editor, info) => {
 			if (info.file) changed(info.file.path, this.engine?.isLive(info.file.path) ? EDIT_DELAY / 2 : EDIT_DELAY * 3);
 		}));
+	}
+
+	private caretMoved(path: string, offset: number): void {
+		if (!this.settings.cursors || !this.engine?.isLive(path)) return;
+		if (this.caretTimer !== null) window.clearTimeout(this.caretTimer);
+		this.caretTimer = window.setTimeout(() => {
+			this.caretTimer = null;
+			void this.engine?.moveCaret(path, offset).catch(error => console.warn('Otso:', error));
+		}, CARET_DELAY);
 	}
 
 	private reportSyncError(error: unknown): void {
@@ -482,6 +508,14 @@ class OtsoSettingTab extends PluginSettingTab {
 			.setName('Live editing')
 			.setDesc('While a draft is open, edits from other devices appear as they are typed.')
 			.addToggle(toggle => toggle.setValue(plugin.settings.live).onChange(async value => { plugin.settings.live = value; await plugin.save(); }));
+		new Setting(containerEl)
+			.setName('Show cursors')
+			.setDesc('While a draft is open live, see where your other devices are typing, and show them where you are.')
+			.addToggle(toggle => toggle.setValue(plugin.settings.cursors).onChange(async value => { plugin.settings.cursors = value; await plugin.save(); }));
+		new Setting(containerEl)
+			.setName('Name on your cursor')
+			.setDesc('Shown beside your cursor in the other apps, so you can tell this device apart.')
+			.addText(text => text.setPlaceholder('Obsidian').setValue(plugin.settings.deviceName).onChange(async value => { plugin.settings.deviceName = value.trim() || DEFAULTS.deviceName; await plugin.save(); }));
 		new Setting(containerEl)
 			.addButton(button => button.setButtonText('Apply and sync now').setCta().onClick(async () => { await plugin.restart(); await plugin.syncNow(true); }))
 			.addButton(button => button.setButtonText('Create drafts Base').onClick(() => { void plugin.createBase(); }));
