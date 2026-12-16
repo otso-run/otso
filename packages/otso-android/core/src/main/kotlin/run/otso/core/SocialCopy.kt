@@ -219,14 +219,12 @@ object SocialText {
         return "$base/2026/12/01/${"x".repeat(24)}/"
     }
 
-    internal fun graphemes(text: String): Int {
-        if (text.isEmpty()) return 0
-        val it = BreakIterator.getCharacterInstance(Locale.ROOT)
-        it.setText(text)
-        var n = 0
-        while (it.next() != BreakIterator.DONE) n++
-        return n
-    }
+    /**
+     * Characters as people see them (extended grapheme clusters), so 👋🏽 counts as one. `\X` follows Unicode's
+     * rules on every JDK and on Android; BreakIterator splits emoji modifiers on Java 17.
+     */
+    private val grapheme = Regex("\\X")
+    internal fun graphemes(text: String): Int = if (text.isEmpty()) 0 else grapheme.findAll(text).count()
 }
 
 /** How a draft's social text is counted: each network's limit, and the link back the server adds. */
@@ -339,16 +337,11 @@ object ThreadSplitter {
     /** A word longer than a post, cut by characters. */
     private fun hardSplit(text: String, fits: (String) -> Boolean): List<String> {
         val posts = mutableListOf<String>()
-        val it = BreakIterator.getCharacterInstance(Locale.ROOT)
-        it.setText(text)
         var current = ""
-        var start = it.first()
-        var end = it.next()
-        while (end != BreakIterator.DONE) {
-            val character = text.substring(start, end)
+        for (match in Regex("\\X").findAll(text)) {
+            val character = match.value
             if (fits(current + character)) current += character
             else { if (current.isNotEmpty()) posts += current; current = character }
-            start = end; end = it.next()
         }
         if (current.isNotEmpty()) posts += current
         return posts
