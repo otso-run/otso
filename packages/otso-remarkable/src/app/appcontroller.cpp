@@ -747,7 +747,11 @@ void AppController::setField(const QString &path, const QVariant &value) {
     else if (path == "target") d.target = s;
     else if (path == "tags") d.tags = s;
     else if (path == "slug") d.slug = s;
-    else if (path == "visibility") { d.visibility = s; structural = true; }
+    else if (path == "visibility") {
+        d.visibility = s; structural = true;
+        // Copies only go with public posts.
+        if (!s.isEmpty() && s != "public") d.syndication.clear();
+    }
     else if (path == "channel") { d.channel = s; structural = true; }
     else if (path == "location") d.location = s;
     else if (path == "published") d.published = s;
@@ -1211,7 +1215,10 @@ void AppController::setSocial(const QString &uid, const QStringList &posts) {
     if (!m_current) return;
     SocialCopy c = m_current->socialCopy.value_or(SocialCopy());
     c.set(posts, uid);
-    m_current->socialCopy = c.isEmpty() ? std::nullopt : std::optional<SocialCopy>(c);
+    // Empty text with the default options is no copy at all; a chosen option (text for each network,
+    // no link back) is kept even before anything is written.
+    const bool defaults = !c.separate && c.linkBack;
+    m_current->socialCopy = c.isEmpty() && defaults ? std::nullopt : std::optional<SocialCopy>(c);
     m_autosave.start();
 }
 
@@ -1231,7 +1238,7 @@ QVariantList AppController::socialCounts(const QString &uid, const QStringList &
     const auto s = serviceFor(uid);
     if (!s) return out;
     const int limit = Social::limit(*s, m_config.thread);
-    const bool linking = !m_current || m_current->socialCopy.value_or(SocialCopy()).linkBack;
+    const bool linking = (!m_current || m_current->socialCopy.value_or(SocialCopy()).linkBack) && m_config.thread && !m_config.thread->linkPlaceholder.isEmpty();
     for (int i = 0; i < posts.size(); ++i) {
         const bool last = i == posts.size() - 1;
         const int n = last && linking ? Social::countLinking(posts[i], *s, likelyLink()) : Social::count(posts[i], *s);
@@ -1246,12 +1253,79 @@ int AppController::defaultSocialCount(const QString &uid) const {
     return Social::defaultCount(m_current->title, m_current->content, likelyLink(), *s);
 }
 
+QVariantMap AppController::socialSummary() const {
+    QVariantList networks;
+    if (!m_current) return {{"networks", networks}};
+    const SocialCopy copy = m_current->socialCopy.value_or(SocialCopy());
+    const bool linking = copy.linkBack && m_config.thread && !m_config.thread->linkPlaceholder.isEmpty();
+    bool shortened = false;
+    for (const QVariant &v : socialTargets()) {
+        const QVariantMap t = v.toMap();
+        const auto s = serviceFor(t["uid"].toString());
+        if (!s) continue;
+        const int limit = Social::limit(*s, m_config.thread);
+        const int site = Social::defaultCount(m_current->title, m_current->isHTML ? HTML::text(m_current->content) : m_current->content, likelyLink(), *s);
+        if (site > limit) shortened = true;
+        int count = site;
+        if (const auto posts = SocialCopy::written(copy.posts(t["uid"].toString()))) {
+            count = 0;
+            for (int i = 0; i < posts->size(); ++i) {
+                const QString &p = (*posts)[i];
+                count = qMax(count, linking && i == posts->size() - 1 ? Social::countLinking(p, *s, likelyLink()) : Social::count(p, *s));
+            }
+        }
+        networks << QVariantMap{{"uid", t["uid"]}, {"name", t["name"]}, {"count", count}, {"limit", limit}, {"over", count > limit}};
+    }
+    QString note, action;
+    if (!copy.isEmpty()) {
+        action = "Edit";
+        const auto shared = SocialCopy::written(copy.shared);
+        note = copy.separate ? "Written for each network." : shared && shared->size() > 1 ? QString("A thread of %1 posts.").arg(shared->size()) : "Your own text.";
+    } else {
+        action = shortened ? "Write a thread" : "Customize";
+        if (shortened) note = "Too long for one post: your site will shorten it with a link back, or write a thread.";
+    }
+    return {{"networks", networks}, {"note", note}, {"action", action}, {"written", !copy.isEmpty()}};
+}
+
+QVariantMap AppController::socialOptions() const {
+    const ThreadSupport t = m_config.thread.value_or(ThreadSupport());
+    QStringList uids;
+    for (const QVariant &v : socialTargets()) uids << v.toMap()["uid"].toString();
+    QString source;
+    if (m_current) {
+        QStringList parts;
+        for (const QString &p : {m_current->title.trimmed(), (m_current->isHTML ? HTML::text(m_current->content) : m_current->content).trimmed()})
+            if (!p.isEmpty()) parts << p;
+        source = parts.join("\n\n");
+    }
+    return {{"maxPosts", t.maxPosts}, {"linkBack", m_config.thread && !t.linkPlaceholder.isEmpty()},
+            {"separates", uids.size() > 1 && m_config.thread && t.separates(uids)}, {"source", source}};
+}
+
+void AppController::resetSocial() {
+    if (!m_current) return;
+    m_current->socialCopy.reset();
+    m_autosave.start();
+    emit draftChanged();
+}
+
+// Splits text into posts that fit every network the thread goes to (one network's uid, or "" for all chosen),
+// keeping room in the last post for the link back when the site adds one.
 QStringList AppController::splitSocial(const QString &uid, const QString &text) const {
-    const auto s = serviceFor(uid);
-    if (!s) return {text};
-    const int limit = Social::limit(*s, m_config.thread);
-    const SocialService service = *s;
-    return Social::split(text, [limit, service](const QString &t) { return Social::count(t, service) <= limit; }, likelyLink());
+    QList<std::pair<SocialService, int>> nets;
+    for (const QVariant &v : socialTargets()) {
+        const QString u = v.toMap()["uid"].toString();
+        if (!uid.isEmpty() && u != uid) continue;
+        if (const auto s = serviceFor(u)) nets << std::make_pair(*s, Social::limit(*s, m_config.thread));
+    }
+    if (nets.isEmpty()) return {text};
+    const bool linking = m_current && m_current->socialCopy.value_or(SocialCopy()).linkBack && m_config.thread && !m_config.thread->linkPlaceholder.isEmpty();
+    const QStringList posts = Social::split(text, [nets](const QString &t) {
+        for (const auto &n : nets) if (Social::count(t, n.first) > n.second) return false;
+        return true;
+    }, linking ? likelyLink() : QString());
+    return posts.isEmpty() ? QStringList{QString()} : posts;
 }
 
 QString AppController::socialProblem() const {

@@ -122,7 +122,6 @@ Page {
     readonly property bool hasContent: !has(["like", "repost", "weight", "exercise", "itinerary"])
 
     actions: [
-        Btn { visible: App.socialTargets().length > 0 || (d.syndication || []).length > 0; icon: "social"; name: "Social text"; onClicked: nav.show("Social") },
         Btn { icon: "details"; name: "Details"; onClicked: nav.show("Details") },
         Btn {
             id: sendBtn
@@ -222,6 +221,7 @@ Page {
             label: k === "event" ? "Event name" : k === "bookmark" ? "Title (optional)" : "Title"
             text: d.title || ""
             path: "title"
+            onEdited: publishBar.typed()
         }
         Field {
             id: target
@@ -346,6 +346,7 @@ Page {
             { op: "hr", label: "Divider", keys: "hr rule line horizontal" }, { op: "codeblock", label: "Code block", keys: "pre fence" }
         ].concat(d.takesDrawings === true ? [{ op: "draw", label: "Drawing", keys: "picture image sketch" }] : [])
         onCommand: (op) => root.slashCommand(op)
+        onEdited: publishBar.typed()
     }
 
     Column {
@@ -353,6 +354,7 @@ Page {
         width: parent.width
         spacing: Theme.gap
         visible: !root.focusMode
+        PublishBar { id: publishBar; width: parent.width; nav: root.nav; visible: !App.loadingPost }
         Text {
             width: parent.width
             visible: root.error !== ""

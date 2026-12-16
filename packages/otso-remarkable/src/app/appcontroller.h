@@ -200,6 +200,14 @@ public:
     Q_INVOKABLE int defaultSocialCount(const QString &uid) const;
     Q_INVOKABLE QStringList splitSocial(const QString &uid, const QString &text) const;
     Q_INVOKABLE QString socialProblem() const;
+    // For the composer, under the network buttons: each chosen network's count against its limit (the
+    // site's own text, or the longest written post), a short note, and the label of the button that opens
+    // the social text.
+    Q_INVOKABLE QVariantMap socialSummary() const;
+    // What the site's thread support allows: maxPosts, linkBack (the site fills in a link to the post),
+    // separates (each chosen network can have its own text), and the post's own text to start a thread from.
+    Q_INVOKABLE QVariantMap socialOptions() const;
+    Q_INVOKABLE void resetSocial();
 
     // Queue
     Q_INVOKABLE void sendNow();

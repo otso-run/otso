@@ -273,7 +273,7 @@ Column {
         }
         Text {
             x: root.frameless ? 0 : 16; y: x; width: parent.width - 2 * x
-            visible: edit.text === ""
+            visible: edit.length === 0
             text: root.placeholder
             wrapMode: Text.Wrap
             font: edit.font
