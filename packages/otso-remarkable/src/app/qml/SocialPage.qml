@@ -31,7 +31,9 @@ Page {
               + (root.options.linkBack ? " Your site adds the link back when it posts." : "")
         font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
     }
-    Row {
+    Flow {
+        // Wraps: in portrait the three controls don't fit on one line.
+        width: parent.width
         spacing: Theme.gap * 2
         visible: root.targets.length > 0
         // Each network's own text, when the site takes one for each (both ways, every network starts from what was showing).
