@@ -114,13 +114,15 @@ Page {
                         text: editor.posts[i]
                         onEdited: (t) => editor.replace(i, 1, [t])
                     }
-                    Row {
+                    Flow {
+                        // Wraps, so Remove stays on screen next to a long count in portrait.
+                        width: parent.width
                         spacing: Theme.gap
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: editor.countText(i); font.family: Theme.sans; font.pixelSize: Theme.small; font.bold: text.indexOf("too long") >= 0 }
+                        Text { height: removeBtn.height; verticalAlignment: Text.AlignVCenter; text: editor.countText(i); font.family: Theme.sans; font.pixelSize: Theme.small; font.bold: text.indexOf("too long") >= 0 }
                         Btn { small: true; visible: i > 0; text: "Join with previous"; onClicked: editor.join(i) }
                         Btn { small: true; visible: editor.posts.length > 1 && editor.posts.length < root.options.maxPosts; text: "Insert after"
                               onClicked: editor.replace(i + 1, 0, [""]) }
-                        Btn { small: true; visible: editor.posts.length > 1; text: "Remove"
+                        Btn { id: removeBtn; small: true; visible: editor.posts.length > 1; text: "Remove"
                               onClicked: editor.replace(i, 1, []) }
                     }
                     Text {
@@ -130,7 +132,8 @@ Page {
                     }
                 }
             }
-            Row {
+            Flow {
+                width: parent.width
                 spacing: Theme.gap
                 Btn { small: true; visible: App.threads; text: "Add post"
                       enabled: editor.posts.length < root.options.maxPosts && editor.posts[editor.posts.length - 1].trim() !== ""
