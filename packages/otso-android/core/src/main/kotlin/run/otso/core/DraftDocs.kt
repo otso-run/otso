@@ -55,13 +55,17 @@ object DraftDocs {
                 attachment.remoteURL?.let { put("url", JsonPrimitive(it)) }
             })
         })
+        // Custom text for Bluesky and Mastodon. Always written, as {} when there is none, so clearing it reaches the
+        // other devices; only a client that doesn't know it leaves the key out.
+        meta["social-copy"] = draft.socialCopy?.toJson() ?: JsonObject(emptyMap())
         draft.editURL?.let { add("edits", it) }
         draft.accountURL?.let { add("site", it) }
         return JsonObject(meta)
     }
 
     /** Each attachment's file in the folder, which also names it in the document. */
-    private fun files(draft: Draft): List<String> = DraftExport.paths(draft, "").attachments
+    /** Each attachment's file, the key that names it in a document. */
+    fun files(draft: Draft): List<String> = DraftExport.paths(draft, "").attachments
 
     /**
      * Changes [doc] to hold [draft], with the smallest edits: text changes become splices, and a meta key is only
@@ -85,8 +89,7 @@ object DraftDocs {
             val existing = tx.get(root, "meta").orElse(null) as? AmValue.Map
             val metaId = existing?.id ?: tx.set(root, "meta", ObjectType.MAP).also { changed = true }
             val current = existing?.let { json(tx, it) as? JsonObject } ?: JsonObject(emptyMap())
-            for (key in current.keys - wanted.keys) { tx.delete(metaId, key); changed = true }
-            for ((key, value) in wanted) if (current[key] != value) { put(tx, metaId, key, value); changed = true }
+            changed = update(tx, metaId, current, wanted) or changed
 
             if (changed && tx.get(root, "deleted").orElse(null).let { it is AmValue.Bool && it.value }) { tx.set(root, "deleted", false); changed = true }
             if (tx.get(root, "created").orElse(null) == null) { tx.set(root, "created", NewValue.integer(now)); changed = true }
@@ -118,6 +121,15 @@ object DraftDocs {
     fun isEmpty(doc: Document): Boolean = doc.heads.isEmpty()
     fun isDeleted(doc: Document): Boolean = doc.get(root, "deleted").orElse(null).let { it is AmValue.Bool && it.value }
     fun modified(doc: Document): Long = number(doc.get(root, "modified").orElse(null)) ?: 0
+    /** When the draft was first written to its document, in milliseconds since 1970, or 0. */
+    fun created(doc: Document): Long = number(doc.get(root, "created").orElse(null)) ?: 0
+
+    /** What a draft holds, apart from its id and when it was saved: two copies with the same fingerprint are the same draft. */
+    fun fingerprint(draft: Draft): String {
+        val d = draft.copy(id = "00000000-0000-4000-8000-000000000000")
+        return JsonObject(mapOf("type" to JsonPrimitive(d.kind.raw), "title" to JsonPrimitive(d.title), "body" to JsonPrimitive(d.content),
+            "meta" to meta(d))).toString()
+    }
 
     /**
      * The draft [doc] holds, or null when it is empty. [local] is the same draft as this device has it: its edit
@@ -128,7 +140,8 @@ object DraftDocs {
         val meta = (doc.get(root, "meta").orElse(null) as? AmValue.Map)?.let { json(doc, it) as? JsonObject } ?: JsonObject(emptyMap())
         fun value(key: String) = text(meta[key]).orEmpty()
         val localFiles = local?.let { files(it).zip(it.attachments).toMap() }.orEmpty()
-        val attachments = (meta["attachments"] as? JsonArray).orEmpty().mapNotNull { entry ->
+        // One entry per file: the same picture moved on two devices at once is inserted twice (the next write tidies it).
+        val attachments = (meta["attachments"] as? JsonArray).orEmpty().distinctBy { (it as? JsonObject)?.let { o -> text(o["file"]) } ?: it }.mapNotNull { entry ->
             val o = entry as? JsonObject ?: return@mapNotNull null
             val file = text(o["file"]) ?: return@mapNotNull null
             val type = text(o["type"]).orEmpty()
@@ -157,6 +170,8 @@ object DraftDocs {
             visibility = value("visibility"),
             channel = value("channel"),
             syndication = list(meta["syndicate-to"]),
+            // A device that doesn't know custom social text leaves the key out: this device's own copy is kept then.
+            socialCopy = (meta["social-copy"] as? JsonObject).let { if (it != null) SocialCopy.fromJson(it) else local?.socialCopy },
             location = value("location"),
             published = value("published"),
             remoteDraft = value("post-status") == "draft",
@@ -210,6 +225,59 @@ object DraftDocs {
     }
 
     // Meta values
+
+    /**
+     * Makes the map [obj] (now [current]) hold [wanted], writing only what differs. A nested map is updated key by
+     * key and a list of pictures entry by entry rather than replaced, so two devices changing different `fields`,
+     * or different pictures, at the same time both keep their change.
+     */
+    private fun update(tx: Transaction, obj: ObjectId, current: JsonObject, wanted: JsonObject): Boolean {
+        var changed = false
+        for (key in current.keys - wanted.keys) { tx.delete(obj, key); changed = true }
+        for ((key, value) in wanted) {
+            val now = current[key]
+            if (now == value) continue
+            val existing = tx.get(obj, key).orElse(null)
+            when {
+                value is JsonObject && now is JsonObject && existing is AmValue.Map -> changed = update(tx, existing.id, now, value) or changed
+                value is JsonArray && existing is AmValue.List && keyed(value) != null -> changed = updateList(tx, existing.id, value) or changed
+                else -> { put(tx, obj, key, value); changed = true }
+            }
+        }
+        return changed
+    }
+
+    /** The `file` of each entry, when every entry is an object with a distinct one, as in `attachments`. */
+    private fun keyed(items: JsonArray): List<String>? {
+        val keys = items.map { ((it as? JsonObject)?.get("file") as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null }
+        return keys.takeIf { it.toSet().size == it.size }
+    }
+
+    /** Makes the list [list] hold [wanted] (entries told apart by `file`), deleting, inserting and updating entries in place. */
+    private fun updateList(tx: Transaction, list: ObjectId, wanted: JsonArray): Boolean {
+        val keys = keyed(wanted) ?: return false
+        fun fileAt(i: Long): String? = (tx.get(list, i).orElse(null) as? AmValue.Map)?.let { str(tx.get(it.id, "file").orElse(null)) }
+        var changed = false
+        val seen = HashSet<String>()
+        var i = 0L
+        while (i < tx.length(list)) {
+            val file = fileAt(i)
+            if (file != null && file in keys && seen.add(file)) i++ else { tx.delete(list, i); changed = true }
+        }
+        wanted.forEachIndexed { index, item ->
+            val at = index.toLong()
+            val key = keys[index]
+            if (fileAt(at) == key) {
+                val entry = tx.get(list, at).orElse(null) as AmValue.Map
+                changed = update(tx, entry.id, json(tx, entry) as JsonObject, item as JsonObject) or changed
+                return@forEachIndexed
+            }
+            (at + 1 until tx.length(list)).firstOrNull { fileAt(it) == key }?.let { tx.delete(list, it) }
+            insert(tx, list, at, item)
+            changed = true
+        }
+        return changed
+    }
 
     private fun put(tx: Transaction, obj: ObjectId, key: String, value: JsonElement) {
         when (value) {

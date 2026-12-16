@@ -10,7 +10,14 @@ import java.time.Duration
 import java.time.Instant
 
 @Serializable
-data class SyndicationTarget(val uid: String, val name: String)
+data class SyndicationTarget(
+    val uid: String,
+    val name: String,
+    /** The service, from the target's `service` object, such as "Bluesky". */
+    val service: String? = null,
+    /** The account the server posts as, from the target's `user` object. */
+    val user: String? = null,
+)
 
 @Serializable
 data class ServerConfig(
@@ -19,6 +26,8 @@ data class ServerConfig(
     val channels: List<String> = emptyList(),
     val visibility: List<String> = emptyList(),
     val postTypes: List<String> = emptyList(),
+    /** Set when the server can send a post's social copy as a thread. */
+    val thread: ThreadSupport? = null,
 ) {
     companion object {
         fun parse(value: JsonElement?): ServerConfig {
@@ -28,11 +37,14 @@ data class ServerConfig(
                 targets = o["syndicate-to"].arr.orEmpty().mapNotNull { item ->
                     val t = item.obj ?: return@mapNotNull null
                     val uid = t["uid"].str ?: t["target"].str ?: return@mapNotNull null
-                    SyndicationTarget(uid, t["name"].str ?: t["target"].str ?: uid)
+                    SyndicationTarget(uid, t["name"].str ?: t["target"].str ?: uid,
+                        service = t["service"].obj?.get("name").str ?: t["service"].str,
+                        user = WebUrl.parseOrNull(t["user"].obj?.get("url").str))
                 },
                 channels = o["channels"].arr.orEmpty().mapNotNull { it.str ?: it.obj?.get("uid").str },
                 visibility = o["visibility"].arr.orEmpty().mapNotNull { it.str },
                 postTypes = o["post-types"].arr.orEmpty().mapNotNull { it.obj?.get("type").str },
+                thread = ThreadSupport.parse(o["syndication-thread"]),
             )
         }
     }
@@ -94,8 +106,8 @@ class MicropubClient(val endpoint: String, private val token: String, private va
         return location(response)
     }
 
-    suspend fun create(draft: Draft, preferences: Preferences = Preferences()): String {
-        val payload = Payload.create(draft, preferences)
+    suspend fun create(draft: Draft, preferences: Preferences = Preferences(), thread: ThreadSupport? = null): String {
+        val payload = Payload.create(draft, preferences, thread)
         val pending = draft.attachments.filter { it.remoteURL == null }
         val req = if (pending.isNotEmpty() || preferences.formEncoded) {
             val properties = payload["properties"].obj ?: JsonObject(emptyMap())

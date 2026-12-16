@@ -31,8 +31,15 @@ struct MarkdownEditor: UIViewRepresentable {
         context.coordinator.parent = self
         controller.target = context.coordinator
         guard view.text != text else { return }
+        // Text from elsewhere, such as another device typing into the same draft, keeps the caret where it was.
+        let old = view.text ?? "", selected = view.selectedRange
         view.text = text
         context.coordinator.restyle()
+        if view.isFirstResponder {
+            let start = TextDiff.moveCaret(old, text, selected.location)
+            let end = TextDiff.moveCaret(old, text, selected.location + selected.length)
+            view.selectedRange = NSRange(location: start, length: max(0, end - start))
+        }
     }
 
     @MainActor

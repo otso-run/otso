@@ -112,6 +112,8 @@ data class Draft(
     val visibility: String = "",
     val channel: String = "",
     val syndication: List<String> = emptyList(),
+    /** Text written for the Bluesky and Mastodon copies; null means the server writes its own. */
+    val socialCopy: SocialCopy? = null,
     val location: String = "",
     val published: String = "",
     val remoteDraft: Boolean = false,

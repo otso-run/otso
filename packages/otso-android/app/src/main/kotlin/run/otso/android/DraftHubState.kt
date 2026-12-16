@@ -12,6 +12,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -143,6 +146,8 @@ class DraftHubState(
         when (change) {
             is DraftHubSync.Change.Save -> storage.drafts.save(change.draft)
             is DraftHubSync.Change.Remove -> storage.drafts.delete(change.previous.id)
+            // The same draft the hub has under another id: the hub's id takes over.
+            is DraftHubSync.Change.Replace -> { storage.drafts.save(change.draft); storage.drafts.delete(change.previous.id) }
         }
         pulled()
         return true
@@ -160,11 +165,23 @@ class DraftHubState(
             .getOrElse { problem = "The drafts hub address isn’t valid."; return }
         events = http.newWebSocket(request,
             object : WebSocketListener() {
-                override fun onMessage(webSocket: WebSocket, text: String) { main.post { schedule(300) } }
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    main.post {
+                        // The draft open in the composer comes over its own socket; its typing needs no round.
+                        val open = openDraft()
+                        if (open != null && changedDraft(text)?.equals(open, ignoreCase = true) == true) return@post
+                        schedule(300)
+                    }
+                }
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { main.post { retryListening(webSocket) } }
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { main.post { retryListening(webSocket) } }
             })
     }
+
+    /** The draft an events message names: `{"type":"changed","draft":{"id":…}}`. */
+    private fun changedDraft(text: String): String? = runCatching {
+        ((Json.parseToJsonElement(text) as? JsonObject)?.get("draft") as? JsonObject)?.get("id")?.jsonPrimitive?.content
+    }.getOrNull()
 
     private fun retryListening(socket: WebSocket) {
         if (events !== socket) return

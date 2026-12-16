@@ -39,6 +39,10 @@ for name in ('Otso','OtsoShare','OtsoWidget','OtsoUITests'):
     if name!='OtsoUITests':
         dep=add(name+'core','XCSwiftPackageProductDependency',package=package,productName='OtsoKit'); deps=[dep]
         frameworkfiles=[add(name+'corebuild','PBXBuildFile',productRef=dep)]
+        # The drafts hub client (Automerge) is only in the app, so the extensions stay small.
+        if name=='Otso':
+            drafts=add(name+'drafts','XCSwiftPackageProductDependency',package=package,productName='OtsoDrafts'); deps.append(drafts)
+            frameworkfiles.append(add(name+'draftsbuild','PBXBuildFile',productRef=drafts))
     frameworks=add(name+'frameworks','PBXFrameworksBuildPhase',buildActionMask=2147483647,files=frameworkfiles,runOnlyForDeploymentPostprocessing=0)
     resourcefiles=[]
     if name=='Otso':

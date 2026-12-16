@@ -67,7 +67,7 @@ object Payload {
         else -> "entry"
     }
 
-    fun create(d: Draft, preferences: Preferences = Preferences()): JsonObject {
+    fun create(d: Draft, preferences: Preferences = Preferences(), thread: ThreadSupport? = null): JsonObject {
         validate(d)
         val p = linkedMapOf<String, JsonElement>()
         fun put(key: String, value: String) { if (value.isNotEmpty()) p[key] = jsonStrings(listOf(value)) }
@@ -82,7 +82,15 @@ object Payload {
         if (d.tagList.isNotEmpty()) p["category"] = jsonStrings(d.tagList)
         put(preferences.slugField, d.slug); put("visibility", d.visibility); put("p3k-channel", d.channel); put("location", d.location); put("published", d.published)
         if (d.remoteDraft) put("post-status", "draft")
-        if ((d.visibility.isEmpty() || d.visibility == "public") && d.syndication.isNotEmpty()) p[preferences.syndicationField] = jsonStrings(d.syndication)
+        if ((d.visibility.isEmpty() || d.visibility == "public") && d.syndication.isNotEmpty()) {
+            p[preferences.syndicationField] = jsonStrings(d.syndication)
+            // Written social text goes with the post, so the server sends it instead of its own.
+            val copy = d.socialCopy
+            if (thread != null && copy != null && !copy.isEmpty) {
+                copy.problem(d.syndication, thread)?.let { throw OtsoException(it) }
+                p.putAll(copy.properties(d.syndication, thread))
+            }
+        }
         when (d.kind) {
             PostKind.REPLY -> { put("in-reply-to", d.target); put("rsvp", d.field("rsvp")) }
             PostKind.BOOKMARK -> { put("bookmark-of", d.target); put("summary", d.field("summary")) }

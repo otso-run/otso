@@ -343,7 +343,9 @@ class AppStore(context: Context) {
 
     fun save(draft: Draft) {
         storage.drafts.save(draft.copy(modified = System.currentTimeMillis()))
-        reloadDrafts()
+        // The composer saves its draft as it's typed: with a drafts hub its live session carries the change, so a
+        // round over every draft waits until the composer closes.
+        reloadDrafts(sync = !(hub.isOn && draft.id == composer?.id))
     }
 
     fun remove(draft: Draft) {
@@ -391,7 +393,7 @@ class AppStore(context: Context) {
                 save(draft) // Uploaded assets survive retry without uploading twice.
             }
         }
-        val url = if (draft.editURL != null) client.update(draft, preferences) else client.create(draft, preferences)
+        val url = if (draft.editURL != null) client.update(draft, preferences) else client.create(draft, preferences, config.thread)
         storage.drafts.delete(draft.id); hub.deleted(draft.id); reloadDrafts()
         receipts = listOf(Receipt.of(draft, url)) + receipts
         storage.write(ListSerializer(Receipt.serializer()), "receipts", receipts)

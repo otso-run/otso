@@ -29,7 +29,9 @@ struct OtsoApp: App {
                     #endif
                 }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { store.reloadDrafts(); consumeIntent() }
+                    if phase == .active { store.reloadDrafts(); store.hub.listen(); consumeIntent() }
+                    // Other devices' changes are heard while the app is open, and read on the next return.
+                    if phase == .background { store.hub.stopListening() }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .otsoRoute)) { _ in consumeIntent() }
         }
@@ -72,7 +74,7 @@ struct RootView: View {
             .sheet(item: Binding(get: { store.otso.pending.map(PendingPairing.init) }, set: { if $0 == nil { store.otso.pending = nil } })) { item in
                 PairingSheet(pairing: item.pairing).environment(store)
             }
-            .sheet(item: $store.composer, onDismiss: { store.github.composerClosed() }) { draft in
+            .sheet(item: $store.composer, onDismiss: { store.composerClosed() }) { draft in
                 NavigationStack { ComposerView(draft: draft) }
                     .environment(store)
                     .zoomTransition(from: store.composerSource, in: zoom)

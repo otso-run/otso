@@ -42,6 +42,17 @@ struct SettingsView: View {
                 if store.syncEnabled == true { Text(syncSummary) }
             }
             Section {
+                NavigationLink { DraftHubSettingsView() } label: {
+                    LabeledContent("Drafts Hub") {
+                        Text(store.hub.url.map(DraftHubSettingsView.host) ?? "Off")
+                            .foregroundStyle(store.hub.problem == nil ? Color.secondary : Color.red)
+                    }
+                }
+                .accessibilityIdentifier("settings.draftHub")
+            } footer: {
+                if store.hub.isOn { Text("Drafts merge across devices and update live while open. The hub keeps the GitHub copy.") }
+            }
+            Section {
                 NavigationLink { GitHubSettingsView() } label: {
                     LabeledContent("Drafts on GitHub", value: store.github.needsSignIn ? "Sign In Again" : store.github.connection?.repository?.fullName ?? "Off")
                 }

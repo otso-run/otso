@@ -1,0 +1,432 @@
+import Foundation
+import Automerge
+import OtsoKit
+
+/// A draft as an Automerge document, the form the drafts hub keeps and syncs (packages/otso-drafts-hub).
+///
+/// The document holds `id`, `type`, `title` and `body` (both collaborative text, so two devices typing into the same
+/// draft merge character by character), `meta` (every other front matter key, written as the Markdown file writes
+/// them: `tags`, `syndicate-to`, `fields`, `legs`, `attachments`, `social-copy` and so on), `created`, `modified` and
+/// `deleted`. The edit baseline (`Draft.original`) and attachment bytes stay on the device.
+///
+/// The same layout as the Android app's `DraftDocs.kt` and the reMarkable's `draftdoc.cpp`.
+public enum DraftDocs {
+    static let root = ObjId.ROOT
+
+    /// The front matter keys a draft writes, other than type and title, as `DraftExport.markdown` writes them.
+    public static func meta(_ draft: Draft) -> [String: JSONValue] {
+        var meta: [String: JSONValue] = [:]
+        func add(_ key: String, _ value: String) {
+            if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { meta[key] = .string(value) }
+        }
+        add("target", draft.target)
+        let tags = draft.tags.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if !tags.isEmpty { meta["tags"] = .array(tags.map(JSONValue.string)) }
+        add("slug", draft.slug)
+        add("published", draft.published)
+        add("visibility", draft.visibility)
+        add("channel", draft.channel)
+        add("location", draft.location)
+        if !draft.syndication.isEmpty { meta["syndicate-to"] = .array(draft.syndication.map(JSONValue.string)) }
+        if draft.remoteDraft { meta["post-status"] = .string("draft") }
+        if draft.isHTML { meta["html"] = .bool(true) }
+        let fields = draft.fields.filter { !$0.value.isEmpty }
+        if !fields.isEmpty { meta["fields"] = .object(fields.mapValues(JSONValue.string)) }
+        if !draft.legs.isEmpty {
+            meta["legs"] = .array(draft.legs.map { leg in
+                let values = [("transit-type", leg.transitType), ("operator", leg.operatorName), ("number", leg.number), ("origin", leg.origin),
+                              ("destination", leg.destination), ("departure", leg.departure), ("arrival", leg.arrival)].filter { !$0.1.isEmpty }
+                return .object(Dictionary(uniqueKeysWithValues: values.map { ($0.0, JSONValue.string($0.1)) }))
+            })
+        }
+        if !draft.attachments.isEmpty {
+            meta["attachments"] = .array(zip(draft.attachments, files(draft)).map { attachment, file in
+                var o: [String: JSONValue] = ["file": .string(file), "type": .string(attachment.mimeType)]
+                if !attachment.alt.isEmpty { o["alt"] = .string(attachment.alt) }
+                if let url = attachment.remoteURL { o["url"] = .string(url.absoluteString) }
+                return .object(o)
+            })
+        }
+        // Custom text for Bluesky and Mastodon. Always written, as {} when there is none, so clearing it reaches the
+        // other devices; only a client that doesn't know it leaves the key out.
+        meta["social-copy"] = .object(socialJSON(draft.socialCopy))
+        if let url = draft.editURL { add("edits", url.absoluteString) }
+        if let site = draft.accountURL { add("site", site.absoluteString) }
+        return meta
+    }
+
+    private static func socialJSON(_ copy: SocialCopy?) -> [String: JSONValue] {
+        guard let copy else { return [:] }
+        return [
+            "shared": .array(copy.shared.map(JSONValue.string)),
+            "targets": .object(copy.targets.mapValues { .array($0.map(JSONValue.string)) }),
+            "separate": .bool(copy.separate),
+            "link-back": .bool(copy.linkBack),
+        ]
+    }
+
+    /// Each attachment's file in the folder, which also names it in the document.
+    static func files(_ draft: Draft) -> [String] { DraftExport.paths(draft, folder: "").attachments }
+
+    /// Changes `doc` to hold `draft`, with the smallest edits: text changes become splices, and a meta key is only
+    /// written when its value differs. Returns true when anything changed.
+    ///
+    /// A deleted draft only comes back when `draft` changes something: an open composer saving the very contents
+    /// another device deleted must not undo that deletion.
+    @discardableResult
+    public static func write(_ doc: Document, _ draft: Draft, now: Date = Date()) throws -> Bool {
+        var changed = false
+        func setString(_ key: String, _ value: String) throws {
+            if string(try doc.get(obj: root, key: key)) != value { try doc.put(obj: root, key: key, value: .String(value)); changed = true }
+        }
+        try setString("id", draft.id.uuidString)
+        try setString("type", draft.kind.rawValue)
+        if try text(doc, "title", draft.title) { changed = true }
+        if try text(doc, "body", draft.content) { changed = true }
+
+        let wanted = meta(draft)
+        let metaId: ObjId
+        var current: [String: JSONValue] = [:]
+        if case .Object(let id, .Map)? = try doc.get(obj: root, key: "meta") {
+            metaId = id
+            current = (try json(doc, .Object(id, .Map))).object ?? [:]
+        } else {
+            metaId = try doc.putObject(obj: root, key: "meta", ty: .Map); changed = true
+        }
+        if try update(doc, metaId, current, wanted) { changed = true }
+
+        if changed, isDeleted(doc) { try doc.put(obj: root, key: "deleted", value: .Boolean(false)) }
+        if try doc.get(obj: root, key: "created") == nil { try doc.put(obj: root, key: "created", value: .Int(millis(now))); changed = true }
+        if changed {
+            try doc.put(obj: root, key: "modified", value: .Int(millis(now)))
+            doc.commitWith(timestamp: now)
+        }
+        return changed
+    }
+
+    /// Brings a deleted draft back exactly as the document holds it, other devices' last edits included.
+    public static func revive(_ doc: Document, now: Date = Date()) throws {
+        guard isDeleted(doc) else { return }
+        try doc.put(obj: root, key: "deleted", value: .Boolean(false))
+        try doc.put(obj: root, key: "modified", value: .Int(millis(now)))
+        doc.commitWith(timestamp: now)
+    }
+
+    /// Marks the draft deleted, as the hub does for DELETE. Its history stays.
+    public static func delete(_ doc: Document, now: Date = Date()) throws {
+        try doc.put(obj: root, key: "deleted", value: .Boolean(true))
+        try doc.put(obj: root, key: "modified", value: .Int(millis(now)))
+        doc.commitWith(timestamp: now)
+    }
+
+    public static func isEmpty(_ doc: Document) -> Bool { doc.heads().isEmpty }
+
+    public static func isDeleted(_ doc: Document) -> Bool {
+        if case .Scalar(.Boolean(true))? = get(doc, "deleted") { return true }
+        return false
+    }
+
+    /// When the draft last changed, in milliseconds since 1970, or 0.
+    public static func modified(_ doc: Document) -> Int64 { number(get(doc, "modified")) ?? 0 }
+
+    /// When the draft was first written to its document, in milliseconds since 1970, or 0.
+    public static func created(_ doc: Document) -> Int64 { number(get(doc, "created")) ?? 0 }
+
+    /// What a draft holds, apart from its id and when it was saved: two copies with the same fingerprint are the same draft.
+    public static func fingerprint(_ draft: Draft) -> Data {
+        var d = draft
+        d.id = UUID(uuidString: "00000000-0000-4000-8000-000000000000")!
+        let value = JSONValue.object(["type": .string(d.kind.rawValue), "title": .string(d.title), "body": .string(d.content), "meta": .object(meta(d))])
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return (try? encoder.encode(value)) ?? Data()
+    }
+
+    /// A key of the document's root, or nil when it is missing or can't be read.
+    private static func get(_ doc: Document, _ key: String) -> Value? {
+        guard let value = try? doc.get(obj: root, key: key) else { return nil }
+        return value
+    }
+
+    /// The draft `doc` holds, or nil when it is empty. `local` is the same draft as this device has it: its edit
+    /// baseline, the bytes of attachments it already has, and its social text when the document has none, are kept.
+    public static func read(_ doc: Document, id: UUID, local: Draft? = nil) -> Draft? {
+        guard !isEmpty(doc) else { return nil }
+        let meta = (get(doc, "meta").flatMap { try? json(doc, $0) })?.object ?? [:]
+        func value(_ key: String) -> String { text(meta[key]) ?? "" }
+
+        let kind = PostKind(rawValue: string(get(doc, "type")) ?? "") ?? .note
+        let docID = string(get(doc, "id")).flatMap { UUID(uuidString: $0) } ?? id
+        var draft = Draft(kind: kind)
+        draft.id = docID
+        draft.title = textOf(doc, "title")
+        draft.content = textOf(doc, "body")
+        if case .bool(let html)? = meta["html"] { draft.isHTML = html } else { draft.isHTML = value("html") == "true" }
+        draft.target = value("target")
+        draft.tags = list(meta["tags"]).joined(separator: ", ")
+        draft.slug = value("slug")
+        draft.visibility = value("visibility")
+        draft.channel = value("channel")
+        draft.syndication = list(meta["syndicate-to"])
+        draft.location = value("location")
+        draft.published = value("published")
+        draft.remoteDraft = value("post-status") == "draft"
+        draft.fields = (meta["fields"]?.object ?? [:]).compactMapValues { text($0) }
+
+        let legs: [Leg] = (meta["legs"]?.array ?? []).compactMap { entry in
+            guard let o = entry.object else { return nil }
+            func v(_ key: String) -> String { text(o[key]) ?? "" }
+            var leg = Leg(origin: v("origin"), destination: v("destination"), departure: v("departure"), arrival: v("arrival"))
+            leg.transitType = v("transit-type").isEmpty ? "air" : v("transit-type")
+            leg.operatorName = v("operator"); leg.number = v("number")
+            return leg
+        }
+        // Legs carry a local id; keep it when nothing else changed so the composer's list doesn't redraw.
+        if let kept = local?.legs, kept.count == legs.count, zip(kept, legs).allSatisfy({ a, b in var b = b; b.id = a.id; return a == b }) {
+            draft.legs = kept
+        } else {
+            draft.legs = legs
+        }
+
+        let localFiles: [String: Attachment] = local.map { Dictionary(zip(files($0), $0.attachments), uniquingKeysWith: { a, _ in a }) } ?? [:]
+        draft.attachments = (meta["attachments"]?.array ?? []).compactMap { entry in
+            guard let o = entry.object, let file = text(o["file"]), !file.isEmpty else { return nil }
+            let url = text(o["url"]).flatMap { $0.isEmpty ? nil : URL(string: $0) }
+            let alt = text(o["alt"]) ?? ""
+            if var mine = localFiles[file] {
+                mine.alt = alt
+                mine.remoteURL = url ?? mine.remoteURL
+                return mine
+            }
+            // Another device's attachment: its bytes stay there until it is uploaded, so only its address travels.
+            let type = text(o["type"]) ?? ""
+            var attachment = Attachment(data: Data(), filename: String(file.split(separator: "/").last ?? Substring(file)),
+                                        mimeType: type.isEmpty ? "application/octet-stream" : type, alt: alt)
+            attachment.id = attachmentID(file)
+            attachment.remoteURL = url
+            return attachment
+        }
+
+        // A device that doesn't know custom social text leaves the key out: this device's own copy is kept then.
+        if let copy = meta["social-copy"]?.object {
+            draft.socialCopy = socialCopy(from: copy)
+        } else {
+            draft.socialCopy = local?.socialCopy
+        }
+        draft.editURL = value("edits").isEmpty ? nil : URL(string: value("edits"))
+        draft.original = local?.original
+        draft.accountURL = value("site").isEmpty ? nil : URL(string: value("site"))
+        let changed = modified(doc)
+        draft.modified = changed > 0 ? Date(timeIntervalSince1970: Double(changed) / 1000) : (local?.modified ?? Date())
+        return draft
+    }
+
+    private static func socialCopy(from o: [String: JSONValue]) -> SocialCopy? {
+        guard !o.isEmpty else { return nil }
+        var copy = SocialCopy()
+        copy.shared = (o["shared"]?.array ?? []).compactMap { text($0) }
+        copy.targets = (o["targets"]?.object ?? [:]).mapValues { ($0.array ?? []).compactMap { text($0) } }
+        if case .bool(let separate)? = o["separate"] { copy.separate = separate }
+        if case .bool(let linkBack)? = o["link-back"] { copy.linkBack = linkBack }
+        return copy
+    }
+
+    /// An attachment named media/<draft>-<attachment>.<ext> keeps the attachment's id prefix, so its file name stays put.
+    static func attachmentID(_ file: String) -> UUID {
+        let random = UUID().uuidString
+        let name = (String(file.split(separator: "/").last ?? "") as NSString).deletingPathExtension
+        let short = name.split(separator: "-").last.map(String.init) ?? ""
+        guard short.count == 8, short.allSatisfy(\.isHexDigit) else { return UUID() }
+        return UUID(uuidString: short.uppercased() + random.dropFirst(8)) ?? UUID()
+    }
+
+    /// The document's heads as hex, as the hub lists them.
+    public static func heads(_ doc: Document) -> Set<String> { Set(doc.heads().map(\.debugDescription)) }
+
+    // MARK: Text
+
+    private static func textOf(_ doc: Document, _ key: String) -> String {
+        switch get(doc, key) {
+        case .Object(let id, .Text)?: return (try? doc.text(obj: id)) ?? ""
+        case .Scalar(.String(let value))?: return value
+        default: return ""
+        }
+    }
+
+    /// Makes the text at `key` read `wanted`, splicing only the part that differs.
+    private static func text(_ doc: Document, _ key: String, _ wanted: String) throws -> Bool {
+        guard case .Object(let id, .Text)? = try doc.get(obj: root, key: key) else {
+            let created = try doc.putObject(obj: root, key: key, ty: .Text)
+            if !wanted.isEmpty { try doc.updateText(obj: created, value: wanted) }
+            return true
+        }
+        guard try doc.text(obj: id) != wanted else { return false }
+        // Automerge works out the smallest edit, by whole characters, so an emoji is never split.
+        try doc.updateText(obj: id, value: wanted)
+        return true
+    }
+
+    // MARK: Meta values
+
+    /// Makes the map `obj` (now `current`) hold `wanted`, writing only what differs. A nested map is updated key by
+    /// key and a list of pictures entry by entry rather than replaced, so two devices changing different `fields`,
+    /// or different pictures, at the same time both keep their change. As the Android app's `DraftDocs.update`.
+    private static func update(_ doc: Document, _ obj: ObjId, _ current: [String: JSONValue], _ wanted: [String: JSONValue]) throws -> Bool {
+        var changed = false
+        for key in Set(current.keys).subtracting(wanted.keys) { try doc.delete(obj: obj, key: key); changed = true }
+        for (key, value) in wanted.sorted(by: { $0.key < $1.key }) {
+            let now = current[key]
+            if now == value { continue }
+            let existing = try doc.get(obj: obj, key: key)
+            switch (value, now, existing) {
+            case (.object(let wantedMap), .object(let nowMap)?, .Object(let id, .Map)?):
+                if try update(doc, id, nowMap, wantedMap) { changed = true }
+            case (.array(let items), _, .Object(let id, .List)?) where keyed(items) != nil:
+                if try updateList(doc, id, items) { changed = true }
+            default:
+                try put(doc, obj, key, value); changed = true
+            }
+        }
+        return changed
+    }
+
+    /// The `file` of each entry, when every entry is an object with a distinct one, as in `attachments`.
+    private static func keyed(_ items: [JSONValue]) -> [String]? {
+        var keys: [String] = []
+        for item in items {
+            guard let file = item.object?["file"]?.string else { return nil }
+            keys.append(file)
+        }
+        return Set(keys).count == keys.count ? keys : nil
+    }
+
+    /// Makes `list` hold `wanted` (entries told apart by `file`), deleting, inserting and updating entries in place.
+    private static func updateList(_ doc: Document, _ list: ObjId, _ wanted: [JSONValue]) throws -> Bool {
+        guard let keys = keyed(wanted) else { return false }
+        let wantedKeys = Set(keys)
+        func fileAt(_ i: UInt64) -> String? {
+            guard case .Object(let id, .Map)? = try? doc.get(obj: list, index: i) else { return nil }
+            return string(try? doc.get(obj: id, key: "file"))
+        }
+        var changed = false
+        var seen = Set<String>()
+        var i: UInt64 = 0
+        while i < doc.length(obj: list) {
+            if let file = fileAt(i), wantedKeys.contains(file), seen.insert(file).inserted { i += 1 }
+            else { try doc.delete(obj: list, index: i); changed = true }
+        }
+        for (index, item) in wanted.enumerated() {
+            let at = UInt64(index)
+            let key = keys[index]
+            if fileAt(at) == key, case .Object(let id, .Map)? = try doc.get(obj: list, index: at) {
+                if try update(doc, id, (try json(doc, .Object(id, .Map))).object ?? [:], item.object ?? [:]) { changed = true }
+                continue
+            }
+            var later = at + 1
+            while later < doc.length(obj: list) {
+                if fileAt(later) == key { try doc.delete(obj: list, index: later); break }
+                later += 1
+            }
+            try insert(doc, list, at, item)
+            changed = true
+        }
+        return changed
+    }
+
+    private static func put(_ doc: Document, _ obj: ObjId, _ key: String, _ value: JSONValue) throws {
+        switch value {
+        case .object(let o):
+            let id = try doc.putObject(obj: obj, key: key, ty: .Map)
+            for (k, v) in o.sorted(by: { $0.key < $1.key }) { try put(doc, id, k, v) }
+        case .array(let a):
+            let id = try doc.putObject(obj: obj, key: key, ty: .List)
+            for (i, v) in a.enumerated() { try insert(doc, id, UInt64(i), v) }
+        default:
+            try doc.put(obj: obj, key: key, value: scalar(value))
+        }
+    }
+
+    private static func insert(_ doc: Document, _ list: ObjId, _ index: UInt64, _ value: JSONValue) throws {
+        switch value {
+        case .object(let o):
+            let id = try doc.insertObject(obj: list, index: index, ty: .Map)
+            for (k, v) in o.sorted(by: { $0.key < $1.key }) { try put(doc, id, k, v) }
+        case .array(let a):
+            let id = try doc.insertObject(obj: list, index: index, ty: .List)
+            for (i, v) in a.enumerated() { try insert(doc, id, UInt64(i), v) }
+        default:
+            try doc.insert(obj: list, index: index, value: scalar(value))
+        }
+    }
+
+    private static func scalar(_ value: JSONValue) -> ScalarValue {
+        switch value {
+        case .string(let s): return .String(s)
+        case .bool(let b): return .Boolean(b)
+        case .number(let n): return n.rounded() == n && abs(n) < 9e15 ? .Int(Int64(n)) : .F64(n)
+        default: return .Null
+        }
+    }
+
+    static func json(_ doc: Document, _ value: Value) throws -> JSONValue {
+        switch value {
+        case .Object(let id, .Map):
+            var o: [String: JSONValue] = [:]
+            for (key, item) in try doc.mapEntries(obj: id) { o[key] = try json(doc, item) }
+            return .object(o)
+        case .Object(let id, .List):
+            return .array(try doc.values(obj: id).map { try json(doc, $0) })
+        case .Object(let id, .Text):
+            return .string(try doc.text(obj: id))
+        case .Scalar(let scalar):
+            switch scalar {
+            case .String(let s): return .string(s)
+            case .Boolean(let b): return .bool(b)
+            case .Int(let i): return .number(Double(i))
+            case .Uint(let i): return .number(Double(i))
+            case .F64(let d): return .number(d)
+            case .Counter(let i): return .number(Double(i))
+            case .Timestamp(let date): return .number(date.timeIntervalSince1970 * 1000)
+            default: return .null
+            }
+        default:
+            return .null
+        }
+    }
+
+    private static func string(_ value: Value?) -> String? {
+        if case .Scalar(.String(let s))? = value { return s }
+        return nil
+    }
+
+    private static func number(_ value: Value?) -> Int64? {
+        switch value {
+        case .Scalar(.Int(let i))?: return i
+        case .Scalar(.Uint(let i))?: return Int64(clamping: i)
+        case .Scalar(.F64(let d))?: return Int64(d)
+        case .Scalar(.Timestamp(let date))?: return Int64(date.timeIntervalSince1970 * 1000)
+        default: return nil
+        }
+    }
+
+    private static func text(_ value: JSONValue?) -> String? {
+        switch value {
+        case .string(let s)?: return s
+        case .number(let n)?: return n.rounded() == n ? String(Int64(n)) : String(n)
+        case .bool(let b)?: return b ? "true" : "false"
+        default: return nil
+        }
+    }
+
+    private static func list(_ value: JSONValue?) -> [String] {
+        let items: [String]
+        switch value {
+        case .array(let a)?: items = a.compactMap { text($0) }
+        case nil, .null?: items = []
+        default: items = (text(value) ?? "").split(separator: ",").map(String.init)
+        }
+        return items.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    static func millis(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded()) }
+}
