@@ -102,4 +102,32 @@ class DraftTextTest {
         assertNull(end)
         assertEquals(DraftText.body(phone).length, DraftText.offsetOf(phone, null, at))
     }
+
+    @Test
+    fun postSettingsAreWrittenOneKeyAtATimeAndReadByTheOtherApps() {
+        val doc = Document()
+        DraftText.create(doc, id)
+        DraftText.setBody(doc, "Hello")
+        DraftText.setMeta(doc, "tags", listOf(" indieweb", "", "notes "))
+        DraftText.setMeta(doc, "slug", "hello")
+        DraftText.setMeta(doc, "syndicate-to", listOf("https://bsky.app/profile/example.com"))
+        // Another device's setting, which the phone never writes.
+        val other = doc.fork()
+        other.startTransaction().use { tx ->
+            val meta = (tx.get(ObjectId.ROOT, "meta").get() as AmValue.Map).id
+            tx.set(meta, "social-copy", ObjectType.MAP)
+            tx.commit()
+        }
+        doc.merge(other)
+        DraftText.setMeta(doc, "slug", "")
+        val draft = run.otso.core.DraftDocs.read(doc, id)!!
+        assertEquals("indieweb, notes", draft.tags)
+        assertEquals("", draft.slug)
+        assertEquals(listOf("https://bsky.app/profile/example.com"), draft.syndication)
+        val meta = (doc.get(ObjectId.ROOT, "meta").get() as AmValue.Map).id
+        assertTrue(doc.get(meta, "social-copy").get() is AmValue.Map)
+        val heads = doc.heads.toList()
+        DraftText.setMeta(doc, "tags", listOf("indieweb", "notes"))
+        assertEquals(heads, doc.heads.toList())
+    }
 }

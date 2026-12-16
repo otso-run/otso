@@ -1,6 +1,19 @@
 package run.otso.lightphone
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,7 +56,10 @@ internal fun Themed(content: @Composable () -> Unit) {
     LightTheme(colors = colors) { content() }
 }
 
-/** Every draft, in the order SORT picks. Tapping one opens it, holding one shows what else it can do; NEW starts one. */
+/**
+ * Every draft, in the order the sort icon picks (newest changes, A to Z, or your own). Tapping one opens it, holding one
+ * shows what else it can do, and in your own order each has a handle to drag it to a new place. NEW starts one.
+ */
 @InitialScreen
 class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(sealedActivity) {
     init { Otso.start(lightContext.filesDir, lightContext.fileShare) }
@@ -67,6 +83,34 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
         val signIn by Otso.signIn.collectAsState()
         val crashed by CrashLog.shown.collectAsState()
         val sort by Otso.sort.collectAsState()
+        // While a draft is dragged by its handle: which one, how far it is from its place now, and the order so far.
+        var dragged by remember { mutableStateOf<String?>(null) }
+        var shift by remember { mutableFloatStateOf(0f) }
+        var moving by remember { mutableStateOf<List<String>?>(null) }
+        val heights = remember { mutableMapOf<String, Int>() }
+        val current by rememberUpdatedState(drafts)
+        fun start(id: String) {
+            dragged = id; shift = 0f; moving = current.map { it.id }
+            sealedActivity.vibrator.click()
+        }
+        // Past half of the next row, the dragged draft takes that row's place.
+        fun drag(by: Float) {
+            val id = dragged ?: return
+            val ids = moving?.toMutableList() ?: return
+            shift += by
+            val at = ids.indexOf(id)
+            val next = if (shift > 0) at + 1 else at - 1
+            val height = ids.getOrNull(next)?.let { heights[it] } ?: return
+            if (kotlin.math.abs(shift) < height / 2f) return
+            ids.removeAt(at); ids.add(next, id)
+            shift -= if (next > at) height else -height
+            moving = ids
+            sealedActivity.vibrator.click()
+        }
+        fun drop() {
+            moving?.let { if (it != current.map { d -> d.id }) Otso.place(it) }
+            dragged = null; moving = null; shift = 0f
+        }
         Themed {
             Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
                 LightTopBar(
@@ -89,22 +133,49 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
                         LightText("No drafts yet.", LightTextVariant.Copy, lighten = true,
                             modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp(), vertical = 1f.gridUnitsAsDp()))
                     }
-                    for (draft in drafts) {
-                        LightText(
-                            draft.heading, LightTextVariant.Copy, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
-                                .pointerInput(draft.id) {
-                                    detectTapGestures(
-                                        onTap = { open(draft.id) },
-                                        onLongPress = { sealedActivity.vibrator.click(); navigateTo({ DraftOptionsScreen(it, draft.id, inEditor = false) }) },
-                                    )
-                                }
-                                .padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.75f.gridUnitsAsDp()),
-                        )
+                    val custom = sort == Otso.Sort.Custom
+                    val shown = moving?.let { ids -> val byId = drafts.associateBy { it.id }; ids.mapNotNull(byId::get) } ?: drafts
+                    for (draft in shown) key(draft.id) {
+                        val lifted = dragged == draft.id
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .onSizeChanged { heights[draft.id] = it.height }
+                                .then(if (lifted) Modifier.zIndex(1f).graphicsLayer { translationY = shift } else Modifier)
+                                .background(LightThemeTokens.colors.background),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            LightText(
+                                draft.heading, LightTextVariant.Copy, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                                    .pointerInput(draft.id) {
+                                        detectTapGestures(
+                                            onTap = { open(draft.id) },
+                                            onLongPress = { sealedActivity.vibrator.click(); navigateTo({ DraftOptionsScreen(it, draft.id, inEditor = false) }) },
+                                        )
+                                    }
+                                    .padding(start = 1f.gridUnitsAsDp(), end = if (custom) 0.dp else 1f.gridUnitsAsDp(), top = 0.75f.gridUnitsAsDp(), bottom = 0.75f.gridUnitsAsDp()),
+                            )
+                            if (custom) {
+                                Image(
+                                    rememberVectorPainter(handleIcon()), contentDescription = "Drag to move",
+                                    modifier = Modifier
+                                        .pointerInput(draft.id) {
+                                            detectDragGestures(
+                                                onDragStart = { start(draft.id) },
+                                                onDrag = { change, amount -> change.consume(); drag(amount.y) },
+                                                onDragEnd = { drop() },
+                                                onDragCancel = { drop() },
+                                            )
+                                        }
+                                        .padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.75f.gridUnitsAsDp())
+                                        .size(1.5f.gridUnitsAsDp()),
+                                )
+                            }
+                        }
                     }
                 }
                 LightBottomBar(listOf(
-                    LightBarButton.Text(sort.label, onClick = { Otso.nextSort() }),
+                    LightBarButton.Icon(rememberVectorPainter(sortIcon(sort)), onClick = { Otso.nextSort() }, contentDescription = sort.label),
                     LightBarButton.Text("NEW", onClick = { open(Otso.store.newId()) }),
                     null,
                 ))
@@ -239,10 +310,9 @@ class DraftOptionsScreen(sealedActivity: SealedLightActivity, private val id: St
                         LightText(it, LightTextVariant.Detail, modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp()))
                     }
                     OptionRow("Type: ${kindLabel(draft?.kind ?: "note")}") { navigateTo({ TypeScreen(it, id) }) }
+                    OptionRow("Post settings") { navigateTo({ DetailsScreen(it, id) }) }
                     if (!inEditor) {
                         OptionRow("Move to top") { Otso.move(id, Int.MIN_VALUE); goBack(false) }
-                        OptionRow("Move up") { Otso.move(id, -1) }
-                        OptionRow("Move down") { Otso.move(id, 1) }
                     }
                     OptionRow(if (confirming) "Tap again to delete everywhere" else "Delete draft") {
                         if (!confirming) confirming = true
@@ -270,6 +340,88 @@ class TypeScreen(sealedActivity: SealedLightActivity, private val id: String) : 
                     for (kind in KINDS) {
                         OptionRow((if (kind == current) "• " else "") + kindLabel(kind)) { Otso.setType(id, kind); goBack() }
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A post's settings, as the other apps' Details: tags, slug, who sees it and where it's shared, whether the site keeps it
+ * as a draft, channel, location and date. Each change is written on its own, so it merges with the other devices'.
+ */
+class DetailsScreen(sealedActivity: SealedLightActivity, private val id: String) : SimpleLightScreen<Unit>(sealedActivity) {
+    override fun willShow() { Otso.loadConfig() }
+
+    private fun edit(title: String, text: String, then: (String) -> Unit) {
+        editText(title = title, text = text, singleLine = true, autoCapitalize = false, submitLabel = "DONE") { result ->
+            if (result is LightTextEditResult.Submitted) then(result.text)
+        }
+    }
+
+    @Composable
+    override fun Content() {
+        val changed by Otso.changed.collectAsState()
+        val drafts by Otso.drafts.collectAsState()
+        val config by Otso.config.collectAsState()
+        val signIn by Otso.signIn.collectAsState()
+        val draft = remember(changed, drafts) { Otso.draft(id) }
+        val pad = Modifier.padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp())
+        Themed {
+            Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
+                LightTopBar(
+                    leftButton = LightBarButton.LightIcon(LightIcons.BACK, onClick = { goBack() }),
+                    center = LightTopBarCenter.Text("Post settings"),
+                )
+                LightScrollView(Modifier.weight(1f).fillMaxWidth()) {
+                    if (draft == null) {
+                        LightText("Write something first.", LightTextVariant.Copy, lighten = true, modifier = pad)
+                        return@LightScrollView
+                    }
+                    LightTextField("Tags", draft.tags, "None", onClick = {
+                        edit("Tags, with commas between", draft.tags) { Otso.setMeta(id, "tags", it.split(',')) }
+                    }, modifier = pad)
+                    LightTextField("Slug", draft.slug, "From the title", onClick = {
+                        edit("Slug", draft.slug) { Otso.setMeta(id, "slug", it) }
+                    }, modifier = pad)
+                    val visibilities = listOf("public") + (config?.visibility.orEmpty().ifEmpty { listOf("unlisted", "private") } - "public")
+                    val visibility = draft.visibility.ifEmpty { "public" }
+                    OptionRow("Visible: ${kindLabel(visibility)}") {
+                        val next = visibilities[(visibilities.indexOf(visibility) + 1) % visibilities.size]
+                        Otso.setMeta(id, "visibility", next.takeIf { it != "public" })
+                        // Only public posts are shared to other networks, as on the other apps.
+                        if (next != "public") Otso.setMeta(id, "syndicate-to", null)
+                    }
+                    if (visibility == "public") {
+                        val targets = config?.targets.orEmpty()
+                        when {
+                            signIn == null -> Unit
+                            config == null -> LightText("Asking your site where posts can be shared…", LightTextVariant.Detail, lighten = true, modifier = pad)
+                            targets.isEmpty() -> LightText("Your site doesn’t share posts to other networks.", LightTextVariant.Detail, lighten = true, modifier = pad)
+                        }
+                        for (target in targets) {
+                            val on = target.uid in draft.syndication
+                            OptionRow((if (on) "✓ " else "    ") + "Share to ${target.name}") {
+                                Otso.setMeta(id, "syndicate-to", if (on) draft.syndication - target.uid else draft.syndication + target.uid)
+                            }
+                        }
+                    }
+                    OptionRow("Keep as a draft on the site: ${if (draft.remoteDraft) "On" else "Off"}") {
+                        Otso.setMeta(id, "post-status", if (draft.remoteDraft) null else "draft")
+                    }
+                    val channels = config?.channels.orEmpty()
+                    if (channels.isNotEmpty() || draft.channel.isNotEmpty()) {
+                        val options = listOf("") + channels
+                        OptionRow("Channel: ${draft.channel.ifEmpty { "Default" }}") {
+                            Otso.setMeta(id, "channel", options[(options.indexOf(draft.channel) + 1) % options.size])
+                        }
+                    }
+                    LightTextField("Location", draft.location, "None", onClick = {
+                        edit("Location", draft.location) { Otso.setMeta(id, "location", it) }
+                    }, modifier = pad)
+                    LightTextField("Date", draft.published, "When it’s posted", onClick = {
+                        edit("Date, like 2026-12-16T09:00:00-05:00", draft.published) { Otso.setMeta(id, "published", it) }
+                    }, modifier = pad)
                 }
             }
         }

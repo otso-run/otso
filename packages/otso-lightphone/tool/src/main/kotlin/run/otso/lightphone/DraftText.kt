@@ -17,9 +17,9 @@ data class DraftSummary(val id: String, val title: String, val body: String, val
 }
 
 /**
- * The parts of a draft's Automerge document this phone reads and writes: the title and the text. Everything else in
- * the document (tags, fields, pictures, social text) belongs to the other apps and is never touched here, so an edit
- * on the phone can't undo or drop what they wrote.
+ * The parts of a draft's Automerge document this phone writes: the title, the text, the type, and single post settings
+ * in `meta` ([setMeta]). Every write touches only its own key, so an edit on the phone can't undo or drop what the
+ * other apps wrote (fields, pictures, social text).
  *
  * The document's shape is the drafts hub's (packages/otso-drafts-hub): `id`, `type`, `title` and `body` (collaborative
  * text), `meta`, `created`, `modified` and `deleted`. Callers hold the document's lock.
@@ -60,6 +60,46 @@ object DraftText {
         if (type(doc) == type) return
         doc.startTransaction().use { tx ->
             tx.set(root, "type", type)
+            tx.set(root, "modified", NewValue.integer(now))
+            tx.commit()
+        }
+    }
+
+    /**
+     * Sets one of the post's settings in `meta`, as the other apps write it: a string, a list of strings, or nothing to
+     * remove it. Only that key is written, so the other devices' settings and social text stay as they are.
+     */
+    fun setMeta(doc: Document, key: String, value: Any?, now: Long = System.currentTimeMillis()) {
+        val wanted = when (value) {
+            is String -> value.trim().ifEmpty { null }
+            is List<*> -> value.filterIsInstance<String>().map(String::trim).filter(String::isNotEmpty).ifEmpty { null }
+            else -> null
+        }
+        doc.startTransaction().use { tx ->
+            val meta = (tx.get(root, "meta").orElse(null) as? AmValue.Map)?.id
+            val existing = meta?.let { tx.get(it, key).orElse(null) }
+            val current: Any? = when (existing) {
+                is AmValue.Str -> existing.value
+                is AmValue.Text -> tx.text(existing.id).orElse("")
+                is AmValue.List -> (0L until tx.length(existing.id)).mapNotNull { i ->
+                    when (val item = tx.get(existing.id, i).orElse(null)) {
+                        is AmValue.Str -> item.value
+                        is AmValue.Text -> tx.text(item.id).orElse("")
+                        else -> null
+                    }
+                }
+                else -> null
+            }
+            if (current == wanted || (existing == null && wanted == null)) { tx.rollback(); return }
+            val id = meta ?: tx.set(root, "meta", ObjectType.MAP)
+            when (wanted) {
+                null -> tx.delete(id, key)
+                is String -> tx.set(id, key, wanted)
+                is List<*> -> {
+                    val list = tx.set(id, key, ObjectType.LIST)
+                    wanted.forEachIndexed { i, item -> tx.insert(list, i.toLong(), item as String) }
+                }
+            }
             tx.set(root, "modified", NewValue.integer(now))
             tx.commit()
         }

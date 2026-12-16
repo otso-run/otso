@@ -23,6 +23,8 @@ import run.otso.core.MicropubClient
 import run.otso.core.Network
 import run.otso.core.OtsoException
 import run.otso.core.Payload
+import run.otso.core.Draft
+import run.otso.core.ServerConfig
 import java.io.File
 
 /**
@@ -44,8 +46,8 @@ object Otso {
     val drafts: StateFlow<List<DraftSummary>> = _drafts
     private var all: List<DraftSummary> = emptyList()
 
-    /** How the list is ordered. Custom is this phone's own order, set by moving drafts. */
-    enum class Sort(val label: String) { Updated("UPDATED"), Alphabetical("A–Z"), Custom("CUSTOM") }
+    /** How the list is ordered. Custom is this phone's own order, set by dragging drafts by their handles. */
+    enum class Sort(val label: String) { Updated("Newest changes first"), Alphabetical("By title, A to Z"), Custom("Your own order") }
     private val _sort = MutableStateFlow(Sort.Updated)
     val sort: StateFlow<Sort> = _sort
     private lateinit var sortFile: File
@@ -101,6 +103,7 @@ object Otso {
     fun setSignIn(signIn: HubSignIn?) {
         if (signIn == null) signIns.clear() else signIns.save(signIn)
         _signIn.value = signIn
+        _config.value = null
         _problem.value = null
         stopListening()
         if (signIn != null) { schedule(0); listen() }
@@ -126,7 +129,7 @@ object Otso {
         }
     }
 
-    /** UPDATED, then A–Z, then CUSTOM. */
+    /** Newest first, then A to Z, then the custom order. */
     fun nextSort() = setSort(Sort.entries[(_sort.value.ordinal + 1) % Sort.entries.size])
 
     private fun setSort(sort: Sort) {
@@ -151,6 +154,13 @@ object Otso {
         setSort(Sort.Custom)
     }
 
+    /** Keeps [ids] as the custom order, after a draft was dragged to a new place. */
+    fun place(ids: List<String>) {
+        order = ids
+        runCatching { orderFile.writeText(ids.joinToString("\n")) }
+        setSort(Sort.Custom)
+    }
+
     /** Deletes the draft everywhere: it is marked deleted, and the next sync tells the hub and the other devices. */
     fun delete(id: String) {
         store.change(id) { DraftDocs.delete(it) }
@@ -170,19 +180,49 @@ object Otso {
             throw OtsoException("This draft has a picture another device hasn’t uploaded yet. Post it from that device.")
         }
         Payload.validate(draft)
-        val site = draft.accountURL ?: signIn.siteURL()
         val url = withContext(Dispatchers.IO) {
-            val page = Network.transport.send(HttpRequest(site))
-            Network.check(page)
-            val links = Discovery.parse(page.text, page.header("Link"), page.url.ifEmpty { site })
-            val endpoint = links["micropub"]?.takeIf { it.startsWith("https://") } ?: throw OtsoException("No Micropub endpoint found on $site.")
-            val client = MicropubClient(endpoint, signIn.token)
+            val client = micropub(draft.accountURL ?: signIn.siteURL(), signIn.token)
             if (draft.editURL != null) client.update(draft) else client.create(draft)
         }
         CrashLog.step("posted a draft")
         delete(id)
         return url
     }
+
+    /** The site's Micropub endpoint, found from its home page's links. */
+    private suspend fun micropub(site: String, token: String): MicropubClient {
+        val page = Network.transport.send(HttpRequest(site))
+        Network.check(page)
+        val links = Discovery.parse(page.text, page.header("Link"), page.url.ifEmpty { site })
+        val endpoint = links["micropub"]?.takeIf { it.startsWith("https://") } ?: throw OtsoException("No Micropub endpoint found on $site.")
+        return MicropubClient(endpoint, token)
+    }
+
+    /** What the site offers posts: where they can be shared, channels, visibility. Asked once, then kept. */
+    private val _config = MutableStateFlow<ServerConfig?>(null)
+    val config: StateFlow<ServerConfig?> = _config
+
+    fun loadConfig() {
+        val signIn = _signIn.value ?: return
+        if (_config.value != null) return
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { micropub(signIn.siteURL(), signIn.token).configuration() } }
+                .onSuccess { _config.value = it }
+        }
+    }
+
+    /** The whole draft, with its post settings, as the other apps read it. */
+    fun draft(id: String): Draft? { val doc = store.document(id); return synchronized(doc) { DraftDocs.read(doc, id) } }
+
+    /** Sets one post setting (see [DraftText.setMeta]) and sends it to the other devices. */
+    fun setMeta(id: String, key: String, value: Any?) {
+        store.change(id) { DraftText.setMeta(it, key, value) }
+        _changed.value++
+        schedule(0)
+    }
+    /** Counts settings changes, so open screens read the draft again. */
+    private val _changed = MutableStateFlow(0)
+    val changed: StateFlow<Int> = _changed
 
     fun setType(id: String, type: String) {
         store.change(id) { DraftText.setType(it, type) }
