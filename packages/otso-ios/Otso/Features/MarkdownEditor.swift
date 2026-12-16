@@ -7,11 +7,15 @@ import OtsoKit
 struct MarkdownEditor: UIViewRepresentable {
     @Binding var text: String
     let controller: RichTextController
+    /// Where other devices with this draft open are typing.
+    var others: [OtherCursor] = []
+    /// This device's caret moved, as a UTF-16 offset.
+    var caretMoved: (Int) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
+    func makeUIView(context: Context) -> CursorTextView {
+        let view = CursorTextView()
         view.delegate = context.coordinator
         view.backgroundColor = .clear
         view.keyboardDismissMode = .interactive
@@ -27,9 +31,10 @@ struct MarkdownEditor: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: UITextView, context: Context) {
+    func updateUIView(_ view: CursorTextView, context: Context) {
         context.coordinator.parent = self
         controller.target = context.coordinator
+        view.others = others
         guard view.text != text else { return }
         // Text from elsewhere, such as another device typing into the same draft, keeps the caret where it was.
         let old = view.text ?? "", selected = view.selectedRange
@@ -40,6 +45,7 @@ struct MarkdownEditor: UIViewRepresentable {
             let end = TextDiff.moveCaret(old, text, selected.location + selected.length)
             view.selectedRange = NSRange(location: start, length: max(0, end - start))
         }
+        view.placeOthers()
     }
 
     @MainActor
@@ -54,10 +60,13 @@ struct MarkdownEditor: UIViewRepresentable {
         func textViewDidChange(_ textView: UITextView) {
             if parent.text != textView.text { parent.text = textView.text }
             restyle()
+            (textView as? CursorTextView)?.placeOthers()
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
-            if textView.isFirstResponder { selection = textView.selectedRange }
+            guard textView.isFirstResponder else { return }
+            selection = textView.selectedRange
+            if textView.markedTextRange == nil { parent.caretMoved(NSMaxRange(textView.selectedRange)) }
         }
 
         func textViewDidEndEditing(_ textView: UITextView) { restyle() }

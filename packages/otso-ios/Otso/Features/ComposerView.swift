@@ -30,7 +30,11 @@ struct ComposerView: View {
     @State private var writingSocial = false
     /// Live editing through the drafts hub, while it's on.
     @State private var live: DraftHubState.Live?
+    /// Where other devices with this draft open are typing.
+    @State private var others: [OtherCursor] = []
     @FocusState private var focus: Field?
+    /// The body is a UIKit text view, so it has the keyboard through this rather than `focus`.
+    @State private var bodyFocused = false
 
     private enum Field { case target, title, content }
 
@@ -121,8 +125,9 @@ struct ComposerView: View {
                 saved = store.drafts.first { $0.id == draft.id } ?? (draft.editURL != nil ? draft : nil)
                 // Existing HTML opens as source, so formatting the editor can't show is kept.
                 if draft.editURL != nil && draft.isHTML && saved == draft { htmlSource = true }
-                focus = draft.kind.hasTarget && draft.target.isEmpty ? .target : .content
-                live = store.hub.connect(draft, current: { draft }, arrived: { draft = $0 })
+                focusOn(draft.kind.hasTarget && draft.target.isEmpty ? .target : .content)
+                live = store.hub.connect(draft, current: { draft }, arrived: { draft = $0 },
+                                         others: { placed in if others != placed { others = placed } })
             }
             .onDisappear {
                 persist()
@@ -171,18 +176,13 @@ struct ComposerView: View {
                 if draft.kind == .article && draft.isHTML && !htmlSource {
                     RichEditor(html: $draft.content, controller: rich)
                 } else if draft.kind == .article && draft.format == .markdown {
-                    MarkdownEditor(text: $draft.content, controller: rich)
+                    MarkdownEditor(text: $draft.content, controller: rich, others: others, caretMoved: caretMoved)
                 } else {
-                    TextEditor(text: $draft.content)
-                        .font(.system(.body, design: .monospaced))
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .scrollContentBackground(.hidden)
+                    PlainTextEditor(text: $draft.content, monospaced: true, plainInput: true,
+                                    accessibilityLabel: draft.kind == .code ? "Code" : (draft.isHTML ? "HTML" : (draft.fields["p3k-content-type"] == "text/markdown" ? "Markdown" : "Text")),
+                                    focused: $bodyFocused, others: others, caretMoved: caretMoved)
                         .padding(.horizontal, 15)
                         .padding(.top, 4)
-                        .focused($focus, equals: .content)
-                        .accessibilityLabel(draft.kind == .code ? "Code" : (draft.isHTML ? "HTML" : (draft.fields["p3k-content-type"] == "text/markdown" ? "Markdown" : "Text")))
-                        .accessibilityIdentifier("composer.content")
                 }
                 photoStrip.padding(.horizontal, 20).padding(.vertical, 8)
             }
@@ -197,10 +197,9 @@ struct ComposerView: View {
                             .focused($focus, equals: .title)
                     }
                     if draft.kind.hasText {
-                        TextField(draft.kind.prompt, text: $draft.content, axis: .vertical)
-                            .lineLimit(3...)
-                            .focused($focus, equals: .content)
-                            .accessibilityIdentifier("composer.content")
+                        PlainTextEditor(text: $draft.content, prompt: draft.kind.prompt, grows: true,
+                                        accessibilityLabel: draft.kind.prompt, focused: $bodyFocused,
+                                        others: others, caretMoved: caretMoved)
                     }
                     photoStrip
                     chips
@@ -216,7 +215,7 @@ struct ComposerView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background {
-                Color.clear.contentShape(Rectangle()).onTapGesture { focus = draft.kind.hasText ? .content : .target }
+                Color.clear.contentShape(Rectangle()).onTapGesture { focusOn(draft.kind.hasText ? .content : .target) }
             }
         }
     }
@@ -361,7 +360,7 @@ struct ComposerView: View {
     /// Live counts for Bluesky and Mastodon, and the way into writing their text.
     private var socialSummary: some View {
         SocialCopySummary(draft: draft, destinations: socialDestinations, counter: socialCounter,
-                          edit: store.config.thread == nil ? nil : { focus = nil; writingSocial = true })
+                          edit: store.config.thread == nil ? nil : { focusOn(nil); writingSocial = true })
     }
 
     private var socialDestinations: [SocialDestination] { SocialDestination.chosen(draft.syndication, in: store.config.targets) }
@@ -376,7 +375,7 @@ struct ComposerView: View {
                 barButton("Link", "link") { linkText = ""; addingLink = true }
             }
             if draft.kind.takesVoice {
-                barButton("Voice Note", "mic") { focus = nil; recordingVoice = true }
+                barButton("Voice Note", "mic") { focusOn(nil); recordingVoice = true }
                     .accessibilityIdentifier("voice")
             }
             if canAddPhotos {
@@ -483,7 +482,7 @@ struct ComposerView: View {
     }
 
     private func send() async {
-        focus = nil
+        focusOn(nil)
         do { try Payload.validate(draft) } catch { return fail(error.localizedDescription) }
         withAnimation(.snappy) { failure = nil }
         sending = true; defer { sending = false }
@@ -511,8 +510,17 @@ struct ComposerView: View {
             }
             if let audio, draft.editURL == nil { draft.attachments.append(audio) }
         }
-        focus = .content
+        focusOn(.content)
     }
+
+    /// Gives the keyboard to `field`, or takes it away. SwiftUI's focus doesn't reach the body's UIKit text view.
+    private func focusOn(_ field: Field?) {
+        bodyFocused = field == .content
+        focus = field == .content ? nil : field
+    }
+
+    /// The body's caret moved; other devices with the draft open hear where.
+    private func caretMoved(_ offset: Int) { live?.caretMoved(offset) }
 
     /// Moves a photo past its neighbouring photo, stepping over any voice note between them.
     private func movePhoto(_ id: Attachment.ID, by step: Int) {
