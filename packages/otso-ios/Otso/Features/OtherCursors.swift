@@ -38,6 +38,14 @@ final class CursorTextView: UITextView {
 
     private var marks: [String: Mark] = [:]
 
+    /// Should have the keyboard; taken up as soon as it's in a window, for a body asked to focus before it was shown.
+    var wantsFocus = false
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil, wantsFocus, !isFirstResponder { becomeFirstResponder() }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         placeOthers()

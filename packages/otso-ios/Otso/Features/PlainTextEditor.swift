@@ -88,6 +88,7 @@ struct PlainTextEditor: UIViewRepresentable {
         view.others = others
         view.placeOthers()
         coordinator.update()
+        view.wantsFocus = focused
         if focused != view.isFirstResponder {
             // Outside the update, as UIKit asks of first responder changes.
             DispatchQueue.main.async {
