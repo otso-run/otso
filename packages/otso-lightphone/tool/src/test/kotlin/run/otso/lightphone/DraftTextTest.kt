@@ -130,4 +130,18 @@ class DraftTextTest {
         DraftText.setMeta(doc, "tags", listOf("indieweb", "notes"))
         assertEquals(heads, doc.heads.toList())
     }
+
+    @Test
+    fun socialTextIsKeptAsTheOtherAppsReadIt() {
+        val doc = Document()
+        DraftText.create(doc, id)
+        DraftText.setBody(doc, "Hello")
+        val copy = run.otso.core.SocialCopy(shared = listOf("One", "Two"), linkBack = false)
+        DraftText.setSocialCopy(doc, copy)
+        assertEquals(copy, run.otso.core.DraftDocs.read(doc, id)!!.socialCopy)
+        DraftText.setSocialCopy(doc, run.otso.core.SocialCopy(separate = true))
+        assertNull(run.otso.core.DraftDocs.read(doc, id)!!.socialCopy)
+        val meta = (doc.get(ObjectId.ROOT, "meta").get() as AmValue.Map).id
+        assertTrue(doc.get(meta, "social-copy").get() is AmValue.Map)
+    }
 }

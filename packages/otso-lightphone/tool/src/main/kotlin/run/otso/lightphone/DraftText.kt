@@ -7,6 +7,13 @@ import org.automerge.NewValue
 import org.automerge.ObjectId
 import org.automerge.ObjectType
 import org.automerge.Read
+import org.automerge.Transaction
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import run.otso.core.SocialCopy
 import run.otso.core.DraftDocs
 import run.otso.core.TextDiff
 
@@ -102,6 +109,40 @@ object DraftText {
             }
             tx.set(root, "modified", NewValue.integer(now))
             tx.commit()
+        }
+    }
+
+    /**
+     * Writes the post's own Bluesky and Mastodon text (`social-copy`, as iOS and Android keep it), or `{}` when there is
+     * none, so clearing it reaches the other devices too.
+     */
+    fun setSocialCopy(doc: Document, copy: SocialCopy?, now: Long = System.currentTimeMillis()) {
+        val wanted = copy?.takeUnless { it.isEmpty }?.toJson() ?: JsonObject(emptyMap())
+        doc.startTransaction().use { tx ->
+            val meta = (tx.get(root, "meta").orElse(null) as? AmValue.Map)?.id ?: tx.set(root, "meta", ObjectType.MAP)
+            putJson(tx, meta, "social-copy", wanted)
+            tx.set(root, "modified", NewValue.integer(now))
+            tx.commit()
+        }
+    }
+
+    private fun putJson(tx: Transaction, obj: ObjectId, key: String, value: JsonElement) {
+        when (value) {
+            is JsonObject -> { val id = tx.set(obj, key, ObjectType.MAP); value.forEach { (k, v) -> putJson(tx, id, k, v) } }
+            is JsonArray -> {
+                val id = tx.set(obj, key, ObjectType.LIST)
+                value.forEachIndexed { i, item ->
+                    when (item) {
+                        is JsonPrimitive -> if (item.isString) tx.insert(id, i.toLong(), item.content) else tx.insert(id, i.toLong(), item.booleanOrNull ?: false)
+                        else -> Unit
+                    }
+                }
+            }
+            is JsonPrimitive -> when {
+                value.isString -> tx.set(obj, key, value.content)
+                value.booleanOrNull != null -> tx.set(obj, key, value.booleanOrNull!!)
+                else -> tx.set(obj, key, value.content)
+            }
         }
     }
 

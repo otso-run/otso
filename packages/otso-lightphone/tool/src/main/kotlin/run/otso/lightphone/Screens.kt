@@ -32,6 +32,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import com.thelightphone.sdk.InitialScreen
+import run.otso.core.SocialCopy
+import run.otso.core.SocialCounter
+import run.otso.core.SocialDestination
+import run.otso.core.SocialText
+import run.otso.core.socialSource
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.SimpleLightScreen
 import com.thelightphone.sdk.textentry.LightTextEditResult
@@ -405,6 +410,22 @@ class DetailsScreen(sealedActivity: SealedLightActivity, private val id: String)
                                 Otso.setMeta(id, "syndicate-to", if (on) draft.syndication - target.uid else draft.syndication + target.uid)
                             }
                         }
+                        val destinations = SocialDestination.chosen(draft.syndication, targets)
+                        if (destinations.isNotEmpty()) {
+                            val counter = SocialCounter(config?.thread, SocialText.likelyLink(signIn?.siteURL()))
+                            val copy = draft.socialCopy
+                            val whose = when {
+                                copy == null || copy.isEmpty -> "Your site writes it from the post."
+                                copy.separate -> "Written for each network."
+                                else -> "Your own text."
+                            }
+                            val counts = destinations.joinToString(" · ") { d ->
+                                val (count, limit) = counter.summary(draft, d)
+                                "${d.service.title} $count/$limit" + if (count > limit) " (too long)" else ""
+                            }
+                            if (config?.thread != null) OptionRow("Bluesky and Mastodon text") { navigateTo({ SocialScreen(it, id) }) }
+                            LightText("$whose $counts", LightTextVariant.Detail, lighten = true, modifier = pad)
+                        }
                     }
                     OptionRow("Keep as a draft on the site: ${if (draft.remoteDraft) "On" else "Off"}") {
                         Otso.setMeta(id, "post-status", if (draft.remoteDraft) null else "draft")
@@ -422,6 +443,92 @@ class DetailsScreen(sealedActivity: SealedLightActivity, private val id: String)
                     LightTextField("Date", draft.published, "When it’s posted", onClick = {
                         edit("Date, like 2026-12-16T09:00:00-05:00", draft.published) { Otso.setMeta(id, "published", it) }
                     }, modifier = pad)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The post's own text for Bluesky and Mastodon, as on the other apps: one text for every network or one for each, a
+ * thread of posts with each one's count against the tightest network, the link back at the end, or the site's own text.
+ */
+class SocialScreen(sealedActivity: SealedLightActivity, private val id: String) : SimpleLightScreen<Unit>(sealedActivity) {
+    override fun willShow() { Otso.loadConfig() }
+
+    private fun write(title: String, text: String, then: (String) -> Unit) {
+        editText(title = title, text = text, submitLabel = "DONE") { result ->
+            if (result is LightTextEditResult.Submitted) then(result.text)
+        }
+    }
+
+    @Composable
+    override fun Content() {
+        val config by Otso.config.collectAsState()
+        val signIn by Otso.signIn.collectAsState()
+        val draft = remember { Otso.draft(id) }
+        var copy by remember { mutableStateOf(draft?.socialCopy ?: SocialCopy()) }
+        val destinations = SocialDestination.chosen(draft?.syndication.orEmpty(), config?.targets.orEmpty())
+        var network by remember { mutableStateOf<String?>(null) }
+        val chosen = network?.takeIf { uid -> destinations.any { it.uid == uid } } ?: destinations.firstOrNull()?.uid
+        fun save(next: SocialCopy) { copy = next; Otso.setSocialCopy(id, next) }
+        val pad = Modifier.padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp())
+        Themed {
+            Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
+                LightTopBar(
+                    leftButton = LightBarButton.LightIcon(LightIcons.BACK, onClick = { goBack() }),
+                    center = LightTopBarCenter.Text("Social text"),
+                )
+                LightScrollView(Modifier.weight(1f).fillMaxWidth()) {
+                    val support = config?.thread
+                    if (draft == null || support == null || destinations.isEmpty()) {
+                        LightText("Share the post to Bluesky or Mastodon first, in Post settings.", LightTextVariant.Copy, lighten = true, modifier = pad)
+                        return@LightScrollView
+                    }
+                    val counter = SocialCounter(support, SocialText.likelyLink(signIn?.siteURL()))
+                    val uid = if (copy.separate) chosen else null
+                    val counted = if (copy.separate) destinations.filter { it.uid == chosen } else destinations
+                    val posts = copy.posts(uid.orEmpty())
+                    val linking = counter.linking(copy)
+                    if (support.separates(destinations.map { it.uid })) {
+                        OptionRow(if (copy.separate) "Written for each network" else "Same text for every network") { save(copy.copy(separate = !copy.separate)) }
+                    }
+                    if (copy.separate) {
+                        for (d in destinations) {
+                            OptionRow((if (d.uid == chosen) "• " else "    ") + "${d.service.title}: ${d.target.name}") { network = d.uid }
+                        }
+                    }
+                    if (posts.isEmpty()) {
+                        LightText("Nothing written, so your site writes it from the post.", LightTextVariant.Detail, lighten = true, modifier = pad)
+                    }
+                    posts.forEachIndexed { i, text ->
+                        val (count, limit) = counter.tightest(text, linking && i == posts.lastIndex, counted)
+                        val label = (if (posts.size > 1) "Post ${i + 1} of ${posts.size}" else "Text") + " · $count/$limit" + if (count > limit) " too long" else ""
+                        LightTextField(label, text, "Empty", onClick = {
+                            write(label.substringBefore(" ·"), text) { edited ->
+                                val list = posts.toMutableList()
+                                if (edited.isBlank() && list.size > 1) list.removeAt(i) else list[i] = edited
+                                save(copy.setting(list, uid))
+                            }
+                        }, modifier = pad)
+                    }
+                    if (posts.isEmpty()) {
+                        OptionRow("Start from your post’s text") {
+                            val (title, body) = draft.socialSource
+                            save(copy.setting(listOf(listOf(title, body).filter { it.isNotBlank() }.joinToString("\n\n")), uid))
+                        }
+                        OptionRow("Write your own") { write("Text", "") { if (it.isNotBlank()) save(copy.setting(listOf(it), uid)) } }
+                    } else {
+                        OptionRow("Add a post") { write("Post ${posts.size + 1}", "") { if (it.isNotBlank()) save(copy.setting(posts + it, uid)) } }
+                        OptionRow("Split into posts that fit") { save(copy.setting(counter.split(posts.joinToString("\n\n"), linking, counted), uid)) }
+                        OptionRow("Use your site’s text instead") { save(copy.setting(emptyList(), uid)) }
+                    }
+                    if (support.linkPlaceholder != null) {
+                        OptionRow("Link to the post at the end: ${if (copy.linkBack) "On" else "Off"}") { save(copy.copy(linkBack = !copy.linkBack)) }
+                    }
+                    copy.problem(destinations.map { it.uid }, support)?.let {
+                        LightText(it, LightTextVariant.Detail, modifier = pad)
+                    }
                 }
             }
         }

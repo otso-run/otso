@@ -25,6 +25,8 @@ import run.otso.core.OtsoException
 import run.otso.core.Payload
 import run.otso.core.Draft
 import run.otso.core.ServerConfig
+import run.otso.core.SocialCopy
+import run.otso.core.Preferences
 import java.io.File
 
 /**
@@ -182,7 +184,12 @@ object Otso {
         Payload.validate(draft)
         val url = withContext(Dispatchers.IO) {
             val client = micropub(draft.accountURL ?: signIn.siteURL(), signIn.token)
-            if (draft.editURL != null) client.update(draft) else client.create(draft)
+            if (draft.editURL != null) client.update(draft)
+            else {
+                // The site's thread support carries the post's own Bluesky and Mastodon text.
+                val thread = runCatching { client.configuration().thread }.getOrNull() ?: _config.value?.thread
+                client.create(draft, Preferences(), thread)
+            }
         }
         CrashLog.step("posted a draft")
         delete(id)
@@ -220,6 +227,13 @@ object Otso {
         _changed.value++
         schedule(0)
     }
+    /** Keeps the post's own Bluesky and Mastodon text and sends it to the other devices. */
+    fun setSocialCopy(id: String, copy: SocialCopy?) {
+        store.change(id) { DraftText.setSocialCopy(it, copy) }
+        _changed.value++
+        schedule(0)
+    }
+
     /** Counts settings changes, so open screens read the draft again. */
     private val _changed = MutableStateFlow(0)
     val changed: StateFlow<Int> = _changed
