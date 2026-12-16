@@ -24,6 +24,20 @@ Draft ids are the apps' UUIDs. The document's fields are `id`, `type`, `title`, 
 
 Snapshots use the apps' file format and names (`<title-slug>-<first 8 of id>.md` in the folder), so a repository the apps synced directly keeps working. A snapshot is committed once edits pause for `SNAPSHOT_AFTER` seconds (60 by default), and at least every ten minutes during long sessions. Renaming a draft moves its file in one commit. Attachments are not synced by the hub yet.
 
+### Cursors
+
+The live-editing socket also carries text frames, so each device can show where the others are typing. A device sends JSON when its caret moves (the Light Phone waits until it has been still for 250 ms) and again when the socket reconnects:
+
+```json
+{"type":"presence","name":"iPhone","cursor":"<Automerge cursor>","index":42}
+```
+
+- `name` is shown beside the cursor (60 characters at most).
+- `cursor` is an Automerge cursor on the `body` text (`makeCursor` / `toString` in every binding), so it stays on the same character as the text changes. Leave it out at the very end of the text, where there is no character to point at.
+- `index` is the caret's position in Unicode code points, used when there is no cursor or the cursor can't be found.
+
+The hub adds `peer` (one per socket) and relays the message to every other device with that draft open, and sends each newcomer the last message of every device already there. When a socket closes it sends `{"type":"presence","peer":"...","gone":true}`. Nothing is stored. Other text frames are ignored, and so are presence frames over 1 KB. A device places a cursor with `lookupCursorIndex`, falling back to `index`, again after every change it receives, and drops everyone's cursors when its socket drops.
+
 ## Deploy
 
 ```ts
