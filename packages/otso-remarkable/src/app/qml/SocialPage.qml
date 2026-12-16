@@ -9,7 +9,7 @@ Page {
     readonly property var targets: App.socialTargets()
     property var copy: App.social()
     property var options: App.socialOptions()
-    function reload() { root.copy = App.social(); root.options = App.socialOptions() }
+    function reload() { root.copy = App.social(); root.options = App.socialOptions(); root.saves++ }
     title: "Social text"
     onBackTapped: nav.back()
 
@@ -51,8 +51,12 @@ Page {
                  onToggled: (c) => { App.setSocialOption("linkBack", c); root.reload() } }
         Btn { small: true; text: "Use your post's text"; visible: root.hasWriting; onClicked: { App.resetSocial(); root.reload() } }
     }
+    // Bumped by each editor's save: the editors write through App, so root.copy doesn't change.
+    property int saves: 0
     readonly property bool hasWriting: {
-        const all = (root.copy.shared || []).concat(Object.keys(root.copy.targets || {}).reduce(function (a, k) { return a.concat(root.copy.targets[k]) }, []))
+        saves
+        const copy = App.social()
+        const all = (copy.shared || []).concat(Object.keys(copy.targets || {}).reduce(function (a, k) { return a.concat(copy.targets[k]) }, []))
         return all.some(function (x) { return x.trim() !== "" })
     }
 
@@ -66,7 +70,7 @@ Page {
             readonly property string uid: modelData.uid
             property var posts: root.postsFor(uid)
             property int revision: 0
-            function save() { App.setSocial(uid, posts); revision++ }
+            function save() { App.setSocial(uid, posts); revision++; root.saves++ }
             // Changes go through the editor: a change that shrinks the list destroys the delegate whose
             // button started it, so code left in that delegate's handler would never run (and save would be lost).
             function replace(i, count, parts) { const p = posts.slice(); p.splice.apply(p, [i, count].concat(parts)); posts = p; save() }
