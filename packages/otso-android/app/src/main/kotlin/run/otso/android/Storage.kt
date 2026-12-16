@@ -28,6 +28,11 @@ class Storage(context: Context) {
     val secrets = Secrets(app.getSharedPreferences("otso-secrets", Context.MODE_PRIVATE))
     /** What the app last saw from the Otso server, for offline use and the On This Day widget. */
     val archive = OtsoArchiveCache(File(app.filesDir, "archive"))
+    /** How this device is named beside its cursor on the other devices with a draft open: its name in Settings, or its model. */
+    val deviceName: String by lazy {
+        runCatching { android.provider.Settings.Global.getString(app.contentResolver, android.provider.Settings.Global.DEVICE_NAME) }.getOrNull()
+            ?.trim()?.ifEmpty { null } ?: android.os.Build.MODEL.ifBlank { "Android" }
+    }
 
     fun library(me: String): LibraryStore {
         val name = me.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').take(80)

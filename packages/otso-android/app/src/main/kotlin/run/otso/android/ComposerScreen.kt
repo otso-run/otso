@@ -327,12 +327,15 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
                                 RichEditor(draft.content, { draft = draft.copy(content = it) }, rich)
                             draft.kind == PostKind.ARTICLE && draft.format == ContentFormat.MARKDOWN ->
                                 MarkdownEditor(draft.content, { draft = draft.copy(content = it) }, rich,
-                                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).focusRequester(content))
-                            else -> PlainField(
+                                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).focusRequester(content),
+                                    others = live?.others.orEmpty(), onCaret = { live?.moved(it) })
+                            // It scrolls in its box rather than inside itself, so other devices' cursors stay on their text.
+                            else -> BodyField(
                                 draft.content, { draft = draft.copy(content = it) }, if (draft.kind == PostKind.CODE) "Code" else "Write",
-                                Modifier.fillMaxSize().padding(horizontal = 4.dp).focusRequester(content).testTag("composer.content"),
-                                words = false, singleLine = false,
+                                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 4.dp).focusRequester(content).testTag("composer.content"),
+                                words = false,
                                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                                others = live?.others.orEmpty(), onCaret = { live?.moved(it) },
                             )
                         }
                     }
@@ -351,8 +354,9 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold))
                     }
                     if (draft.kind.hasText) {
-                        PlainField(draft.content, { draft = draft.copy(content = it) }, draft.kind.prompt,
-                            Modifier.fillMaxWidth().heightIn(min = 120.dp).focusRequester(content).testTag("composer.content"), singleLine = false, minLines = 3)
+                        BodyField(draft.content, { draft = draft.copy(content = it) }, draft.kind.prompt,
+                            Modifier.fillMaxWidth().heightIn(min = 120.dp).focusRequester(content).testTag("composer.content"), minLines = 3,
+                            others = live?.others.orEmpty(), onCaret = { live?.moved(it) })
                     }
                     PhotoStrip(draft, importing, onDescribe = { describing = it }) { gone -> draft = draft.copy(attachments = draft.attachments.filter { it.id != gone.id }) }
                     Chips(summary(draft)) { showDetails = true }

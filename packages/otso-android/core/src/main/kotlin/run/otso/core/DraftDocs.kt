@@ -202,6 +202,33 @@ object DraftDocs {
         else -> ""
     }
 
+    /**
+     * Where [offset] (a position in the body as Kotlin counts it, in UTF-16 units) is, for other devices: an Automerge
+     * cursor, which stays with its character as the text changes, and the position in Unicode code points, as the
+     * hub's presence frames count it. The end of the text has no character to hold on to, so it goes as a position alone.
+     */
+    fun cursorAt(doc: Document, offset: Int): Pair<String?, Int> {
+        val value = doc.get(root, "body").orElse(null)
+        val text = textOf(doc, "body")
+        val clamped = offset.coerceIn(0, text.length).let { if (it > 0 && it < text.length && Character.isLowSurrogate(text[it])) it - 1 else it }
+        val index = text.codePointCount(0, clamped)
+        val length = text.codePointCount(0, text.length)
+        val cursor = if (value is AmValue.Text && index < length) runCatching { doc.makeCursor(value.id, index.toLong()).toString() }.getOrNull() else null
+        return cursor to index
+    }
+
+    /** A position another device sent ([cursorAt]'s pair), as an offset into the body now, or null if it can't be placed. */
+    fun offsetOf(doc: Document, cursor: String?, index: Int?): Int? {
+        val value = doc.get(root, "body").orElse(null)
+        val text = textOf(doc, "body")
+        val length = text.codePointCount(0, text.length)
+        val found = if (cursor != null && value is AmValue.Text) {
+            runCatching { doc.lookupCursorIndex(value.id, org.automerge.Cursor.fromString(cursor)).toInt() }.getOrNull()
+        } else null
+        val at = found ?: index ?: return null
+        return text.offsetByCodePoints(0, at.coerceIn(0, length))
+    }
+
     /** Makes the text at [key] read [wanted], splicing only the part that differs. */
     private fun text(tx: Transaction, key: String, wanted: String): Boolean {
         val existing = tx.get(root, key).orElse(null)

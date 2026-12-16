@@ -7,6 +7,8 @@ import org.automerge.Document
 import org.automerge.SyncState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.file.Files
@@ -703,6 +705,41 @@ class DraftHubTest {
         // The composer's session still works on it.
         live.connected()
         live.close()
+    }
+
+    @Test fun cursorsFollowTheTextAsItChanges() {
+        val doc = Document()
+        DraftDocs.write(doc, full.copy(content = "Hello world"))
+        val phone = LiveDraft(full.id, doc) {}
+        val tablet = LiveDraft(full.id, doc.fork()) {}
+        // The phone's caret is before "world".
+        val frame = phone.presence("Palma", 6)!!
+        assertNull("an unmoved caret sends nothing", phone.presence("Palma", 6))
+        // The hub adds the socket's peer and relays it.
+        val relayed = frame.dropLast(1) + ",\"peer\":\"p1\"}"
+        assertTrue(tablet.heard(relayed))
+        assertEquals(listOf(LiveDraft.OtherCursor("p1", "Palma", 6)), tablet.cursors())
+        // Text typed before the caret moves it along with "world".
+        tablet.edit(full.copy(content = "Oh, Hello world"))
+        assertEquals(10, tablet.cursors().single().offset)
+        // Gone, it's dropped; other text frames are ignored.
+        assertFalse(tablet.heard("""{"type":"chat"}"""))
+        assertTrue(tablet.heard("""{"type":"presence","peer":"p1","gone":true}"""))
+        assertTrue(tablet.cursors().isEmpty())
+    }
+
+    @Test fun aCaretAtTheEndGoesAsAnIndex() {
+        val doc = Document()
+        DraftDocs.write(doc, full.copy(content = "Hi 👋"))
+        val live = LiveDraft(full.id, doc) {}
+        val frame = parseJson(live.presence("Pixel", 5)!!).obj!!
+        assertNull("no character to hold on to at the end", frame["cursor"])
+        assertEquals("counted in code points", 4.0, frame["index"].num!!, 0.0)
+        assertTrue(live.heard("""{"type":"presence","peer":"x","name":"iPhone","index":4}"""))
+        assertEquals(5, live.cursors().single().offset)
+        live.forgetCursors()
+        assertTrue(live.cursors().isEmpty())
+        assertNotNull("a new socket hears it again", live.presence("Pixel", 5))
     }
 
     @Test fun theOpenDraftIsLeftToTheLiveSession() = blocking {
