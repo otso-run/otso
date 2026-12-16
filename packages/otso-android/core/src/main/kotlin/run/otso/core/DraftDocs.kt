@@ -55,6 +55,9 @@ object DraftDocs {
                 attachment.remoteURL?.let { put("url", JsonPrimitive(it)) }
             })
         })
+        // Custom text for Bluesky and Mastodon. Always written, as {} when there is none, so clearing it reaches the
+        // other devices; only a client that doesn't know it leaves the key out.
+        meta["social-copy"] = draft.socialCopy?.toJson() ?: JsonObject(emptyMap())
         draft.editURL?.let { add("edits", it) }
         draft.accountURL?.let { add("site", it) }
         return JsonObject(meta)
@@ -167,6 +170,8 @@ object DraftDocs {
             visibility = value("visibility"),
             channel = value("channel"),
             syndication = list(meta["syndicate-to"]),
+            // A device that doesn't know custom social text leaves the key out: this device's own copy is kept then.
+            socialCopy = (meta["social-copy"] as? JsonObject).let { if (it != null) SocialCopy.fromJson(it) else local?.socialCopy },
             location = value("location"),
             published = value("published"),
             remoteDraft = value("post-status") == "draft",

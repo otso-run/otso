@@ -170,7 +170,7 @@ private fun DetailsForm(store: AppStore, draft: Draft, htmlSource: Boolean, onHt
 @Composable
 private fun RequestView(draft: Draft, store: AppStore, onBack: () -> Unit) {
     val text = remember(draft) {
-        runCatching { prettyJson(if (draft.editURL == null) Payload.create(draft, store.preferences) else Payload.update(draft, store.preferences)) }
+        runCatching { prettyJson(if (draft.editURL == null) Payload.create(draft, store.preferences, store.config.thread) else Payload.update(draft, store.preferences)) }
             .getOrElse { it.message ?: "This post can’t be sent yet." }
     }
     Column(Modifier.fillMaxWidth()) {
