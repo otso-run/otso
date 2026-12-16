@@ -26,6 +26,9 @@ void otso_doc_delete(OtsoDoc *doc, int64_t now);
 void otso_doc_revive(OtsoDoc *doc, int64_t now);
 int32_t otso_doc_is_deleted(OtsoDoc *doc);
 int32_t otso_doc_is_empty(OtsoDoc *doc);
+// Cursors on the body text, for the hub's presence frames. Positions count Unicode code points.
+char *otso_doc_cursor(OtsoDoc *doc, int64_t index);                  // null at the end of the text
+int64_t otso_doc_cursor_index(OtsoDoc *doc, const char *cursor, int64_t index); // cursor may be null; -1 when unplaced
 
 OtsoSync *otso_sync_new(void);
 void otso_sync_free(OtsoSync *state);

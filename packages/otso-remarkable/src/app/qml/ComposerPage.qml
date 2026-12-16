@@ -199,6 +199,12 @@ Page {
         }
     }
 
+    // Where you are writing goes to the other devices with this draft open (the drafts hub).
+    Connections {
+        target: content.edit
+        function onCursorPositionChanged() { if (content.edit.activeFocus) App.hub.caretMoved(content.edit.cursorPosition) }
+        function onActiveFocusChanged() { if (content.edit.activeFocus) App.hub.caretMoved(content.edit.cursorPosition) }
+    }
     Connections {
         target: App
         function onPostOpened() { content.edit.forceActiveFocus() }
@@ -328,6 +334,7 @@ Page {
         onFormatted: if (d.format === "plain") App.setField("format", "markdown")
         visible: root.hasContent && !App.loadingPost
         images: k === "article" ? (d.images || []).filter(function (i) { return i.inText }) : []
+        others: App.hub.others
         label: ({ photo: "Caption", event: "Description (optional)", review: "Review (optional)", code: "Code", bookmark: "Your note (optional)" })[k] || ""
         placeholder: k === "note" ? "What's on your mind?" : k === "reply" ? "Your reply" : ""
         mono: k === "code"

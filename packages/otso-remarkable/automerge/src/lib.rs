@@ -143,6 +143,62 @@ pub fn in_sync(doc: &mut AutoCommit, state: &sync::State) -> bool {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Cursors: where each device's caret is in `body`, for the hub's presence frames
+
+fn body_text(doc: &AutoCommit) -> Option<ObjId> {
+    match doc.get(ROOT, "body").ok().flatten() {
+        Some((Value::Object(ObjType::Text), id)) => Some(id),
+        _ => None,
+    }
+}
+
+/// Converts between the document's own text units and Unicode code points, which presence frames count in.
+fn to_units(doc: &AutoCommit, text: &str, chars: usize) -> usize {
+    let end = text.char_indices().nth(chars).map(|(i, _)| i).unwrap_or(text.len());
+    width(doc.text_encoding(), &text[..end])
+}
+
+fn to_chars(doc: &AutoCommit, text: &str, units: usize) -> usize {
+    let encoding = doc.text_encoding();
+    let (mut seen, mut chars) = (0, 0);
+    for c in text.chars() {
+        if seen >= units {
+            break;
+        }
+        seen += width(encoding, c.encode_utf8(&mut [0; 4]));
+        chars += 1;
+    }
+    chars
+}
+
+/// An Automerge cursor on the character at `index` (in code points) of `body`, as the other apps' bindings
+/// write it. None at the very end of the text, where there is no character to point at, or without a body.
+pub fn cursor(doc: &AutoCommit, index: usize) -> Option<String> {
+    let body = body_text(doc)?;
+    let text = doc.text(&body).ok()?;
+    if index >= text.chars().count() {
+        return None;
+    }
+    doc.get_cursor(&body, to_units(doc, &text, index), None).ok().map(|c| c.to_string())
+}
+
+/// Where another device's caret is in `body`, in code points: its cursor when this document knows that
+/// character, else `index`, kept within the text. None without a body or anything to place.
+pub fn cursor_index(doc: &AutoCommit, cursor: Option<&str>, index: Option<usize>) -> Option<usize> {
+    let body = body_text(doc);
+    let text = body.as_ref().and_then(|b| doc.text(b).ok()).unwrap_or_default();
+    let length = text.chars().count();
+    if let (Some(body), Some(cursor)) = (&body, cursor) {
+        if let Ok(cursor) = automerge::Cursor::try_from(cursor) {
+            if let Ok(units) = doc.get_cursor_position(body, &cursor, None) {
+                return Some(to_chars(doc, &text, units).min(length));
+            }
+        }
+    }
+    index.map(|i| i.min(length))
+}
+
+// ---------------------------------------------------------------------------------------------
 // Helpers
 
 fn scalar_string(doc: &AutoCommit, obj: &ObjId, key: &str) -> Option<String> {
@@ -493,6 +549,24 @@ pub unsafe extern "C" fn otso_doc_is_deleted(doc: *mut OtsoDoc) -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn otso_doc_is_empty(doc: *mut OtsoDoc) -> i32 {
     (*doc).0.get_heads().is_empty() as i32
+}
+
+/// An Automerge cursor on the character at `index` (code points) of the body, or null at the end of the text.
+#[no_mangle]
+pub unsafe extern "C" fn otso_doc_cursor(doc: *mut OtsoDoc, index: i64) -> *mut c_char {
+    if index < 0 {
+        return std::ptr::null_mut();
+    }
+    cursor(&(*doc).0, index as usize).map(c_string).unwrap_or(std::ptr::null_mut())
+}
+
+/// Where a cursor (or null) points in the body, in code points, falling back to `index` (or -1 for none).
+/// -1 when neither places it.
+#[no_mangle]
+pub unsafe extern "C" fn otso_doc_cursor_index(doc: *mut OtsoDoc, cursor: *const c_char, index: i64) -> i64 {
+    let cursor = if cursor.is_null() { None } else { CStr::from_ptr(cursor).to_str().ok() };
+    let index = (index >= 0).then_some(index as usize);
+    cursor_index(&(*doc).0, cursor, index).map(|i| i as i64).unwrap_or(-1)
 }
 
 #[no_mangle]

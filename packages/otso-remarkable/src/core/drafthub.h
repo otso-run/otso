@@ -127,6 +127,14 @@ private:
     QMap<QString, Draft> m_settled;
 };
 
+// Another device with the open draft, and where its caret is: `position` counts UTF-16 units in the body as
+// the composer shows it (as QML's TextEdit does).
+struct OtherCursor {
+    QString peer, name;
+    int position = 0;
+    bool operator==(const OtherCursor &o) const { return peer == o.peer && name == o.name && position == o.position; }
+};
+
 // Live editing of the draft open in the composer: Automerge sync messages over the draft's socket to the
 // hub. Typing goes in as edits against `seen`, the document as the composer last showed it, so a change
 // that reached the document some other way is never undone by the composer's older copy.
@@ -145,7 +153,22 @@ public:
     QByteArray snapshot(const Draft &draft, qint64 now);
     bool inSync();
     bool deleted() const { return m_doc.isDeleted(); }
+
+    // Cursors (the hub's presence frames, text frames on the same socket). The composer's caret in the body
+    // (UTF-16 units) as a frame to send, naming this device `name`; empty when it is where the last frame said,
+    // unless `again` (a new socket, where the hub knows nothing of this device). Write the composer's text
+    // with edit() first, so the caret is placed in the text it was in.
+    QByteArray presence(const QString &name, int caret, bool again = false);
+    // A text frame from the hub. True when someone's cursor came, moved or went.
+    bool heard(const QString &text);
+    // The other devices' carets, placed in the body as the composer last showed it.
+    QList<OtherCursor> others() const;
+    // The socket dropped: the hub tells a new one where everyone is.
+    void forgetOthers() { m_presences.clear(); }
 private:
+    struct Presence { QString name, cursor; int index = -1; };
+    QMap<QString, Presence> m_presences;
+    std::optional<std::pair<QString, int>> m_shared;
     std::optional<Draft> catchUp(const Draft &local);
     void flush();
     QString m_id;

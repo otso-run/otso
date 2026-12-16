@@ -59,6 +59,19 @@ void DraftDoc::revive(qint64 now) const { otso_doc_revive(m_doc, now); }
 bool DraftDoc::isDeleted() const { return otso_doc_is_deleted(m_doc) == 1; }
 bool DraftDoc::isEmpty() const { return otso_doc_is_empty(m_doc) == 1; }
 
+QString DraftDoc::cursor(int index) const {
+    char *s = otso_doc_cursor(m_doc, index);
+    if (!s) return {};
+    const QString out = QString::fromUtf8(s);
+    otso_string_free(s);
+    return out;
+}
+
+int DraftDoc::cursorIndex(const QString &cursor, int index) const {
+    const QByteArray c = cursor.toUtf8();
+    return int(otso_doc_cursor_index(m_doc, cursor.isEmpty() ? nullptr : c.constData(), index));
+}
+
 qint64 DraftDoc::modified() const {
     const QString s = takeString(otso_doc_read(m_doc));
     return s.isEmpty() ? 0 : qint64(QJsonDocument::fromJson(s.toUtf8()).object()["modified"].toDouble());
