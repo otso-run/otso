@@ -59,7 +59,7 @@ qt_add_qml_module(otso URI Otso VERSION 1.0
     src/app/qml/Main.qml src/app/qml/Theme.qml src/app/qml/Btn.qml src/app/qml/Field.qml src/app/qml/Area.qml
     src/app/qml/HomePage.qml src/app/qml/ComposerPage.qml src/app/qml/DetailsPage.qml src/app/qml/DrawingPage.qml
     src/app/qml/SettingsPage.qml src/app/qml/SignInPage.qml src/app/qml/OutboxPage.qml src/app/qml/WifiPage.qml src/app/qml/SocialPage.qml
-    src/app/qml/PostPage.qml src/app/qml/Choice.qml src/app/qml/Cursor.qml src/app/qml/Toggle.qml src/app/qml/Page.qml src/app/qml/FormatBar.qml src/app/qml/KindPicker.qml)
+    src/app/qml/PostPage.qml src/app/qml/Choice.qml src/app/qml/Cursor.qml src/app/qml/Toggle.qml src/app/qml/Page.qml src/app/qml/FormatBar.qml src/app/qml/KindPicker.qml src/app/qml/PublishBar.qml)
 target_include_directories(otso PRIVATE src/app)
 # The commit it was built from, shown in Settings, so it's easy to tell which build is on the tablet.
 # A build without git (such as in a container) can pass it: -DOTSO_BUILD_ID=<commit>.
