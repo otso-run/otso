@@ -37,10 +37,12 @@ Page {
         // Each network's own text, when the site takes one for each (both ways, every network starts from what was showing).
         Toggle { visible: root.options.separates || root.copy.separate; text: "Different text for each"; checked: root.copy.separate
                  onToggled: (c) => {
-                     if (c) { const shared = root.copy.shared || []; App.setSocialOption("separate", true); root.targets.forEach(function (t) { App.setSocial(t.uid, shared) }) }
+                     // Read the copy as saved now: the editors save through App, not into root.copy.
+                     const now = App.social()
+                     if (c) { const shared = now.shared || []; App.setSocialOption("separate", true); root.targets.forEach(function (t) { App.setSocial(t.uid, shared) }) }
                      else {
                          let first = []
-                         root.targets.forEach(function (t) { const p = root.copy.targets[t.uid] || []; if (!first.length && p.some(function (x) { return x.trim() !== "" })) first = p })
+                         root.targets.forEach(function (t) { const p = (now.targets || {})[t.uid] || []; if (!first.length && p.some(function (x) { return x.trim() !== "" })) first = p })
                          App.setSocialOption("separate", false); App.setSocial("", first)
                      }
                      root.reload()

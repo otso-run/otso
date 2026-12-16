@@ -1215,7 +1215,10 @@ void AppController::setSocial(const QString &uid, const QStringList &posts) {
     if (!m_current) return;
     SocialCopy c = m_current->socialCopy.value_or(SocialCopy());
     c.set(posts, uid);
-    m_current->socialCopy = c.isEmpty() ? std::nullopt : std::optional<SocialCopy>(c);
+    // Empty text with the default options is no copy at all; a chosen option (text for each network,
+    // no link back) is kept even before anything is written.
+    const bool defaults = !c.separate && c.linkBack;
+    m_current->socialCopy = c.isEmpty() && defaults ? std::nullopt : std::optional<SocialCopy>(c);
     m_autosave.start();
 }
 
