@@ -267,13 +267,22 @@ data class DraftMirror(
     fun markdownFor(draft: Draft): String =
         DraftExport.markdown(draft, pathsFor(draft).attachments.map { it.removePrefix(prefix) })
 
+    /**
+     * What a draft was when last written or read. Its social text stays on this device, so it counts too: a draft
+     * whose only change is its social text is still changed here, and isn't replaced or removed.
+     */
+    fun digest(draft: Draft): String = digest(markdownFor(draft), draft)
+
+    private fun digest(markdown: String, draft: Draft): String =
+        draft.socialCopy?.let { DraftExport.digest(markdown + "\n" + it.toJson()) } ?: DraftExport.digest(markdown)
+
     /** The writes and removals that make the repository match these drafts. */
     fun plan(drafts: List<Draft>): List<Step> {
         val steps = mutableListOf<Step>()
         for (draft in drafts) {
             val entry = this.drafts[draft.id] ?: Entry()
             val markdown = markdownFor(draft)
-            val digest = DraftExport.digest(markdown)
+            val digest = digest(markdown, draft)
             val paths = pathsFor(draft)
             // Attachments never change once added, so only new ones are sent.
             val writes = paths.attachments.zip(draft.attachments).filter { entry.files[it.first] == null }.map { it.first to it.second.data }.toMutableList()
@@ -315,7 +324,7 @@ data class DraftMirror(
         val owner = mutableMapOf<String, String>()
         for ((id, entry) in this.drafts) for (path in entry.files.keys) if (path.endsWith(".md")) owner[path] = id
         val byId = drafts.associateBy { it.id }
-        fun changedHere(id: String): Boolean = byId[id]?.let { DraftExport.digest(markdownFor(it)) != this.drafts[id]?.digest } ?: false
+        fun changedHere(id: String): Boolean = byId[id]?.let { digest(it) != this.drafts[id]?.digest } ?: false
         val imports = mutableListOf<String>(); val updates = mutableMapOf<String, String>(); val conflicts = mutableListOf<String>()
         val matches = mutableMapOf<String, String>()
         val unrecorded = drafts.filter { this.drafts[it.id]?.files.isNullOrEmpty() }.associateBy { pathsFor(it).markdown }
@@ -350,11 +359,11 @@ data class DraftMirror(
         val known = attachments.values.mapNotNull { file -> media[file]?.let { file to it } }.toMap()
         val entry = Entry(files = known + (path to sha), markdown = path, attachments = attachments, synced = now)
         val next = copy(drafts = drafts + (draft.id to entry))
-        return next.copy(drafts = next.drafts + (draft.id to entry.copy(digest = DraftExport.digest(next.markdownFor(draft)))))
+        return next.copy(drafts = next.drafts + (draft.id to entry.copy(digest = next.digest(draft))))
     }
 
     /** True when the draft's Markdown is what was last written or read, so a newer copy from elsewhere can replace it. */
-    fun unchanged(draft: Draft): Boolean = DraftExport.digest(markdownFor(draft)) == drafts[draft.id]?.digest
+    fun unchanged(draft: Draft): Boolean = digest(draft) == drafts[draft.id]?.digest
 
     /** Forgets what was written for these drafts, so they are written again. */
     fun forgetting(ids: Collection<String>): DraftMirror =

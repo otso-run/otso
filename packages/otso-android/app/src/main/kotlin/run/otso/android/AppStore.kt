@@ -393,7 +393,7 @@ class AppStore(context: Context) {
                 save(draft) // Uploaded assets survive retry without uploading twice.
             }
         }
-        val url = if (draft.editURL != null) client.update(draft, preferences) else client.create(draft, preferences)
+        val url = if (draft.editURL != null) client.update(draft, preferences) else client.create(draft, preferences, config.thread)
         storage.drafts.delete(draft.id); hub.deleted(draft.id); reloadDrafts()
         receipts = listOf(Receipt.of(draft, url)) + receipts
         storage.write(ListSerializer(Receipt.serializer()), "receipts", receipts)
