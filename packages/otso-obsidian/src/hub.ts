@@ -5,7 +5,7 @@
  */
 import { bearerProtocol, SUBPROTOCOL } from '@otso/drafts-hub/protocol';
 
-export interface DraftSummary { id: string; type: string; title: string; modified: number; deleted: boolean; heads: string[] }
+export interface DraftSummary { id: string; type: string; title: string; modified: number; deleted: boolean; posted?: number; heads: string[] }
 
 export interface HttpRequest { url: string; method: string; headers: Record<string, string>; body?: ArrayBuffer | string }
 export interface HttpResponse { status: number; arrayBuffer: ArrayBuffer; text: string }
@@ -69,9 +69,12 @@ export class HubClient {
 		return new Uint8Array(response.arrayBuffer);
 	}
 
-	/** Marks the draft deleted on every device. A draft the hub never had is fine too. */
-	async remove(id: string): Promise<void> {
-		const response = await this.call(`/v1/drafts/${id}`, 'DELETE', '*/*');
+	/**
+	 * Marks the draft deleted on every device. A draft the hub never had is fine too. `posted`: it was
+	 * posted, so a device that hadn't heard can't bring it back by editing it.
+	 */
+	async remove(id: string, posted = false): Promise<void> {
+		const response = await this.call(`/v1/drafts/${id}${posted ? '?posted=1' : ''}`, 'DELETE', '*/*');
 		if (response.status !== 204 && response.status !== 404) throw new HubError(`The drafts hub answered ${response.status}.`, response.status);
 	}
 

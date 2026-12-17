@@ -139,7 +139,7 @@ export class DraftRoomObject {
 		}
 		if (request.method === 'DELETE') {
 			if (!room.exists) return new Response(null, { status: 404 });
-			await room.remove();
+			await room.remove(Date.now(), url.searchParams.has('posted'));
 			return new Response(null, { status: 204 });
 		}
 		return new Response(null, { status: 405 });

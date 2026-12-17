@@ -126,6 +126,14 @@ object DraftText {
         }
     }
 
+    /** Whether a device posted the draft: then typing into it doesn't bring it back. */
+    private fun postedIn(tx: Transaction): Boolean = when (val value = tx.get(root, "posted").orElse(null)) {
+        is AmValue.Int -> value.value > 0
+        is AmValue.UInt -> value.value > 0
+        is AmValue.F64 -> value.value > 0
+        else -> false
+    }
+
     private fun putJson(tx: Transaction, obj: ObjectId, key: String, value: JsonElement) {
         when (value) {
             is JsonObject -> { val id = tx.set(obj, key, ObjectType.MAP); value.forEach { (k, v) -> putJson(tx, id, k, v) } }
@@ -179,8 +187,8 @@ object DraftText {
             }
             if (!changed) { tx.rollback(); return false }
             tx.set(root, "modified", NewValue.integer(now))
-            // Typing into a draft another device deleted brings it back, as on the other apps.
-            if (tx.get(root, "deleted").orElse(null).let { it is AmValue.Bool && it.value }) tx.set(root, "deleted", false)
+            // Typing into a draft another device deleted brings it back, as on the other apps. A posted one stays gone.
+            if (tx.get(root, "deleted").orElse(null).let { it is AmValue.Bool && it.value } && !postedIn(tx)) tx.set(root, "deleted", false)
             tx.commit()
             return true
         }

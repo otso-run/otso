@@ -31,6 +31,7 @@ class FakeHub : Transport {
             val list = docs.map { (id, doc) ->
                 obj("id" to JsonPrimitive(id), "title" to JsonPrimitive(DraftDocs.read(doc, id)?.title.orEmpty()),
                     "modified" to JsonPrimitive(DraftDocs.modified(doc)), "deleted" to JsonPrimitive(DraftDocs.isDeleted(doc)),
+                    "posted" to JsonPrimitive(if (DraftDocs.isPosted(doc)) 1 else 0),
                     "heads" to JsonArray(DraftDocs.heads(doc).map(::JsonPrimitive)))
             }
             return ok(request, obj("drafts" to JsonArray(list)).toString())
@@ -45,9 +46,11 @@ class FakeHub : Transport {
                 val incoming = Document.load(request.body!!)
                 val target = docs.getOrPut(id) { Document() }
                 target.merge(incoming)
+                // As the hub does: a posted draft stays deleted, whatever a device sends.
+                if (DraftDocs.isPosted(target) && !DraftDocs.isDeleted(target)) DraftDocs.delete(target)
                 HttpResponse(200, request.url, body = target.save())
             }
-            "DELETE" -> { doc?.let { DraftDocs.delete(it) }; HttpResponse(if (doc == null) 404 else 204, request.url) }
+            "DELETE" -> { doc?.let { if (request.url.contains("posted")) DraftDocs.post(it) else DraftDocs.delete(it) }; HttpResponse(if (doc == null) 404 else 204, request.url) }
             else -> HttpResponse(405, request.url)
         }
     }
@@ -559,6 +562,46 @@ class DraftHubTest {
         assertTrue(kept.isEmpty() || kept.single().content == "Still writing")
         assertFalse(DraftDocs.isDeleted(hub.docs.getValue(other.id)))
         assertEquals("Still writing", phone.sync(emptyList()).saved.single().content)
+    }
+
+    @Test fun aPostedDraftStaysGoneWhenADeviceThatHadntHeardChangedIt() = blocking {
+        val hub = FakeHub()
+        val phone = device(hub)
+        val tablet = device(hub)
+        phone.sync(listOf(full))
+        val copy = tablet.sync(emptyList()).saved.single()
+
+        // Posted on the phone; the tablet opens the draft and types before it hears.
+        phone.deleted(full.id, posted = true)
+        phone.sync(emptyList())
+        assertTrue(hub.requests.contains("DELETE /v1/drafts/${full.id}"))
+        assertTrue(DraftDocs.isPosted(hub.docs.getValue(full.id)))
+        assertNull(tablet.open(copy.copy(content = "Still writing")))
+        val round = tablet.sync(listOf(copy.copy(content = "Still writing")))
+        assertEquals(listOf(full.id), round.removed)
+        assertTrue(round.saved.isEmpty())
+        // The hub keeps what the tablet typed in its history, and the draft deleted.
+        val doc = hub.docs.getValue(full.id)
+        assertTrue(DraftDocs.isDeleted(doc))
+        assertEquals("Still writing", DraftDocs.read(doc, full.id)!!.content)
+        // The phone doesn't get it back.
+        assertEquals(DraftHubSync.Changes(emptyList(), emptyList()), phone.sync(emptyList()))
+    }
+
+    @Test fun writingIntoAPostedDraftDoesntBringItBack() {
+        val doc = Document()
+        DraftDocs.write(doc, full)
+        DraftDocs.post(doc)
+        assertTrue(DraftDocs.write(doc, full.copy(content = "More")))
+        assertTrue(DraftDocs.isDeleted(doc))
+        DraftDocs.revive(doc)
+        assertTrue(DraftDocs.isDeleted(doc))
+        // A plain delete still comes back when the draft changes.
+        val other = Document()
+        DraftDocs.write(other, full)
+        DraftDocs.delete(other)
+        DraftDocs.write(other, full.copy(content = "More"))
+        assertFalse(DraftDocs.isDeleted(other))
     }
 
     @Test fun aDraftKeptAfterAnotherDeviceDeletedItKeepsThatDevicesLastEdits() = blocking {

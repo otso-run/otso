@@ -19,6 +19,11 @@ export interface DraftDoc {
 	created?: number;
 	modified?: number;
 	deleted?: boolean;
+	/**
+	 * When a device posted the draft, in milliseconds. A posted draft stays deleted: an edit from a device that
+	 * hadn't heard yet (it opened the draft before the post reached it) can't bring it back as a draft.
+	 */
+	posted?: number;
 }
 export type Doc = Automerge.Doc<DraftDoc>;
 
@@ -31,7 +36,7 @@ export interface RoomStorage {
 }
 
 /** What the index learns about a draft after each change. */
-export interface DraftSummary { id: string; type: string; title: string; modified: number; deleted: boolean; heads: string[] }
+export interface DraftSummary { id: string; type: string; title: string; modified: number; deleted: boolean; posted?: number; heads: string[] }
 
 export interface Peer { send(message: Uint8Array): void; sync: Automerge.SyncState }
 
@@ -58,8 +63,14 @@ export function fields(doc: Doc, id: string): DraftFields {
 
 export function summary(doc: Doc, id: string): DraftSummary {
 	const draft = fields(doc, id);
-	return { id: draft.id, type: draft.type, title: draft.title, modified: doc.modified ?? 0, deleted: doc.deleted === true, heads: Automerge.getHeads(doc) };
+	return {
+		id: draft.id, type: draft.type, title: draft.title, modified: doc.modified ?? 0, deleted: doc.deleted === true,
+		...(isPosted(doc) ? { posted: doc.posted } : {}), heads: Automerge.getHeads(doc)
+	};
 }
+
+/** Whether a device posted the draft: then it stays deleted whatever any device sends. */
+export function isPosted(doc: Doc): boolean { return typeof doc.posted === 'number' && doc.posted > 0; }
 
 export function markdown(doc: Doc, id: string): string { return toMarkdown(fields(doc, id)); }
 export function path(doc: Doc, id: string, folder: string): string { return draftPath(fields(doc, id), folder); }
@@ -101,7 +112,8 @@ export class DraftRoom {
 		const before = Automerge.getHeads(this.doc);
 		const [doc, sync] = Automerge.receiveSyncMessage(this.doc, peer.sync, message);
 		this.doc = doc; peer.sync = sync;
-		const changed = !sameHeads(before, Automerge.getHeads(doc));
+		this.keepPostedDeleted();
+		const changed = !sameHeads(before, Automerge.getHeads(this.doc));
 		if (changed) await this.persist();
 		// Answer the sender, and pass new changes on to everyone else.
 		for (const other of this.peers.values()) if (changed || other === peer) this.flush(other);
@@ -116,6 +128,7 @@ export class DraftRoom {
 	async merge(bytes: Uint8Array): Promise<boolean> {
 		const before = Automerge.getHeads(this.doc);
 		this.doc = Automerge.loadIncremental(this.doc, bytes);
+		this.keepPostedDeleted();
 		const changed = !sameHeads(before, Automerge.getHeads(this.doc));
 		if (changed) {
 			await this.persist();
@@ -125,14 +138,33 @@ export class DraftRoom {
 		return changed;
 	}
 
-	/** Marks the draft deleted for every device. The history stays, so it can be brought back. */
-	async remove(now = Date.now()): Promise<boolean> {
-		if (!this.exists || this.doc.deleted) return false;
-		this.doc = Automerge.change(this.doc, { message: 'Delete draft', time: Math.floor(now / 1000) }, draft => { draft.deleted = true; draft.modified = now; });
+	/**
+	 * Marks the draft deleted for every device. The history stays, so it can be brought back. With `posted`, the
+	 * draft was posted: it stays deleted even when a device that hadn't heard edits it afterwards.
+	 */
+	async remove(now = Date.now(), posted = false): Promise<boolean> {
+		if (!this.exists) return false;
+		const deleted = this.doc.deleted === true;
+		if (deleted && (!posted || isPosted(this.doc))) return false;
+		const message = posted ? 'Posted draft' : 'Delete draft';
+		this.doc = Automerge.change(this.doc, { message, time: Math.floor(now / 1000) }, draft => {
+			if (!deleted) draft.deleted = true;
+			if (posted) draft.posted = now;
+			draft.modified = now;
+		});
 		await this.persist();
 		for (const peer of this.peers.values()) this.flush(peer);
 		await this.changed(this.doc);
 		return true;
+	}
+
+	/**
+	 * A posted draft that a device's change brought back (it was typing into the draft before it heard of the post) is
+	 * deleted again. Its words stay in the history.
+	 */
+	private keepPostedDeleted(): void {
+		if (!isPosted(this.doc) || this.doc.deleted === true) return;
+		this.doc = Automerge.change(this.doc, { message: 'Keep posted draft deleted', time: Math.floor(Date.now() / 1000) }, draft => { draft.deleted = true; });
 	}
 
 	/** Every change, oldest first: when it was made and by which device, for a history screen. */
