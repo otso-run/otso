@@ -64,6 +64,23 @@ async function post(doc: Automerge.Doc<DraftDoc>) {
 const settle = async () => { for (const state of states.values()) await Promise.all(state.pending); };
 
 describe('drafts hub', () => {
+	test('writes an app\'s crash report to the logs, only with a good token', async () => {
+		const logged: string[] = [];
+		const original = console.error;
+		console.error = (line: string) => { logged.push(line); };
+		try {
+			const body = JSON.stringify({ app: 'lightphone', version: '0.3.2', report: 'IllegalArgumentException at Editor' });
+			expect((await call('/v1/reports', { method: 'POST', body }, 'bad-token')).status).toBe(401);
+			expect(logged).toEqual([]);
+			expect((await call('/v1/reports', { method: 'POST', body })).status).toBe(204);
+			expect(JSON.parse(logged[0]!)).toEqual({ otsoReport: true, app: 'lightphone', version: '0.3.2', report: 'IllegalArgumentException at Editor' });
+			expect((await call('/v1/reports', { method: 'POST', body: '{}' })).status).toBe(400);
+			expect((await call('/v1/reports')).status).toBe(405);
+		} finally {
+			console.error = original;
+		}
+	});
+
 	test('refuses requests without a token the site accepts', async () => {
 		expect((await call('/v1/drafts', {}, 'bad-token')).status).toBe(401);
 		expect((await hub.fetch(new Request('https://hub.example.com/v1/drafts'), env)).status).toBe(401);
@@ -115,6 +132,32 @@ describe('drafts hub', () => {
 		await pump();
 		expect(docB.body).toBe('one two');
 		expect((a.attachment as { sync?: string }).sync).toBeTruthy();
+	});
+
+	test('presence: a device’s cursor goes to the other devices on the draft, and its leaving too', async () => {
+		await post(Automerge.change(Automerge.init<DraftDoc>(), draft => { draft.id = ID; draft.body = 'hello'; }));
+		const room = rooms.get(ID) as unknown as DraftRoomObject;
+		const a = new FakeSocket(), b = new FakeSocket();
+		room.accept(a); room.accept(b);
+		a.take(); b.take();
+		await room.webSocketMessage(a, JSON.stringify({ type: 'presence', name: 'Light Phone', cursor: 'abc@1', index: 3, extra: 'dropped' }));
+		const seen = b.take().filter(m => typeof m === 'string').map(m => JSON.parse(m as string));
+		expect(seen).toHaveLength(1);
+		expect(seen[0]).toMatchObject({ type: 'presence', name: 'Light Phone', cursor: 'abc@1', index: 3 });
+		expect(seen[0].extra).toBeUndefined();
+		expect(a.take().filter(m => typeof m === 'string')).toEqual([]);
+		// A device that joins later is told where the others are.
+		const c = new FakeSocket();
+		room.accept(c);
+		expect(c.take().filter(m => typeof m === 'string').map(m => JSON.parse(m as string).name)).toEqual(['Light Phone']);
+		await room.webSocketMessage(a, 'not json');
+		await room.webSocketMessage(a, JSON.stringify({ type: 'other' }));
+		expect(b.take().filter(m => typeof m === 'string')).toEqual([]);
+		await room.webSocketClose(a);
+		expect(b.take().filter(m => typeof m === 'string').map(m => JSON.parse(m as string))).toEqual([{ type: 'presence', peer: seen[0].peer, gone: true }]);
+		// Leaving is told even when this object no longer holds the device's presence, as after hibernation.
+		await room.webSocketClose(c);
+		expect(b.take().filter(m => typeof m === 'string').map(m => JSON.parse(m as string))).toMatchObject([{ type: 'presence', gone: true }]);
 	});
 
 	test('commits a snapshot after a pause, moves the file on rename and removes it on delete', async () => {

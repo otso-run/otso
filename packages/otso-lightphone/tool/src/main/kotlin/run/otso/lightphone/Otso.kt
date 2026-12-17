@@ -1,0 +1,306 @@
+package run.otso.lightphone
+
+import com.thelightphone.sdk.LightFileShare
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import run.otso.core.DraftDocs
+import run.otso.core.DraftHubSignIn
+import run.otso.core.Discovery
+import run.otso.core.HttpRequest
+import run.otso.core.MicropubClient
+import run.otso.core.Network
+import run.otso.core.OtsoException
+import run.otso.core.Payload
+import run.otso.core.Draft
+import run.otso.core.ServerConfig
+import run.otso.core.SocialCopy
+import run.otso.core.Preferences
+import java.io.File
+
+/**
+ * The tool's one copy of its drafts and sign-in, shared by every screen. [start] runs once, with the tool's private
+ * files folder and its Tool Manager share.
+ */
+object Otso {
+    private lateinit var signIns: SignInStore
+    private lateinit var share: LightFileShare
+    lateinit var store: DraftStore
+        private set
+
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    private val _signIn = MutableStateFlow<HubSignIn?>(null)
+    val signIn: StateFlow<HubSignIn?> = _signIn
+    private val _drafts = MutableStateFlow<List<DraftSummary>>(emptyList())
+    /** The drafts in the list's order ([sort]). */
+    val drafts: StateFlow<List<DraftSummary>> = _drafts
+    private var all: List<DraftSummary> = emptyList()
+
+    /** How the list is ordered. Custom is this phone's own order, set by dragging drafts by their handles. */
+    enum class Sort(val label: String) { Updated("Newest changes first"), Alphabetical("By title, A to Z"), Custom("Your own order") }
+    private val _sort = MutableStateFlow(Sort.Updated)
+    val sort: StateFlow<Sort> = _sort
+    private lateinit var sortFile: File
+    private lateinit var orderFile: File
+    private var order: List<String> = emptyList()
+    /** A line about syncing for the list, or null when all is well. */
+    private val _problem = MutableStateFlow<String?>(null)
+    val problem: StateFlow<String?> = _problem
+    private val _syncing = MutableStateFlow(false)
+    val syncing: StateFlow<Boolean> = _syncing
+
+    private var started = false
+    private var pending: Job? = null
+    private var again = false
+    private var events: WebSocket? = null
+    private var listening = false
+
+    fun start(filesDir: File, fileShare: LightFileShare) {
+        if (started) return
+        started = true
+        CrashLog.install(filesDir)
+        signIns = SignInStore(File(filesDir, "hub.json"))
+        share = fileShare
+        store = DraftStore(File(filesDir, "drafts"))
+        sortFile = File(filesDir, "sort.txt")
+        orderFile = File(filesDir, "order.txt")
+        _sort.value = runCatching { Sort.valueOf(sortFile.readText().trim()) }.getOrDefault(Sort.Updated)
+        order = runCatching { orderFile.readLines().filter { it.isNotBlank() } }.getOrDefault(emptyList())
+        _signIn.value = signIns.load()
+        importSignIn()
+        refresh()
+        _signIn.value?.let { signIn -> scope.launch(Dispatchers.IO) { CrashLog.send(signIn) } }
+    }
+
+    /**
+     * Takes a sign-in sent from the Tool Manager's form on a computer, then removes the form's file, so the token only
+     * stays in the tool's private files.
+     */
+    fun importSignIn(): Boolean {
+        if (!started) return false
+        val files = share.list(HubSignIn.FORM_PATH).filter { it.isFile }.sortedBy { it.lastModified }
+        var found: HubSignIn? = null
+        for (file in files) {
+            val path = "${HubSignIn.FORM_PATH}/${file.name}"
+            share.read(path) { it.readText() }?.let(HubSignIn::fromForm)?.let { found = it }
+            share.delete(path)
+        }
+        val signIn = found ?: return false
+        setSignIn(signIn)
+        return true
+    }
+
+    fun setSignIn(signIn: HubSignIn?) {
+        if (signIn == null) signIns.clear() else signIns.save(signIn)
+        _signIn.value = signIn
+        _config.value = null
+        _problem.value = null
+        stopListening()
+        if (signIn != null) { schedule(0); listen() }
+    }
+
+    /** Reads the list again, off the main thread: the first time, every draft's document is loaded from storage. */
+    fun refresh() {
+        scope.launch {
+            all = withContext(Dispatchers.IO) { store.drafts() }
+            arrange()
+        }
+    }
+
+    private fun arrange() {
+        _drafts.value = when (_sort.value) {
+            Sort.Updated -> all
+            Sort.Alphabetical -> all.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.heading })
+            // Drafts not placed yet (new ones) go first, newest first; the rest keep their place.
+            Sort.Custom -> {
+                val at = order.withIndex().associate { (i, id) -> id to i }
+                all.filter { it.id !in at } + all.filter { it.id in at }.sortedBy { at[it.id] }
+            }
+        }
+    }
+
+    /** Newest first, then A to Z, then the custom order. */
+    fun nextSort() = setSort(Sort.entries[(_sort.value.ordinal + 1) % Sort.entries.size])
+
+    private fun setSort(sort: Sort) {
+        _sort.value = sort
+        runCatching { sortFile.writeText(sort.name) }
+        arrange()
+    }
+
+    /**
+     * Moves a draft in the custom order ([by] places up or down, or to the top with [Int.MIN_VALUE]), starting from
+     * the order the list shows now, and switches the list to that order.
+     */
+    fun move(id: String, by: Int) {
+        val ids = _drafts.value.map { it.id }.toMutableList()
+        val from = ids.indexOf(id)
+        if (from < 0) return
+        ids.removeAt(from)
+        val to = if (by == Int.MIN_VALUE) 0 else (from + by).coerceIn(0, ids.size)
+        ids.add(to, id)
+        order = ids
+        runCatching { orderFile.writeText(ids.joinToString("\n")) }
+        setSort(Sort.Custom)
+    }
+
+    /** Keeps [ids] as the custom order, after a draft was dragged to a new place. */
+    fun place(ids: List<String>) {
+        order = ids
+        runCatching { orderFile.writeText(ids.joinToString("\n")) }
+        setSort(Sort.Custom)
+    }
+
+    /** Deletes the draft everywhere: it is marked deleted, and the next sync tells the hub and the other devices. */
+    fun delete(id: String) {
+        store.change(id) { DraftDocs.delete(it) }
+        refresh()
+        schedule(0)
+    }
+
+    /**
+     * Posts the draft to the site with Micropub, as the other apps do, then deletes the draft everywhere. A draft that
+     * was fetched from a post (it has an edit address) updates that post. Returns the post's address.
+     */
+    suspend fun publish(id: String): String {
+        val signIn = _signIn.value ?: throw OtsoException("Connect your drafts hub first.")
+        val doc = store.document(id)
+        val draft = synchronized(doc) { DraftDocs.read(doc, id) } ?: throw OtsoException("This draft is empty.")
+        if (draft.attachments.any { it.remoteURL == null }) {
+            throw OtsoException("This draft has a picture another device hasn’t uploaded yet. Post it from that device.")
+        }
+        Payload.validate(draft)
+        val url = withContext(Dispatchers.IO) {
+            val client = micropub(draft.accountURL ?: signIn.siteURL(), signIn.token)
+            if (draft.editURL != null) client.update(draft)
+            else {
+                // The site's thread support carries the post's own Bluesky and Mastodon text.
+                val thread = runCatching { client.configuration().thread }.getOrNull() ?: _config.value?.thread
+                client.create(draft, Preferences(), thread)
+            }
+        }
+        CrashLog.step("posted a draft")
+        delete(id)
+        return url
+    }
+
+    /** The site's Micropub endpoint, found from its home page's links. */
+    private suspend fun micropub(site: String, token: String): MicropubClient {
+        val page = Network.transport.send(HttpRequest(site))
+        Network.check(page)
+        val links = Discovery.parse(page.text, page.header("Link"), page.url.ifEmpty { site })
+        val endpoint = links["micropub"]?.takeIf { it.startsWith("https://") } ?: throw OtsoException("No Micropub endpoint found on $site.")
+        return MicropubClient(endpoint, token)
+    }
+
+    /** What the site offers posts: where they can be shared, channels, visibility. Asked once, then kept. */
+    private val _config = MutableStateFlow<ServerConfig?>(null)
+    val config: StateFlow<ServerConfig?> = _config
+
+    fun loadConfig() {
+        val signIn = _signIn.value ?: return
+        if (_config.value != null) return
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { micropub(signIn.siteURL(), signIn.token).configuration() } }
+                .onSuccess { _config.value = it }
+        }
+    }
+
+    /** The draft as the list shows it, or null while nothing has been typed into it. */
+    fun summary(id: String): DraftSummary? { val doc = store.document(id); return synchronized(doc) { DraftText.summary(doc, id) } }
+
+    /** The whole draft, with its post settings, as the other apps read it. */
+    fun draft(id: String): Draft? { val doc = store.document(id); return synchronized(doc) { DraftDocs.read(doc, id) } }
+
+    /** Sets one post setting (see [DraftText.setMeta]) and sends it to the other devices. */
+    fun setMeta(id: String, key: String, value: Any?) {
+        store.change(id) { DraftText.setMeta(it, key, value) }
+        _changed.value++
+        schedule(0)
+    }
+    /** Keeps the post's own Bluesky and Mastodon text and sends it to the other devices. */
+    fun setSocialCopy(id: String, copy: SocialCopy?) {
+        store.change(id) { DraftText.setSocialCopy(it, copy) }
+        _changed.value++
+        schedule(0)
+    }
+
+    /** Counts settings changes, so open screens read the draft again. */
+    private val _changed = MutableStateFlow(0)
+    val changed: StateFlow<Int> = _changed
+
+    fun setType(id: String, type: String) {
+        store.change(id) { DraftText.setType(it, type) }
+        refresh()
+        schedule(0)
+    }
+
+    /** Syncs soon; several changes in a row make one round. */
+    fun schedule(after: Long = 500) {
+        if (_signIn.value == null) return
+        if (_syncing.value) { again = true; return }
+        pending?.cancel()
+        pending = scope.launch { delay(after); sync() }
+    }
+
+    private suspend fun sync() {
+        val signIn = _signIn.value ?: return
+        _syncing.value = true
+        try {
+            val changed = withContext(Dispatchers.IO) { store.sync(signIn.hub()) }
+            _problem.value = null
+            if (changed) refresh()
+        } catch (e: CancellationException) { throw e } catch (e: DraftHubSignIn) {
+            _problem.value = "The hub didn’t accept the token. Sign in again."
+        } catch (e: Exception) {
+            _problem.value = "Offline. Drafts sync when the hub can be reached."
+        } finally {
+            _syncing.value = false
+        }
+        refresh()
+        if (again) { again = false; schedule() }
+    }
+
+    // While the list is open, the hub says when any draft changes anywhere.
+
+    fun listen() {
+        listening = true
+        val signIn = _signIn.value ?: return
+        if (events != null) return
+        val request = runCatching {
+            Request.Builder().url(signIn.hub().eventsURL().replaceFirst("ws", "http")).header("Authorization", "Bearer ${signIn.token}").build()
+        }.getOrElse { _problem.value = "The hub address isn’t valid."; return }
+        events = LiveEditor.http.newWebSocket(request, object : WebSocketListener() {
+            // Connecting again after an outage: what changed meanwhile, here or elsewhere, is synced now.
+            override fun onOpen(webSocket: WebSocket, response: Response) { scope.launch { schedule(0) } }
+            override fun onMessage(webSocket: WebSocket, text: String) { scope.launch { schedule(300) } }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { scope.launch { retry(webSocket) } }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { scope.launch { retry(webSocket) } }
+        })
+    }
+
+    private suspend fun retry(socket: WebSocket) {
+        if (events !== socket) return
+        events = null
+        delay(15_000)
+        if (listening) listen()
+    }
+
+    fun stopListening() {
+        listening = false
+        events?.close(1000, null)
+        events = null
+    }
+}

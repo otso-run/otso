@@ -10,6 +10,8 @@
       { "name": "DRAFT_INDEX", "class_name": "DraftIndexObject" }
     ]
   },
+  // Keeps the Worker's logs, where crash reports from the apps (POST /v1/reports) land.
+  "observability": { "enabled": true },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DraftRoomObject", "DraftIndexObject"] }],
   "vars": {
     "ME": "https://example.com/",

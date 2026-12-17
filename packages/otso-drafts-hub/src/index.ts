@@ -17,6 +17,8 @@
  *   GET    /v1/drafts/:id/sync        WebSocket of Automerge sync messages, for live editing
  *   GET    /v1/drafts/:id/history     every change: hash, device (actor), time
  *   GET    /v1/drafts/:id/history?at=<hash>   the draft as Markdown at that change
+ *   POST   /v1/reports                a crash report from an app, {"app","version","report"}, written to the
+ *                                      Worker's logs (turn on observability in wrangler.jsonc to keep them)
  */
 import { authorize, ProtocolError } from '@otso/core';
 import type { HubEnv } from './objects';
@@ -103,7 +105,7 @@ export function draftsHub(options: HubOptions = {}) {
 async function route(request: Request, env: HubEnv, options: HubOptions): Promise<Response> {
 	const url = new URL(request.url);
 	const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean);
-	if (parts[0] !== 'v1' || parts[1] !== 'drafts') return new Response('Not found', { status: 404 });
+	if (parts[0] !== 'v1' || !['drafts', 'reports'].includes(parts[1] ?? '')) return new Response('Not found', { status: 404 });
 	try {
 		await authorize(request, env.SCOPE || 'create', {
 			me: env.ME, introspectionEndpoint: env.INTROSPECTION_ENDPOINT,
@@ -116,6 +118,12 @@ async function route(request: Request, env: HubEnv, options: HubOptions): Promis
 			});
 		}
 		throw error;
+	}
+
+	if (parts[1] === 'reports') {
+		if (parts.length !== 2) return new Response('Not found', { status: 404 });
+		if (request.method !== 'POST') return new Response(null, { status: 405 });
+		return report(request);
 	}
 
 	const index = () => env.DRAFT_INDEX.get(env.DRAFT_INDEX.idFromName('index'));
@@ -138,4 +146,19 @@ async function route(request: Request, env: HubEnv, options: HubOptions): Promis
 	const room = env.DRAFT_ROOMS.get(env.DRAFT_ROOMS.idFromName(id));
 	const body = ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer();
 	return room.fetch(new Request(request.url, { method: request.method, headers, body }));
+}
+
+const REPORT_LIMIT = 32_000;
+
+/** Writes an app's crash report to the Worker's logs, where the owner can read it in the Cloudflare dashboard. */
+async function report(request: Request): Promise<Response> {
+	const text = await request.text();
+	if (text.length > REPORT_LIMIT) return new Response('Too large', { status: 413 });
+	let body: { app?: unknown; version?: unknown; report?: unknown };
+	try { body = JSON.parse(text); } catch { return new Response('Expected JSON', { status: 400 }); }
+	const field = (value: unknown, limit: number) => (typeof value === 'string' ? value.slice(0, limit) : '');
+	const entry = { otsoReport: true, app: field(body.app, 100), version: field(body.version, 100), report: field(body.report, REPORT_LIMIT) };
+	if (!entry.report) return new Response('Expected a report', { status: 400 });
+	console.error(JSON.stringify(entry));
+	return new Response(null, { status: 204 });
 }

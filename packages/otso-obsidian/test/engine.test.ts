@@ -21,6 +21,21 @@ describe('sync engine', () => {
 		expect(String(hub.room(id).doc.body)).toBe('Typed on Android, finished in Obsidian');
 	});
 
+	test('line breaks typed at the end on another device stay when the note is read back', async () => {
+		const hub = new FakeHub();
+		const id = nextId();
+		await appDraft(hub, id, { title: 'Ends open', body: 'First line\n\n' });
+		const { notes, engine, state } = device(hub);
+		await engine.syncAll();
+		const path = state.paths[id]!;
+		await engine.noteChanged(path);
+		await engine.syncAll();
+		expect(String(hub.room(id).doc.body)).toBe('First line\n\n');
+		notes.files.set(path, notes.files.get(path)!.replace('First line', 'First line, edited'));
+		await engine.noteChanged(path);
+		expect(String(hub.room(id).doc.body)).toBe('First line, edited\n\n');
+	});
+
 	test('a new note in the folder becomes a draft with an id in its front matter', async () => {
 		const hub = new FakeHub();
 		const { notes, engine, state } = device(hub);

@@ -1,0 +1,147 @@
+package run.otso.lightphone
+
+import org.automerge.AmValue
+import org.automerge.Document
+import org.automerge.ObjectId
+import org.automerge.ObjectType
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class DraftTextTest {
+    private val id = "0F8C2B7A-1234-4C55-9ABC-0123456789AB"
+
+    @Test
+    fun newDraftHasTheHubsShape() {
+        val doc = Document()
+        DraftText.create(doc, id, now = 1_000)
+        DraftText.setBody(doc, "Hello", now = 2_000)
+        val summary = DraftText.summary(doc, id)!!
+        assertEquals("Hello", summary.body)
+        assertEquals("note", summary.kind)
+        assertEquals(2_000, summary.modified)
+        assertEquals("Hello", summary.heading)
+        assertTrue(doc.get(ObjectId.ROOT, "meta").get() is AmValue.Map)
+    }
+
+    @Test
+    fun typingOnTwoDevicesMerges() {
+        val phone = Document()
+        DraftText.create(phone, id)
+        DraftText.setBody(phone, "The quick fox")
+        val other = phone.fork()
+        DraftText.setBody(phone, "The quick brown fox")
+        DraftText.setBody(other, "The quick fox jumps")
+        phone.merge(other)
+        assertEquals("The quick brown fox jumps", DraftText.body(phone))
+    }
+
+    @Test
+    fun editsLeaveOtherAppsFieldsAlone() {
+        val doc = Document()
+        DraftText.create(doc, id)
+        doc.startTransaction().use { tx ->
+            val meta = (tx.get(ObjectId.ROOT, "meta").get() as AmValue.Map).id
+            val tags = tx.set(meta, "tags", ObjectType.LIST)
+            tx.insert(tags, 0, "travel")
+            tx.set(meta, "social-copy", ObjectType.MAP)
+            tx.commit()
+        }
+        DraftText.setTitle(doc, "Trip")
+        DraftText.setBody(doc, "Notes")
+        val meta = (doc.get(ObjectId.ROOT, "meta").get() as AmValue.Map).id
+        assertTrue(doc.get(meta, "tags").isPresent)
+        assertTrue(doc.get(meta, "social-copy").isPresent)
+        assertEquals("Trip", DraftText.summary(doc, id)!!.heading)
+    }
+
+    @Test
+    fun noChangeWritesNothing() {
+        val doc = Document()
+        DraftText.create(doc, id)
+        DraftText.setBody(doc, "Same")
+        val heads = doc.heads.size
+        assertFalse(DraftText.setBody(doc, "Same"))
+        assertEquals(heads, doc.heads.size)
+    }
+
+    @Test
+    fun emojiSplicesByCodePoint() {
+        val doc = Document()
+        DraftText.create(doc, id)
+        DraftText.setBody(doc, "a😀b")
+        DraftText.setBody(doc, "a😀xb")
+        assertEquals("a😀xb", DraftText.body(doc))
+    }
+
+    @Test
+    fun typingRevivesADeletedDraft() {
+        val doc = Document()
+        DraftText.create(doc, id)
+        DraftText.setBody(doc, "x")
+        doc.startTransaction().use { tx -> tx.set(ObjectId.ROOT, "deleted", true); tx.commit() }
+        assertNull(DraftText.summary(doc, id))
+        DraftText.setBody(doc, "xy")
+        assertEquals("xy", DraftText.summary(doc, id)!!.body)
+    }
+
+    @Test
+    fun cursorsFollowTheirCharacterAcrossDevices() {
+        val phone = Document()
+        DraftText.create(phone, id)
+        DraftText.setBody(phone, "Hi 👋 there")
+        val (cursor, index) = DraftText.cursorAt(phone, 6) // before "there", after the emoji's two chars
+        assertEquals(5, index)
+        val other = phone.fork()
+        DraftText.setBody(other, "Oh, Hi 👋 there")
+        assertEquals(10, DraftText.offsetOf(other, cursor, index))
+        // The end of the text goes as a position alone.
+        val (end, at) = DraftText.cursorAt(phone, DraftText.body(phone).length)
+        assertNull(end)
+        assertEquals(DraftText.body(phone).length, DraftText.offsetOf(phone, null, at))
+    }
+
+    @Test
+    fun postSettingsAreWrittenOneKeyAtATimeAndReadByTheOtherApps() {
+        val doc = Document()
+        DraftText.create(doc, id)
+        DraftText.setBody(doc, "Hello")
+        DraftText.setMeta(doc, "tags", listOf(" indieweb", "", "notes "))
+        DraftText.setMeta(doc, "slug", "hello")
+        DraftText.setMeta(doc, "syndicate-to", listOf("https://bsky.app/profile/example.com"))
+        // Another device's setting, which the phone never writes.
+        val other = doc.fork()
+        other.startTransaction().use { tx ->
+            val meta = (tx.get(ObjectId.ROOT, "meta").get() as AmValue.Map).id
+            tx.set(meta, "social-copy", ObjectType.MAP)
+            tx.commit()
+        }
+        doc.merge(other)
+        DraftText.setMeta(doc, "slug", "")
+        val draft = run.otso.core.DraftDocs.read(doc, id)!!
+        assertEquals("indieweb, notes", draft.tags)
+        assertEquals("", draft.slug)
+        assertEquals(listOf("https://bsky.app/profile/example.com"), draft.syndication)
+        val meta = (doc.get(ObjectId.ROOT, "meta").get() as AmValue.Map).id
+        assertTrue(doc.get(meta, "social-copy").get() is AmValue.Map)
+        val heads = doc.heads.toList()
+        DraftText.setMeta(doc, "tags", listOf("indieweb", "notes"))
+        assertEquals(heads, doc.heads.toList())
+    }
+
+    @Test
+    fun socialTextIsKeptAsTheOtherAppsReadIt() {
+        val doc = Document()
+        DraftText.create(doc, id)
+        DraftText.setBody(doc, "Hello")
+        val copy = run.otso.core.SocialCopy(shared = listOf("One", "Two"), linkBack = false)
+        DraftText.setSocialCopy(doc, copy)
+        assertEquals(copy, run.otso.core.DraftDocs.read(doc, id)!!.socialCopy)
+        DraftText.setSocialCopy(doc, run.otso.core.SocialCopy(separate = true))
+        assertNull(run.otso.core.DraftDocs.read(doc, id)!!.socialCopy)
+        val meta = (doc.get(ObjectId.ROOT, "meta").get() as AmValue.Map).id
+        assertTrue(doc.get(meta, "social-copy").get() is AmValue.Map)
+    }
+}
