@@ -144,4 +144,27 @@ class DraftTextTest {
         val meta = (doc.get(ObjectId.ROOT, "meta").get() as AmValue.Map).id
         assertTrue(doc.get(meta, "social-copy").get() is AmValue.Map)
     }
+
+    @Test
+    fun newDraftsAreMarkdownAndTheFormatCanChange() {
+        val doc = Document()
+        DraftText.create(doc, id)
+        DraftText.setBody(doc, "# Hi")
+        assertEquals(run.otso.core.ContentFormat.MARKDOWN, run.otso.core.DraftDocs.read(doc, id)!!.format)
+        DraftText.setFormat(doc, run.otso.core.ContentFormat.PLAIN)
+        val plain = run.otso.core.DraftDocs.read(doc, id)!!
+        assertEquals(run.otso.core.ContentFormat.PLAIN, plain.format)
+        assertTrue(plain.fields.isEmpty())
+        DraftText.setFormat(doc, run.otso.core.ContentFormat.HTML)
+        assertTrue(run.otso.core.DraftDocs.read(doc, id)!!.isHTML)
+        DraftText.setFormat(doc, run.otso.core.ContentFormat.MARKDOWN)
+        val back = run.otso.core.DraftDocs.read(doc, id)!!
+        assertEquals(run.otso.core.ContentFormat.MARKDOWN, back.format)
+        assertFalse(back.isHTML)
+        // A plain-text draft made where that's the setting stays plain.
+        val other = Document()
+        DraftText.create(other, id, run.otso.core.ContentFormat.PLAIN)
+        DraftText.setBody(other, "x")
+        assertEquals(run.otso.core.ContentFormat.PLAIN, run.otso.core.DraftDocs.read(other, id)!!.format)
+    }
 }

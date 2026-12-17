@@ -1,6 +1,17 @@
 package run.otso.lightphone
 
 import androidx.compose.foundation.background
+import android.content.ClipData
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import com.thelightphone.sdk.ui.lightClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -175,13 +186,15 @@ class EditorViewModel(id: String, audio: LightAudio, filesDir: File) : LightView
 private fun caretIn(layout: TextLayoutResult, caret: Int) = caret.coerceIn(0, layout.layoutInput.text.length)
 
 /**
- * The text field's keyboard callback, with what this editor adds: the microphone key starts and stops voice typing,
- * two spaces end a sentence, and return carries a list on to the next line ([Typing]).
+ * The text field's keyboard callback, with what this editor adds ([Typing]): the microphone key starts and stops voice
+ * typing, two spaces end a sentence or indent an empty list item, return carries a list on, a contraction typed
+ * without its apostrophe gets one when the word ends, and quotes curl when [curly] says so.
  */
 private class EditorKeys(
     private val inner: TextFieldKeyboardCallback,
     private val haptic: () -> Unit,
     private val voice: () -> Unit,
+    private val curly: () -> Boolean,
 ) : Lp3RepeatableKeyboardCallback by inner {
     /** The last key was a space typed on its own, so another one ends the sentence. */
     private var afterSpace = false
@@ -194,29 +207,47 @@ private class EditorKeys(
         inner.updateCapsMode()
     }
 
+    /** Runs [make] on the text and caret when nothing is selected, and makes its edit. True when it made one. */
+    private fun tryEdit(make: (String, Int) -> DictationText.Edit?): Boolean {
+        val state = inner.state
+        if (!state.selection.collapsed) return false
+        val edit = make(state.text.toString(), state.selection.start) ?: return false
+        apply(edit)
+        return true
+    }
+
+    /** The word just typed ends: put a contraction's apostrophe back. */
+    private fun endWord() { tryEdit { text, caret -> Typing.contraction(text, caret, curly()) } }
+
     override fun onSpecialKeyPressed(key: SpecialKey) {
         if (key == SpecialKey.Voice) { afterSpace = false; return voice() }
         if (key == SpecialKey.Space && afterSpace) {
             afterSpace = false
-            val state = inner.state
-            val edit = if (state.selection.collapsed) Typing.doubleSpace(state.text.toString(), state.selection.start) else null
-            if (edit != null) { haptic(); return apply(edit) }
+            if (tryEdit(Typing::indent) || tryEdit(Typing::doubleSpace)) return haptic()
         } else {
             afterSpace = key == SpecialKey.Space
+            if (key == SpecialKey.Space) endWord()
         }
         inner.onSpecialKeyPressed(key)
     }
 
     override fun onSpecialKeyReleased(key: SpecialKey) {
         if (key == SpecialKey.Return) {
-            val state = inner.state
-            val edit = if (state.selection.collapsed) Typing.newLine(state.text.toString(), state.selection.start) else null
-            if (edit != null) return apply(edit)
+            endWord()
+            if (tryEdit(Typing::newLine)) return
         }
         inner.onSpecialKeyReleased(key)
     }
 
-    override fun onKeyReleased(code: Int) { afterSpace = false; inner.onKeyReleased(code) }
+    override fun onKeyReleased(code: Int) {
+        afterSpace = false
+        if (code < 0x10000 && code.toChar() in ".,!?;:)") endWord()
+        if (code == '"'.code || code == '\''.code) {
+            if (curly() && tryEdit { text, caret -> Typing.smartQuote(text, caret, code.toChar()) }) return
+        }
+        inner.onKeyReleased(code)
+    }
+
     override fun onSubmitWord(word: CharSequence) { afterSpace = false; inner.onSubmitWord(word) }
     override fun onSpecialKeyRepeated(specialKey: SpecialKey) { afterSpace = false; inner.onSpecialKeyRepeated(specialKey) }
 }
@@ -276,7 +307,7 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
             onCapsModeChange = { caps -> keyboard?.setCapsMode(caps) },
         )
         typing = text
-        val callback = EditorKeys(text, ::haptic, ::dictate)
+        val callback = EditorKeys(text, ::haptic, ::dictate) { Otso.smartQuotes.value }
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = EnQwertyLp3KeyboardViewModel<Unit>(
@@ -316,18 +347,131 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
         var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
         val scroll = rememberScrollState()
         var viewport by remember { mutableIntStateOf(0) }
+        val clipboard = LocalClipboard.current
+        val scope = rememberCoroutineScope()
+        // A list item held and being dragged: its lines, and the line under the finger now.
+        var lifted by remember { mutableStateOf<IntRange?>(null) }
+        var over by remember { mutableStateOf<Int?>(null) }
+        // Where a held word's selection started, so dragging after the hold grows it.
+        var anchor by remember { mutableStateOf<IntRange?>(null) }
+        val selecting = !body.selection.collapsed
+        // Edit actions asked for by a hold, shown until the next tap: how to paste with nothing selected.
+        var menu by remember { mutableStateOf(false) }
+        // The text's latest layout, set while it is laid out, so drawing in the same frame always matches the text.
+        val drawn = remember { DrawnText() }
 
-        // The keyboard capitalizes at the start of a sentence, after a tap moves the caret too.
+        // The keyboard capitalizes at the start of a sentence after a tap moves the caret. Typing updates it itself.
         LaunchedEffect(keyboard) {
-            snapshotFlow { body.selection to body.text.toString() }.collect { typing?.updateCapsMode() }
+            snapshotFlow { body.selection }.collect { typing?.updateCapsMode() }
         }
+
+        val text = body.text.toString()
+        // The marks show on the line being typed on; everywhere else only the formatting shows.
+        val caretLine = if (!editing) null else body.selection.start.let { at ->
+            val clamped = at.coerceIn(0, text.length)
+            val start = text.lastIndexOf('\n', clamped - 1) + 1
+            val end = text.indexOf('\n', clamped).let { if (it < 0) text.length else it }
+            start..end
+        }
+        val styled = remember(text, colors, caretLine) { markdown(text.ifEmpty { " " }, colors.contentSecondary, caretLine) }
+        // The layout of exactly what is shown now, or null for the frame between a change and its new layout.
+        val current = layout?.takeIf { it.layoutInput.text == styled }
+        // Only for scrolling the caret into view; the caret itself is drawn with the text (below).
+        val caret = current?.getCursorRect(caretIn(current, body.selection.start))
+
         // Keeps the caret in view as the text grows.
-        LaunchedEffect(layout, body.selection, viewport, editing) {
+        LaunchedEffect(caret, viewport, editing) {
             if (!editing) return@LaunchedEffect
-            val rect = layout?.let { it.getCursorRect(caretIn(it, body.selection.start)) } ?: return@LaunchedEffect
+            val rect = caret ?: return@LaunchedEffect
             val bottom = rect.bottom.toInt() + 16
             if (bottom > scroll.value + viewport) scroll.scrollTo(bottom - viewport)
             else if (rect.top < scroll.value) scroll.scrollTo(rect.top.toInt())
+        }
+
+        fun offsetAt(position: Offset): Int? = layout?.getOffsetForPosition(position)?.coerceIn(0, body.text.length)
+        fun lineAt(position: Offset): Int? = offsetAt(position)?.let { at -> body.text.toString().substring(0, at).count { it == '\n' } }
+
+        fun tap(position: Offset) {
+            menu = false
+            val at = offsetAt(position) ?: return
+            // A tap on a checklist item's box ticks it, and doesn't move the caret or bring up the keyboard.
+            Typing.toggleTask(body.text.toString(), at)?.let { edit ->
+                haptic()
+                body.edit { replace(edit.start, edit.end, edit.text) }
+                return
+            }
+            // A tap puts the caret there, and brings the keyboard up if it was down.
+            body.edit { selection = TextRange(at) }
+            viewModel.editing.value = true
+        }
+
+        fun hold(position: Offset) {
+            val at = offsetAt(position) ?: return
+            haptic()
+            menu = true
+            val all = body.text.toString()
+            // A list item lifts, to be dragged to another line. Let go without moving and its word is selected instead.
+            lifted = Typing.item(all, at)
+            over = null
+            val word = Typing.word(all, at)
+            anchor = word
+            if (lifted == null) body.edit { selection = TextRange(word.first, word.last + 1) }
+        }
+
+        fun holdMoved(position: Offset) {
+            val block = lifted
+            if (block != null) {
+                val line = lineAt(position) ?: return
+                if (line != over && (over != null || line !in block)) { over = line; haptic() }
+                return
+            }
+            val start = anchor ?: return
+            val at = offsetAt(position) ?: return
+            body.edit { selection = TextRange(minOf(start.first, at), maxOf(start.last + 1, at)) }
+        }
+
+        fun letGo() {
+            val block = lifted
+            val to = over
+            lifted = null
+            over = null
+            if (block == null) return
+            val all = body.text.toString()
+            if (to == null) {
+                // Held without dragging: select the word, as on any other line.
+                anchor?.let { word -> body.edit { selection = TextRange(word.first, word.last + 1) } }
+                return
+            }
+            val (moved, start) = Typing.move(all, block, to) ?: return
+            haptic()
+            body.edit {
+                replace(0, length, moved)
+                selection = TextRange(start)
+            }
+        }
+
+        fun copy(cut: Boolean) {
+            val range = body.selection
+            if (range.collapsed) return
+            val chosen = body.text.substring(range.min, range.max)
+            scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Draft text", chosen))) }
+            body.edit {
+                if (cut) replace(range.min, range.max, "")
+                selection = TextRange(if (cut) range.min else range.max)
+            }
+        }
+
+        fun paste() {
+            scope.launch {
+                val pasted = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() ?: return@launch
+                val range = body.selection
+                body.edit {
+                    replace(range.min, range.max, pasted)
+                    selection = TextRange(range.min + pasted.length)
+                }
+                viewModel.editing.value = true
+                menu = false
+            }
         }
 
         Column(Modifier.fillMaxSize().background(colors.background)) {
@@ -361,38 +505,63 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
                 scrollState = scroll,
             ) {
               Box(Modifier.fillMaxWidth().padding(start = 2f.gridUnitsAsDp(), end = 1f.gridUnitsAsDp(), top = 0.5f.gridUnitsAsDp(), bottom = 1f.gridUnitsAsDp())) {
-                val text = body.text.toString()
-                // The marks show on the line being typed on; everywhere else only the formatting shows.
-                val caretLine = if (!editing) null else body.selection.start.let { at ->
-                    val clamped = at.coerceIn(0, text.length)
-                    val start = text.lastIndexOf('\n', clamped - 1) + 1
-                    val end = text.indexOf('\n', clamped).let { if (it < 0) text.length else it }
-                    start..end
-                }
-                val styled = remember(text, colors, caretLine) { markdown(text.ifEmpty { " " }, colors.contentSecondary, caretLine) }
+                val highlight = colors.contentSecondary.copy(alpha = 0.3f)
+                val marker = colors.content
                 BasicText(
                     text = styled,
                     style = style,
-                    onTextLayout = { layout = it },
-                    // A tap puts the caret there, and brings the keyboard up if it was down.
-                    modifier = Modifier.fillMaxWidth().pointerInput(Unit) {
-                        detectTapGestures { position ->
-                            layout?.let { result ->
-                                val offset = result.getOffsetForPosition(position).coerceIn(0, body.text.length)
-                                body.edit { selection = TextRange(offset) }
+                    onTextLayout = { layout = it; drawn.layout = it },
+                    modifier = Modifier.fillMaxWidth()
+                        // Drawn from the layout made in this same frame, so the selection and the caret never lag the
+                        // text: a caret worked out from the previous frame's layout sat on the wrong line for a frame.
+                        .drawWithContent {
+                            val result = drawn.layout ?: return@drawWithContent drawContent()
+                            val length = result.layoutInput.text.length
+                            // The selection, shaded.
+                            if (selecting) {
+                                drawPath(result.getPathForRange(body.selection.min.coerceIn(0, length), body.selection.max.coerceIn(0, length)), highlight)
                             }
-                            viewModel.editing.value = true
+                            // A dragged list item, shaded, and a bar where it will go.
+                            val block = lifted
+                            val to = over
+                            if (block != null && to != null) {
+                                val all = result.layoutInput.text.text
+                                val from = Typing.lineStart(all, block.first)
+                                val until = (Typing.lineStart(all, block.last + 1) - 1).coerceAtLeast(from)
+                                drawPath(result.getPathForRange(from, until), highlight)
+                                val target = Typing.lineStart(all, to).coerceIn(0, length)
+                                val visual = result.getLineForOffset(target)
+                                val y = if (to > block.last) result.getLineBottom(result.getLineForOffset((Typing.lineStart(all, to + 1) - 1).coerceIn(0, length)))
+                                    else result.getLineTop(visual)
+                                drawRect(marker, topLeft = Offset(0f, y - 1.5.dp.toPx()), size = Size(size.width, 3.dp.toPx()))
+                            }
+                            drawContent()
+                            if (editing && !selecting) {
+                                val rect = result.getCursorRect(caretIn(result, body.selection.start))
+                                drawRect(marker, topLeft = Offset(rect.left, rect.top), size = Size(2.dp.toPx(), rect.height))
+                            }
                         }
-                    },
+                        .pointerInput(Unit) {
+                            // A long press is the hold below, so it isn't also a tap.
+                            detectTapGestures(onTap = { tap(it) }, onLongPress = {})
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { hold(it) },
+                                onDrag = { change, _ -> change.consume(); holdMoved(change.position) },
+                                onDragEnd = { letGo() },
+                                onDragCancel = { letGo() },
+                            )
+                        },
                 )
                 if (body.text.isEmpty()) {
                     BasicText("Start typing", style = style.copy(color = colors.contentSecondary))
                 }
+                val density = LocalDensity.current
                 // The other devices' cursors: a thin grey bar with the device's name above it.
-                layout?.let { result ->
+                current?.let { result ->
                     for (other in others) {
                         val rect = result.getCursorRect(caretIn(result, other.offset))
-                        val density = LocalDensity.current
                         Box(
                             Modifier.offset { IntOffset(rect.left.toInt(), rect.top.toInt()) }
                                 .width(2.dp)
@@ -407,20 +576,37 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
                         )
                     }
                 }
-                if (editing) layout?.let { result ->
-                    val rect = result.getCursorRect(caretIn(result, body.selection.start))
-                    Box(
-                        Modifier.offset { IntOffset(rect.left.toInt(), rect.top.toInt()) }
-                            .width(2.dp)
-                            .height(with(LocalDensity.current) { rect.height.toDp() })
-                            .background(colors.content),
-                    )
-                }
               }
+            }
+            // With text selected: what can be done with it. Paste also works with nothing selected, at the caret.
+            if (selecting) {
+                Row(Modifier.fillMaxWidth().background(colors.background), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    if (editing) EditAction("CUT") { copy(cut = true) }
+                    EditAction("COPY") { copy(cut = false) }
+                    if (editing) EditAction("PASTE") { paste() }
+                    EditAction("ALL") { body.edit { selection = TextRange(0, length) } }
+                    EditAction("DONE") { body.edit { selection = TextRange(selection.max) } }
+                }
+            } else if (menu && editing) {
+                Row(Modifier.fillMaxWidth().background(colors.background), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    EditAction("PASTE") { paste() }
+                    EditAction("ALL") { body.edit { selection = TextRange(0, length) } }
+                }
             }
             if (editing) Keyboard(keyboard)
         }
     }
+}
+
+/** The text's layout from its latest layout pass, read while drawing; not state, so setting it redraws nothing. */
+private class DrawnText { var layout: TextLayoutResult? = null }
+
+@Composable
+private fun EditAction(label: String, onClick: () -> Unit) {
+    LightText(
+        label, LightTextVariant.Detail,
+        modifier = Modifier.lightClickable(onClick = onClick).padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp()),
+    )
 }
 
 /**
@@ -476,6 +662,15 @@ internal fun markdown(source: String, faded: androidx.compose.ui.graphics.Color,
             },
             span.start, span.end,
         )
+    }
+    // A ticked checklist item reads as done: faded and struck through.
+    var lineStart = 0
+    for (line in source.split('\n')) {
+        if (Typing.ticked(line) && !Typing.inCode(source, lineStart)) {
+            val box = line.indexOf(']') + 1
+            if (box < line.length) styled.addStyle(SpanStyle(color = faded, textDecoration = TextDecoration.LineThrough), lineStart + box, lineStart + line.length)
+        }
+        lineStart += line.length + 1
     }
     return styled.toAnnotatedString()
 }

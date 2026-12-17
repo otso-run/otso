@@ -27,6 +27,8 @@ import run.otso.core.Draft
 import run.otso.core.ServerConfig
 import run.otso.core.SocialCopy
 import run.otso.core.Preferences
+import run.otso.core.ContentFormat
+import run.otso.core.PostKind
 import java.io.File
 
 /**
@@ -76,6 +78,8 @@ object Otso {
         store = DraftStore(File(filesDir, "drafts"))
         sortFile = File(filesDir, "sort.txt")
         orderFile = File(filesDir, "order.txt")
+        settingsFile = File(filesDir, "settings.txt")
+        loadSettings()
         _sort.value = runCatching { Sort.valueOf(sortFile.readText().trim()) }.getOrDefault(Sort.Updated)
         order = runCatching { orderFile.readLines().filter { it.isNotBlank() } }.getOrDefault(emptyList())
         _signIn.value = signIns.load()
@@ -196,6 +200,8 @@ object Otso {
         }
         CrashLog.step("posted a draft")
         delete(id, posted = true)
+        val shared = draft.syndication.map { uid -> _config.value?.targets?.firstOrNull { it.uid == uid }?.name ?: uid }
+        _posted.value = Posted(url, (draft.accountURL ?: signIn.siteURL()).removePrefix("https://").trimEnd('/'), shared)
         return url
     }
 
@@ -245,10 +251,54 @@ object Otso {
     val changed: StateFlow<Int> = _changed
 
     fun setType(id: String, type: String) {
-        store.change(id) { DraftText.setType(it, type) }
+        store.change(id) { doc ->
+            DraftText.setType(doc, type)
+            // A type that can't be written in the draft's format (an article in plain text) takes the nearest one.
+            val kind = PostKind.fromRaw(type) ?: return@change
+            val draft = DraftDocs.read(doc, id) ?: return@change
+            draft.format.fitted(kind)?.takeIf { it != draft.format }?.let { DraftText.setFormat(doc, it) }
+        }
+        _changed.value++
         refresh()
         schedule(0)
     }
+
+    /** Sets the format the draft is written in and sends it to the other devices. */
+    fun setFormat(id: String, format: ContentFormat) {
+        store.change(id) { DraftText.setFormat(it, format) }
+        _changed.value++
+        schedule(0)
+    }
+
+    // This phone's own settings, kept in the tool's files.
+
+    private lateinit var settingsFile: File
+    private val _newFormat = MutableStateFlow(ContentFormat.MARKDOWN)
+    /** The format new drafts are written in: Markdown unless changed in the settings. */
+    val newFormat: StateFlow<ContentFormat> = _newFormat
+    private val _smartQuotes = MutableStateFlow(false)
+    /** Whether quotes and apostrophes typed curl (“ ” ‘ ’) as they are typed, instead of staying straight. */
+    val smartQuotes: StateFlow<Boolean> = _smartQuotes
+
+    private fun loadSettings() {
+        val lines = runCatching { settingsFile.readLines() }.getOrDefault(emptyList())
+            .mapNotNull { line -> line.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() } }.toMap()
+        _newFormat.value = ContentFormat.entries.firstOrNull { it.name == lines["format"] } ?: ContentFormat.MARKDOWN
+        _smartQuotes.value = lines["smart-quotes"] == "on"
+    }
+
+    private fun saveSettings() {
+        runCatching { settingsFile.writeText("format=${_newFormat.value.name}\nsmart-quotes=${if (_smartQuotes.value) "on" else "off"}\n") }
+    }
+
+    fun setNewFormat(format: ContentFormat) { _newFormat.value = format; saveSettings() }
+    fun setSmartQuotes(on: Boolean) { _smartQuotes.value = on; saveSettings() }
+
+    /** What was just posted, for the list to say so; null once the confirmation has been read. */
+    data class Posted(val url: String, val site: String, val shared: List<String>)
+    private val _posted = MutableStateFlow<Posted?>(null)
+    val posted: StateFlow<Posted?> = _posted
+    fun donePosting() { _posted.value = null }
 
     /** Syncs soon; several changes in a row make one round. */
     fun schedule(after: Long = 500) {

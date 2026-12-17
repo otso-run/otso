@@ -143,7 +143,7 @@ class LiveEditor(
         if (!open) return
         val fresh = DraftDocs.isEmpty(seen)
         if (fresh && title.isBlank() && body.isBlank()) return
-        if (fresh) DraftText.create(seen, id)
+        if (fresh) DraftText.create(seen, id, Otso.newFormat.value)
         val changed = DraftText.setTitle(seen, title) or DraftText.setBody(seen, body)
         if (!changed && !fresh) return
         synchronized(doc) { doc.merge(seen) }
