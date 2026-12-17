@@ -270,7 +270,12 @@ export class SyncEngine {
 		const posted = isPosted(remote) || isPosted(merged);
 		if (posted && !sameHeads(heads(merged), heads(remote))) {
 			try { await this.options.hub.post(id, save(merged)); }
-			catch (error) { if (error instanceof HubError && error.status === 401) throw error; }
+			catch (error) {
+				if (error instanceof HubError && error.status === 401) throw error;
+				// The note and its document stay until the hub has those changes: the next sync tries again.
+				this.options.log?.('Couldn’t reach the drafts hub; the posted draft goes once its last changes are sent.', error);
+				return;
+			}
 		}
 		if (posted || sameHeads(heads(merged), heads(remote))) {
 			const path = this.state.paths[id];

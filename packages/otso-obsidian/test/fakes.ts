@@ -38,6 +38,8 @@ export class FakeHub {
 	requests: string[] = [];
 	private peer = 0;
 	private pending: Promise<unknown>[] = [];
+	/** Sending a document fails, as when the connection drops after the hub's copy was read. */
+	failPosts = false;
 
 	room(id: string): DraftRoom {
 		let room = this.rooms.get(id);
@@ -47,6 +49,7 @@ export class FakeHub {
 
 	http: Http = async request => {
 		if (this.offline) throw new Error('offline');
+		if (this.failPosts && request.method === 'POST') throw new Error('offline');
 		const url = new URL(request.url);
 		this.requests.push(`${request.method} ${url.pathname}`);
 		const respond = (status: number, body: Uint8Array | string = '') => ({

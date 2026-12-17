@@ -148,6 +148,25 @@ describe('sync engine', () => {
 		expect(String(hub.room(id).doc.body)).toBe('first, typed late');
 	});
 
+	test('a draft posted elsewhere stays here until its late changes reach the hub', async () => {
+		const hub = new FakeHub();
+		const id = nextId();
+		await appDraft(hub, id, { title: 'Posted', body: 'first' });
+		const { notes, engine, state } = device(hub);
+		await engine.syncAll();
+		await hub.room(id).remove(Date.now(), true);
+		const path = state.paths[id]!;
+		notes.files.set(path, notes.files.get(path)!.replace('first', 'first, typed late'));
+		hub.failPosts = true;
+		await engine.syncAll();
+		expect(notes.trashed).toEqual([]);
+		expect(state.paths[id]).toBe(path);
+		hub.failPosts = false;
+		await engine.syncAll();
+		expect(notes.trashed).toEqual([path]);
+		expect(String(hub.room(id).doc.body)).toBe('first, typed late');
+	});
+
 	test('publishing here deletes the draft as posted, so another device\'s late edit can\'t bring it back', async () => {
 		const hub = new FakeHub();
 		const { notes, engine, state } = device(hub);
