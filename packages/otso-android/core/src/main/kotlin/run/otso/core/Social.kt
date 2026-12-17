@@ -50,7 +50,7 @@ val Draft.socialNetwork: SocialNetwork? get() = SocialNetwork.ofPost(target)
  */
 fun Draft.asActivity(kind: PostKind, targets: List<SyndicationTarget>, preferences: Preferences = Preferences()): Draft {
     val network = socialNetwork
-    var d = prepared(kind, preferences).copy(title = "", content = "", attachments = emptyList(), fields = fields - "summary" - "photo-url")
+    var d = prepared(kind, preferences).copy(title = "", content = "", attachments = emptyList(), fields = fields - "summary" - "photo-url", socialCopy = null)
     if (network != null && (d.visibility.isEmpty() || d.visibility == "public")) d = d.copy(syndication = network.targets(targets).map { it.uid })
     return d
 }
