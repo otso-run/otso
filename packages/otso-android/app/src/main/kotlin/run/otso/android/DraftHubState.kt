@@ -99,8 +99,8 @@ class DraftHubState(
         if (next != null) { schedule(); listen() }
     }
 
-    /** A draft was deleted or published here. */
-    fun deleted(id: String) { if (isOn) hub()?.deleted(id) }
+    /** A draft was deleted or posted here. */
+    fun deleted(id: String, posted: Boolean = false) { if (isOn) hub()?.deleted(id, posted) }
 
     /** Syncs soon; several changes in a row make one pass. */
     fun schedule(after: Long = 800) {

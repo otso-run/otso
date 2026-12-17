@@ -72,7 +72,7 @@ object DraftDocs {
      * written when its value differs. Returns true when anything changed.
      *
      * A deleted draft only comes back when [draft] changes something: an open composer saving the very contents
-     * another device deleted must not undo that deletion.
+     * another device deleted must not undo that deletion. A posted draft never comes back.
      */
     fun write(doc: Document, draft: Draft, now: Long = System.currentTimeMillis()): Boolean {
         var changed = false
@@ -91,7 +91,9 @@ object DraftDocs {
             val current = existing?.let { json(tx, it) as? JsonObject } ?: JsonObject(emptyMap())
             changed = update(tx, metaId, current, wanted) or changed
 
-            if (changed && tx.get(root, "deleted").orElse(null).let { it is AmValue.Bool && it.value }) { tx.set(root, "deleted", false); changed = true }
+            if (changed && tx.get(root, "deleted").orElse(null).let { it is AmValue.Bool && it.value } && (number(tx.get(root, "posted").orElse(null)) ?: 0) <= 0) {
+                tx.set(root, "deleted", false)
+            }
             if (tx.get(root, "created").orElse(null) == null) { tx.set(root, "created", NewValue.integer(now)); changed = true }
             if (changed) tx.set(root, "modified", NewValue.integer(now))
             if (changed) tx.commit() else tx.rollback()
@@ -99,9 +101,9 @@ object DraftDocs {
         return changed
     }
 
-    /** Brings a deleted draft back exactly as the document holds it, other devices' last edits included. */
+    /** Brings a deleted draft back exactly as the document holds it, other devices' last edits included. Not a posted one. */
     fun revive(doc: Document, now: Long = System.currentTimeMillis()) {
-        if (!isDeleted(doc)) return
+        if (!isDeleted(doc) || isPosted(doc)) return
         doc.startTransaction().use { tx ->
             tx.set(root, "deleted", false)
             tx.set(root, "modified", NewValue.integer(now))
@@ -117,6 +119,22 @@ object DraftDocs {
             tx.commit()
         }
     }
+
+    /**
+     * Marks the draft posted and deleted, as the hub does for `DELETE ?posted`. Unlike a plain delete, an edit made
+     * afterwards on a device that hadn't heard can't bring it back.
+     */
+    fun post(doc: Document, now: Long = System.currentTimeMillis()) {
+        doc.startTransaction().use { tx ->
+            tx.set(root, "deleted", true)
+            tx.set(root, "posted", NewValue.integer(now))
+            tx.set(root, "modified", NewValue.integer(now))
+            tx.commit()
+        }
+    }
+
+    /** Whether a device posted the draft. It stays deleted: no device brings it back. */
+    fun isPosted(doc: Document): Boolean = (number(doc.get(root, "posted").orElse(null)) ?: 0) > 0
 
     fun isEmpty(doc: Document): Boolean = doc.heads.isEmpty()
     fun isDeleted(doc: Document): Boolean = doc.get(root, "deleted").orElse(null).let { it is AmValue.Bool && it.value }

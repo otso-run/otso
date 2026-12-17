@@ -64,7 +64,7 @@ export class FakeHub {
 		const room = this.room(id);
 		if (request.method === 'GET') return room.exists ? respond(200, room.save()) : respond(404);
 		if (request.method === 'POST') { await room.merge(new Uint8Array(request.body as ArrayBuffer)); return respond(200, room.save()); }
-		if (request.method === 'DELETE') { if (!room.exists) return respond(404); await room.remove(); return respond(204); }
+		if (request.method === 'DELETE') { if (!room.exists) return respond(404); await room.remove(Date.now(), url.searchParams.has('posted')); return respond(204); }
 		return respond(405);
 	};
 

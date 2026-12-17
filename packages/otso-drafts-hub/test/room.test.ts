@@ -99,6 +99,69 @@ describe('DraftRoom', () => {
 	});
 });
 
+describe('posted drafts', () => {
+	test('a draft posted on one device stays deleted when another device that hadn\'t heard keeps typing into it', async () => {
+		const room = new DraftRoom(ID, memory());
+		const phone = new Device('phone', room);
+		phone.edit(draft => { draft.id = ID; draft.title = 'Post me'; draft.body = 'Hello'; });
+		await phone.settle();
+		// The tablet has the draft, then goes quiet: it hasn't heard of the post when it types again.
+		const tablet = new Device('tablet', room, Automerge.clone(phone.doc));
+		await tablet.settle();
+		room.disconnect('tablet');
+
+		expect(await room.remove(1_700_000_000_000, true)).toBe(true);
+		expect(room.doc.deleted).toBe(true);
+		expect(room.doc.posted).toBe(1_700_000_000_000);
+		expect(summarize(room.doc, ID)).toMatchObject({ deleted: true, posted: 1_700_000_000_000 });
+
+		// The tablet's edit, and even one that brings the draft back as the apps do for a plain delete, are kept in the
+		// history, but the draft stays deleted.
+		tablet.edit(draft => { Automerge.splice(draft, ['body'], 5, 0, ' again'); draft.deleted = false; });
+		await room.merge(Automerge.save(tablet.doc));
+		expect(room.doc.deleted).toBe(true);
+		expect(room.doc.body).toBe('Hello again');
+		expect(summarize(room.doc, ID).deleted).toBe(true);
+
+		// Live, too.
+		const late = new Device('late', room, Automerge.clone(tablet.doc));
+		late.edit(draft => { draft.deleted = false; });
+		await late.settle();
+		expect(room.doc.deleted).toBe(true);
+		expect(late.doc.deleted).toBe(true);
+	});
+
+	test('a plain delete can still be undone by an edit, and posting a deleted draft marks it posted', async () => {
+		const room = new DraftRoom(ID, memory());
+		const phone = new Device('phone', room);
+		phone.edit(draft => { draft.title = 'Maybe'; draft.body = 'text'; });
+		await phone.settle();
+		expect(await room.remove(1_700_000_000_000)).toBe(true);
+		await phone.settle();
+		phone.edit(draft => { draft.deleted = false; });
+		await phone.settle();
+		expect(room.doc.deleted).toBe(false);
+
+		expect(await room.remove(1_700_000_000_000)).toBe(true);
+		expect(await room.remove(1_700_000_000_001, true)).toBe(true);
+		expect(room.doc.posted).toBe(1_700_000_000_001);
+		expect(await room.remove(1_700_000_000_002, true)).toBe(false);
+	});
+
+	test('a document that arrives already posted, as the Light Phone sends one, stays deleted', async () => {
+		const room = new DraftRoom(ID, memory());
+		let doc = Automerge.change(Automerge.init<DraftDoc>(), draft => { draft.title = 'Light'; draft.body = 'posted'; });
+		await room.merge(Automerge.save(doc));
+		const other = Automerge.clone(doc);
+		doc = Automerge.change(doc, draft => { draft.deleted = true; draft.posted = 1_700_000_000_000; });
+		await room.merge(Automerge.save(doc));
+		// Another device's concurrent undelete loses to the post.
+		const revived = Automerge.change(Automerge.change(other, draft => { draft.deleted = true; }), draft => { draft.deleted = false; });
+		await room.merge(Automerge.save(revived));
+		expect(room.doc.deleted).toBe(true);
+	});
+});
+
 describe('scalar strings', () => {
 	test('a draft whose id and type are scalar strings, as Android writes them, reads as plain strings', async () => {
 		const room = new DraftRoom(ID, memory());

@@ -13,7 +13,7 @@
  */
 import * as Automerge from '@automerge/automerge';
 import { draftPath } from '@otso/drafts-hub/markdown';
-import { applyFields, empty, heads, load, mergeBytes, readDoc, sameHeads, save, type Doc } from './doc';
+import { applyFields, empty, heads, isPosted, load, mergeBytes, readDoc, sameHeads, save, type Doc } from './doc';
 import { HubError, messageBytes, type DraftSummary, type HubClient, type Socket } from './hub';
 import { ID_KEY, keepEdges, readNote, sameFields, updateNote, type NoteDraft } from './note';
 import { bodyToNote, codePoints, mapOffset, noteToBody, parsePresence, peerColor, presenceFrame, utf16Offset, type Presence, type RemoteCursor } from './presence';
@@ -46,6 +46,8 @@ export interface EngineState {
 	paths: Record<string, string>;
 	/** The heads of each draft as the hub last had it. */
 	synced: Record<string, string[]>;
+	/** Drafts posted here whose note is leaving the folder: the hub hears they were posted, not just deleted. */
+	posted?: Record<string, true>;
 }
 
 export interface EngineOptions {
@@ -128,7 +130,16 @@ export class SyncEngine {
 		this.docs.delete(id);
 		this.closeLive(id);
 		await this.options.docs.remove(id);
-		await this.remember(state => { delete state.paths[id]; delete state.synced[id]; });
+		await this.remember(state => { delete state.paths[id]; delete state.synced[id]; if (state.posted) delete state.posted[id]; });
+	}
+
+	/**
+	 * The note at `path` was posted, and is about to leave the folder or go to the trash. The draft is
+	 * then deleted as posted, so a device that opens it before it hears can't make it a draft again.
+	 */
+	async notePosted(path: string): Promise<void> {
+		const id = this.idForPath(path);
+		if (id) await this.remember(state => { state.posted = { ...state.posted, [id]: true }; });
 	}
 
 	/** The id a note belongs to, from its front matter, or what this device remembers about its path. */
@@ -193,7 +204,7 @@ export class SyncEngine {
 
 	private async removeDraft(id: string): Promise<void> {
 		try {
-			await this.options.hub.remove(id);
+			await this.options.hub.remove(id, this.state.posted?.[id] === true);
 		} catch (error) {
 			this.options.log?.('Couldn’t delete the draft on the hub; it will be deleted on the next sync.', error);
 			await this.remember(state => { state.paths[id] = ''; });
@@ -252,9 +263,16 @@ export class SyncEngine {
 	/**
 	 * Another device deleted the draft. The note goes to the trash, unless it has changes the
 	 * hub never saw: then it stays, and the draft comes back for everyone with those changes.
+	 * A posted draft never comes back: those changes go to the hub, which keeps them in the
+	 * draft's history, and the note goes to the trash all the same.
 	 */
 	private async remoteDeleted(id: string, remote: Doc, merged: Doc): Promise<void> {
-		if (sameHeads(heads(merged), heads(remote))) {
+		const posted = isPosted(remote) || isPosted(merged);
+		if (posted && !sameHeads(heads(merged), heads(remote))) {
+			try { await this.options.hub.post(id, save(merged)); }
+			catch (error) { if (error instanceof HubError && error.status === 401) throw error; }
+		}
+		if (posted || sameHeads(heads(merged), heads(remote))) {
 			const path = this.state.paths[id];
 			if (path && this.options.notes.exists(path)) await this.options.notes.trash(path);
 			await this.forget(id);
