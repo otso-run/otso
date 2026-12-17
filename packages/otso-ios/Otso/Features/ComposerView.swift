@@ -179,6 +179,7 @@ struct ComposerView: View {
                     MarkdownEditor(text: $draft.content, controller: rich, others: others, caretMoved: caretMoved)
                 } else {
                     PlainTextEditor(text: $draft.content, monospaced: true, plainInput: true,
+                                    continuesLists: draft.kind == .article && !draft.isHTML,
                                     accessibilityLabel: draft.kind == .code ? "Code" : (draft.isHTML ? "HTML" : (draft.fields["p3k-content-type"] == "text/markdown" ? "Markdown" : "Text")),
                                     focused: $bodyFocused, others: others, caretMoved: caretMoved)
                         .padding(.horizontal, 15)
@@ -197,7 +198,7 @@ struct ComposerView: View {
                             .focused($focus, equals: .title)
                     }
                     if draft.kind.hasText {
-                        PlainTextEditor(text: $draft.content, prompt: draft.kind.prompt, grows: true,
+                        PlainTextEditor(text: $draft.content, prompt: draft.kind.prompt, grows: true, continuesLists: true,
                                         accessibilityLabel: draft.kind.prompt, focused: $bodyFocused,
                                         others: others, caretMoved: caretMoved)
                     }

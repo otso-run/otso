@@ -63,6 +63,10 @@ struct MarkdownEditor: UIViewRepresentable {
             (textView as? CursorTextView)?.placeOthers()
         }
 
+        func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            !textView.continueList(range, text)
+        }
+
         func textViewDidChangeSelection(_ textView: UITextView) {
             guard textView.isFirstResponder else { return }
             selection = textView.selectedRange
