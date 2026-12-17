@@ -6,9 +6,8 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -358,8 +357,8 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
         val selecting = !body.selection.collapsed
         // Edit actions asked for by a hold, shown until the next tap: how to paste with nothing selected.
         var menu by remember { mutableStateOf(false) }
-        // The last caret drawn: kept while the text is being laid out again, so it doesn't jump for a frame.
-        val drawn = remember { DrawnCarets() }
+        // The text's latest layout, set while it is laid out, so drawing in the same frame always matches the text.
+        val drawn = remember { DrawnText() }
 
         // The keyboard capitalizes at the start of a sentence after a tap moves the caret. Typing updates it itself.
         LaunchedEffect(keyboard) {
@@ -377,7 +376,8 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
         val styled = remember(text, colors, caretLine) { markdown(text.ifEmpty { " " }, colors.contentSecondary, caretLine) }
         // The layout of exactly what is shown now, or null for the frame between a change and its new layout.
         val current = layout?.takeIf { it.layoutInput.text == styled }
-        val caret = current?.getCursorRect(caretIn(current, body.selection.start))?.also { drawn.caret = it } ?: drawn.caret
+        // Only for scrolling the caret into view; the caret itself is drawn with the text (below).
+        val caret = current?.getCursorRect(caretIn(current, body.selection.start))
 
         // Keeps the caret in view as the text grows.
         LaunchedEffect(caret, viewport, editing) {
@@ -510,10 +510,12 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
                 BasicText(
                     text = styled,
                     style = style,
-                    onTextLayout = { layout = it },
+                    onTextLayout = { layout = it; drawn.layout = it },
                     modifier = Modifier.fillMaxWidth()
-                        .drawBehind {
-                            val result = current ?: return@drawBehind
+                        // Drawn from the layout made in this same frame, so the selection and the caret never lag the
+                        // text: a caret worked out from the previous frame's layout sat on the wrong line for a frame.
+                        .drawWithContent {
+                            val result = drawn.layout ?: return@drawWithContent drawContent()
                             val length = result.layoutInput.text.length
                             // The selection, shaded.
                             if (selecting) {
@@ -532,6 +534,11 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
                                 val y = if (to > block.last) result.getLineBottom(result.getLineForOffset((Typing.lineStart(all, to + 1) - 1).coerceIn(0, length)))
                                     else result.getLineTop(visual)
                                 drawRect(marker, topLeft = Offset(0f, y - 1.5.dp.toPx()), size = Size(size.width, 3.dp.toPx()))
+                            }
+                            drawContent()
+                            if (editing && !selecting) {
+                                val rect = result.getCursorRect(caretIn(result, body.selection.start))
+                                drawRect(marker, topLeft = Offset(rect.left, rect.top), size = Size(2.dp.toPx(), rect.height))
                             }
                         }
                         .pointerInput(Unit) {
@@ -569,14 +576,6 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
                         )
                     }
                 }
-                if (editing && !selecting) caret?.let { rect ->
-                    Box(
-                        Modifier.offset { IntOffset(rect.left.toInt(), rect.top.toInt()) }
-                            .width(2.dp)
-                            .height(with(density) { rect.height.toDp() })
-                            .background(colors.content),
-                    )
-                }
               }
             }
             // With text selected: what can be done with it. Paste also works with nothing selected, at the caret.
@@ -599,8 +598,8 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
     }
 }
 
-/** Where this editor last drew its caret, kept between frames without causing a redraw. */
-private class DrawnCarets { var caret: Rect? = null }
+/** The text's layout from its latest layout pass, read while drawing; not state, so setting it redraws nothing. */
+private class DrawnText { var layout: TextLayoutResult? = null }
 
 @Composable
 private fun EditAction(label: String, onClick: () -> Unit) {
