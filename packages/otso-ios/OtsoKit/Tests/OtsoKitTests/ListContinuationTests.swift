@@ -42,6 +42,12 @@ final class ListContinuationTests: XCTestCase {
         XCTAssertEqual(press("- milk| and eggs"), "- milk\n- | and eggs")
     }
 
+    func testCodeBlocksAreLeftAlone() {
+        XCTAssertNil(press("```yaml\n- name: example|\n```"))
+        XCTAssertNil(press("~~~\n> not a quote|"))
+        XCTAssertEqual(press("```\ncode\n```\n- after|"), "```\ncode\n```\n- after\n- |")
+    }
+
     func testOrdinaryLinesAreLeftAlone() {
         XCTAssertNil(press("Just a sentence|"))
         XCTAssertNil(press("|- item"))

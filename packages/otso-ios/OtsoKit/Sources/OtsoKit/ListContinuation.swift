@@ -31,6 +31,8 @@ public enum ListContinuation {
         let lineStart = back.location == NSNotFound ? 0 : NSMaxRange(back)
         let forward = string.range(of: "\n", range: NSRange(location: caret, length: string.length - caret))
         let lineEnd = forward.location == NSNotFound ? string.length : forward.location
+        // Inside a fenced code block a `- ` is code, not a list.
+        if insideFence(string.substring(to: lineStart)) { return nil }
         let head = string.substring(with: NSRange(location: lineStart, length: caret - lineStart))
         let line = string.substring(with: NSRange(location: lineStart, length: lineEnd - lineStart))
 
@@ -63,5 +65,16 @@ public enum ListContinuation {
         }
         let inserted = "\n" + next
         return Edit(range: selection, text: inserted, caret: caret + (inserted as NSString).length)
+    }
+
+    /// Whether the text before a line leaves a ``` or ~~~ fence open.
+    private static func insideFence(_ before: String) -> Bool {
+        var open: String?
+        for line in before.split(separator: "\n", omittingEmptySubsequences: false) {
+            let trimmed = line.drop { $0 == " " }
+            guard let fence = ["```", "~~~"].first(where: { trimmed.hasPrefix($0) }) else { continue }
+            if open == nil { open = fence } else if open == fence { open = nil }
+        }
+        return open != nil
     }
 }
