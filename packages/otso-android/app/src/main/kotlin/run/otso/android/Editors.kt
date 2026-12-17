@@ -42,6 +42,18 @@ import run.otso.core.TextDiff
 import run.otso.core.MarkdownSpan
 import run.otso.core.MarkdownStyle
 import org.json.JSONObject
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Constraints
+import run.otso.core.LiveDraft
+import kotlin.math.roundToInt
 
 /** An editor that can take the composer's formatting commands. */
 interface FormattingTarget {
@@ -65,11 +77,18 @@ class RichTextController {
  * and bold, headings, links and the rest are styled as you type, with their syntax faded.
  */
 @Composable
-fun MarkdownEditor(text: String, onChange: (String) -> Unit, controller: RichTextController, modifier: Modifier = Modifier) {
+fun MarkdownEditor(
+    text: String, onChange: (String) -> Unit, controller: RichTextController, modifier: Modifier = Modifier,
+    others: List<LiveDraft.OtherCursor> = emptyList(), onCaret: (Int?) -> Unit = {},
+) {
     var value by remember { mutableStateOf(TextFieldValue(text)) }
     // Text changed elsewhere, such as on another device: the caret stays with the words around it.
     if (value.text != text) value = value.copy(text = text, selection = TextRange(
         TextDiff.moveCaret(value.text, text, value.selection.start), TextDiff.moveCaret(value.text, text, value.selection.end)))
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var focused by remember { mutableStateOf(false) }
+    val caretMoved by rememberUpdatedState(onCaret)
+    LaunchedEffect(focused, value.selection.start) { caretMoved(if (focused) value.selection.start else null) }
     val colors = MaterialTheme.colorScheme
     val style = remember(colors) { MarkdownTransformation(colors.primary, colors.onSurfaceVariant, colors.surfaceContainerHighest) }
 
@@ -93,12 +112,90 @@ fun MarkdownEditor(text: String, onChange: (String) -> Unit, controller: RichTex
         cursorBrush = SolidColor(colors.primary),
         visualTransformation = style,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-        modifier = modifier.padding(horizontal = 20.dp, vertical = 12.dp).semantics { contentDescription = "Article" }.testTag("article.content"),
+        onTextLayout = { layout = it },
+        modifier = modifier.padding(horizontal = 20.dp, vertical = 12.dp).onFocusChanged { focused = it.isFocused }
+            .semantics { contentDescription = "Article" }.testTag("article.content"),
         decorationBox = { inner ->
-            if (value.text.isEmpty()) Text("Write in Markdown", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
-            inner()
+            Box {
+                if (value.text.isEmpty()) Text("Write in Markdown", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                inner()
+                OtherCursors(layout, others)
+            }
         },
     )
+}
+
+/**
+ * A draft's text, plain: the note, reply and code editors. It looks like [PlainField], and also tells the live session
+ * where the caret is and shows where the other devices with the draft open are typing.
+ */
+@Composable
+fun BodyField(
+    text: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
+    words: Boolean = true, minLines: Int = 1, style: TextStyle = MaterialTheme.typography.bodyLarge,
+    others: List<LiveDraft.OtherCursor> = emptyList(), onCaret: (Int?) -> Unit = {},
+) {
+    var value by remember { mutableStateOf(TextFieldValue(text)) }
+    // Text changed elsewhere, such as on another device: the caret stays with the words around it.
+    if (value.text != text) value = value.copy(text = text, selection = TextRange(
+        TextDiff.moveCaret(value.text, text, value.selection.start), TextDiff.moveCaret(value.text, text, value.selection.end)))
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var focused by remember { mutableStateOf(false) }
+    val caretMoved by rememberUpdatedState(onCaret)
+    LaunchedEffect(focused, value.selection.start) { caretMoved(if (focused) value.selection.start else null) }
+    val colors = MaterialTheme.colorScheme
+    BasicTextField(
+        value = value,
+        onValueChange = { value = it; if (it.text != text) onChange(it.text) },
+        textStyle = style.copy(color = colors.onSurface),
+        cursorBrush = SolidColor(colors.primary),
+        minLines = minLines,
+        keyboardOptions = KeyboardOptions(
+            capitalization = if (words) KeyboardCapitalization.Sentences else KeyboardCapitalization.None,
+            autoCorrectEnabled = words,
+        ),
+        onTextLayout = { layout = it },
+        modifier = modifier.onFocusChanged { focused = it.isFocused },
+        decorationBox = { inner ->
+            Box(Modifier.padding(16.dp)) {
+                if (value.text.isEmpty()) Text(placeholder, style = style, color = colors.onSurfaceVariant)
+                inner()
+                OtherCursors(layout, others)
+            }
+        },
+    )
+}
+
+/** Colours for other devices' cursors, picked by the device's connection so each keeps one while it's here. */
+private val cursorColors = listOf(Color(0xFFD9480F), Color(0xFF1971C2), Color(0xFF2B8A3E), Color(0xFF9C36B5), Color(0xFFC2255C), Color(0xFF0C8599))
+
+/**
+ * Where the other devices with this draft open are typing: a thin bar in the device's colour at its caret, with its
+ * name in a small tag above it (below it on the first line). Goes in the same box as the text, over it.
+ */
+@Composable
+fun OtherCursors(layout: TextLayoutResult?, others: List<LiveDraft.OtherCursor>) {
+    val result = layout ?: return
+    val length = result.layoutInput.text.length
+    for (other in others) {
+        val rect = result.getCursorRect(other.offset.coerceIn(0, length))
+        val color = cursorColors[Math.floorMod(other.peer.hashCode(), cursorColors.size)]
+        Box(
+            Modifier.layout { measurable, _ ->
+                val bar = measurable.measure(Constraints.fixed(2.dp.roundToPx(), rect.height.roundToInt().coerceAtLeast(1)))
+                layout(0, 0) { bar.place(rect.left.roundToInt(), rect.top.roundToInt()) }
+            }.background(color),
+        )
+        Text(
+            other.name, maxLines = 1, color = Color.White,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+            modifier = Modifier.layout { measurable, _ ->
+                val tag = measurable.measure(Constraints())
+                val above = rect.top.roundToInt() - tag.height
+                layout(0, 0) { tag.place(rect.left.roundToInt(), if (above >= 0) above else rect.bottom.roundToInt()) }
+            }.background(color, RoundedCornerShape(3.dp)).padding(horizontal = 3.dp),
+        )
+    }
 }
 
 /** Styles Markdown in place. The characters stay the same, so offsets map one to one. */

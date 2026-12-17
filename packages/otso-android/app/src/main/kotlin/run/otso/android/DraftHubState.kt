@@ -214,6 +214,11 @@ class DraftHubState(
         private var session: LiveDraft? = null
 
         private val initial = current()
+        /** The other devices with this draft open, and where their carets are in the body. */
+        var others by mutableStateOf<List<LiveDraft.OtherCursor>>(emptyList())
+            private set
+        private var caret: Int? = null
+        private val shareLater = Runnable { if (open) share() }
 
         // A new, empty draft, or a post opened for editing but not yet changed, only reaches the hub once something
         // is typed into it.
@@ -227,7 +232,23 @@ class DraftHubState(
         }
 
         /** Writes what the composer shows, and shows what the document holds beyond it. */
-        private fun write(draft: Draft = current()) { session?.edit(draft)?.let(arrived) }
+        private fun write(draft: Draft = current()) {
+            val session = session ?: return
+            session.edit(draft)?.let(arrived)
+            place()
+        }
+
+        /** Places the other devices' cursors in the body as it reads now. */
+        private fun place() { others = session?.cursors().orEmpty() }
+
+        /** Tells the other devices where the caret is now, if it moved. */
+        private fun share() {
+            val session = session ?: return
+            val socket = socket ?: return
+            val at = caret ?: return
+            write()
+            session.presence(storage.deviceName, at)?.let { socket.send(it) }
+        }
 
         private fun connect() {
             val hub = DraftHub(url ?: return, ::token)
@@ -243,6 +264,13 @@ class DraftHubState(
                         // What was typed while offline goes first.
                         write()
                         session?.connected()
+                        share()
+                    }
+                }
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    main.post {
+                        if (socket !== webSocket) return@post
+                        if (session?.heard(text) == true) place()
                     }
                 }
                 override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
@@ -252,6 +280,7 @@ class DraftHubState(
                         // Typing not yet written goes in first, so the merge keeps it.
                         write()
                         session?.receive(data, current())?.let(arrived)
+                        place()
                     }
                 }
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { main.post { dropped(webSocket, response?.code) } }
@@ -263,6 +292,8 @@ class DraftHubState(
             if (socket !== webSocket) return
             socket = null
             live = false
+            session?.forgetCursors()
+            others = emptyList()
             if (status == 401 || status == 403) { problem = DraftHubSignIn().message; return }
             if (!open) return
             main.postDelayed({ if (open && socket == null) connect() }, delay)
@@ -287,9 +318,22 @@ class DraftHubState(
             write(draft)
         }
 
+        /**
+         * The caret moved to [offset] in the body (null when it is somewhere else). The other devices hear where it is
+         * once it has been still for a quarter of a second, as the Light Phone does.
+         */
+        fun moved(offset: Int?) {
+            if (!open || offset == null || offset == caret) return
+            caret = offset
+            main.removeCallbacks(shareLater)
+            main.postDelayed(shareLater, 250)
+        }
+
         fun close() {
             if (!open) return
             open = false
+            main.removeCallbacks(shareLater)
+            others = emptyList()
             val session = session ?: return
             // The composer saves what it shows as it closes; the base is the document holding exactly that.
             val base = session.snapshot(current())

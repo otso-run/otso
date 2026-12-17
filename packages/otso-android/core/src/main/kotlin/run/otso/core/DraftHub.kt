@@ -2,6 +2,8 @@ package run.otso.core
 
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.automerge.Document
 import org.automerge.SyncState
 import java.io.File
@@ -582,7 +584,52 @@ class LiveDraft(private val id: String, private val doc: Document, private val s
     /** True when the hub has everything this device has, and the other way round. */
     val inSync: Boolean get() = synchronized(doc) { state.isInSync(doc) }
 
-    fun close() = synchronized(doc) { seen.free(); state.free() }
+    fun close() = synchronized(doc) { seen.free(); state.free(); others.clear() }
+
+    // Cursors: the hub's presence frames (packages/otso-drafts-hub, "Cursors")
+
+    /** Another device with this draft open, and where its caret is in the body as the composer shows it. */
+    data class OtherCursor(val peer: String, val name: String, val offset: Int)
+
+    private class Said(val name: String, val cursor: String?, val index: Int?)
+    private val others = linkedMapOf<String, Said>()
+    private var shared: Pair<String?, Int>? = null
+
+    /**
+     * The frame telling the other devices that this device, called [name], has its caret at [caret] in the body, or
+     * null when it hasn't moved since the last frame. Write the draft with [edit] first, so the position is in text
+     * the document holds.
+     */
+    fun presence(name: String, caret: Int): String? = synchronized(doc) {
+        if (DraftDocs.isEmpty(seen)) return null
+        val at = DraftDocs.cursorAt(seen, caret)
+        if (at == shared) return null
+        shared = at
+        JsonObject(buildMap {
+            put("type", JsonPrimitive("presence"))
+            put("name", JsonPrimitive(name.take(60)))
+            at.first?.let { put("cursor", JsonPrimitive(it)) }
+            put("index", JsonPrimitive(at.second))
+        }).toString()
+    }
+
+    /** A text frame from the hub. True when it changed who is here or where they are. */
+    fun heard(text: String): Boolean = synchronized(doc) {
+        val o = parseJson(text).obj ?: return false
+        if (o["type"].str != "presence") return false
+        val peer = o["peer"].str ?: return false
+        if (o["gone"].bool == true) return others.remove(peer) != null
+        others[peer] = Said(o["name"].str?.take(60)?.ifBlank { null } ?: "Another device", o["cursor"].str, o["index"].num?.toInt())
+        true
+    }
+
+    /** The other devices' carets, placed in the body as it reads now. */
+    fun cursors(): List<OtherCursor> = synchronized(doc) {
+        others.mapNotNull { (peer, said) -> DraftDocs.offsetOf(seen, said.cursor, said.index)?.let { OtherCursor(peer, said.name, it) } }
+    }
+
+    /** The socket dropped: everyone's cursors go, and the next socket hears where this device is again. */
+    fun forgetCursors() = synchronized(doc) { others.clear(); shared = null }
 
     private fun catchUp(local: Draft?): Draft? {
         if (DraftDocs.heads(doc).toSet() == DraftDocs.heads(seen).toSet()) return null
