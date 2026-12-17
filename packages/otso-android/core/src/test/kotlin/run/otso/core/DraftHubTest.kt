@@ -77,7 +77,7 @@ class DraftHubTest {
     @Test fun metaUsesTheMarkdownFileKeys() {
         val meta = DraftDocs.meta(full)
         assertEquals(listOf("target", "tags", "slug", "published", "visibility", "channel", "location", "syndicate-to", "post-status", "fields",
-            "legs", "attachments", "edits", "site"), meta.keys.toList())
+            "legs", "attachments", "social-copy", "edits", "site"), meta.keys.toList())
         assertEquals(JsonPrimitive("media/0a1b2c3d-abcdef12.jpg"), ((meta["attachments"] as JsonArray)[0] as JsonObject)["file"])
     }
 
