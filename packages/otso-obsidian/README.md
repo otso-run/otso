@@ -19,7 +19,9 @@ Then turn on **Otso** under Settings → Community plugins. It needs Obsidian 1.
 | --- | --- |
 | `src/note.ts` | Reads a note into the draft's fields, normalised the way the Android writer stores them, and writes a draft as a note (the hub's `toMarkdown`, plus `otso-id`). Notes are compared by what they say, since Obsidian's Properties panel rewrites front matter in its own style. |
 | `src/doc.ts` | The draft's Automerge document: `title` and `body` are text, edited with `updateText`; `id`, `type` and meta strings are scalars; one meta key changes at a time. |
-| `src/engine.ts` | The sync loop: note edits to the document, documents to the hub (`POST`, merging the answer), remote changes back to notes, deletions both ways, matching files the apps named by their 8-character id, and one live socket for the open note. No Obsidian imports, so it runs in tests. |
+| `src/engine.ts` | The sync loop: note edits to the document, documents to the hub (`POST`, merging the answer), remote changes back to notes, deletions both ways, matching files the apps named by their 8-character id, and one live socket for the open note, which also carries where each device's caret is. No Obsidian imports, so it runs in tests. |
+| `src/presence.ts` | Cursors: the hub's presence frames, and turning a caret in the note into a place in the draft's `body` (an Automerge cursor plus its index in code points) and back. |
+| `src/cursors.ts` | The CodeMirror extension: other devices' carets as widgets with their names, mapped through edits until new ones arrive, and this device's caret reported when the person moves it. |
 | `src/hub.ts` | The hub's HTTP API and sockets. Sockets sign in with the `otso-drafts` + `otso.bearer.<token>` subprotocols, since a browser WebSocket can't send headers. |
 | `src/micropub.ts` | IndieAuth (PKCE, `obsidian://otso-auth` redirect, client `https://www.otso.run/app/`) and Micropub, ported from the Android core, plus embedded-picture uploads and Obsidian Markdown clean-up. |
 | `src/base.ts` | The drafts Base. |

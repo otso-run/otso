@@ -187,7 +187,10 @@ export class DraftRoomObject {
 		const attachment = socket.deserializeAttachment() as PeerAttachment | null;
 		if (attachment?.peer) {
 			this.room?.disconnect(attachment.peer);
-			if (this.presences.delete(attachment.peer)) this.relay(socket, JSON.stringify({ type: 'presence', peer: attachment.peer, gone: true } satisfies Presence));
+			// Sent even when this object holds no presence for the peer: after hibernation the map is empty, but the
+			// other devices may still show its cursor. A device that never sent one ignores the unknown peer.
+			this.presences.delete(attachment.peer);
+			this.relay(socket, JSON.stringify({ type: 'presence', peer: attachment.peer, gone: true } satisfies Presence));
 		}
 	}
 

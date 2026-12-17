@@ -155,6 +155,9 @@ describe('drafts hub', () => {
 		expect(b.take().filter(m => typeof m === 'string')).toEqual([]);
 		await room.webSocketClose(a);
 		expect(b.take().filter(m => typeof m === 'string').map(m => JSON.parse(m as string))).toEqual([{ type: 'presence', peer: seen[0].peer, gone: true }]);
+		// Leaving is told even when this object no longer holds the device's presence, as after hibernation.
+		await room.webSocketClose(c);
+		expect(b.take().filter(m => typeof m === 'string').map(m => JSON.parse(m as string))).toMatchObject([{ type: 'presence', gone: true }]);
 	});
 
 	test('commits a snapshot after a pause, moves the file on rename and removes it on delete', async () => {

@@ -23,10 +23,16 @@ class DraftStore(folder: File) {
         docs.getOrPut(id.uppercase()) { files.load(id)?.let { runCatching { Document.load(it) }.getOrNull() } ?: Document() }
     }
 
+    /**
+     * Keeps the draft's document. The snapshot and the file write happen under the document's lock, so a sync round and
+     * the editor saving at once can't share the temporary file or put an older snapshot over a newer one.
+     */
     fun save(id: String) {
         val doc = document(id)
-        val bytes = synchronized(doc) { if (DraftDocs.isEmpty(doc)) null else doc.save() } ?: return
-        files.save(id, bytes)
+        synchronized(doc) {
+            if (DraftDocs.isEmpty(doc)) return
+            files.save(id, doc.save())
+        }
     }
 
     /** Every draft that isn't deleted, newest first. */

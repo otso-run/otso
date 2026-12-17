@@ -1,6 +1,13 @@
 package run.otso.lightphone
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Row
@@ -32,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import com.thelightphone.sdk.InitialScreen
+import run.otso.core.ContentFormat
 import run.otso.core.SocialCopy
 import run.otso.core.SocialCounter
 import run.otso.core.SocialDestination
@@ -88,6 +96,8 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
         val signIn by Otso.signIn.collectAsState()
         val crashed by CrashLog.shown.collectAsState()
         val sort by Otso.sort.collectAsState()
+        val posted by Otso.posted.collectAsState()
+        posted?.let { return Posted(it) }
         // While a draft is dragged by its handle: which one, how far it is from its place now, and the order so far.
         var dragged by remember { mutableStateOf<String?>(null) }
         var shift by remember { mutableFloatStateOf(0f) }
@@ -187,6 +197,28 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
             }
         }
     }
+
+    /** Says a draft was just posted, and where; from here, back to the drafts or out to the home screen. */
+    @Composable
+    private fun Posted(posted: Otso.Posted) {
+        val pad = Modifier.padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp())
+        Themed {
+            Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
+                LightTopBar(center = LightTopBarCenter.Text("Posted"))
+                LightScrollView(Modifier.weight(1f).fillMaxWidth()) {
+                    LightText("Posted to ${posted.site}.", LightTextVariant.Heading, modifier = pad)
+                    LightText(posted.url.removePrefix("https://"), LightTextVariant.Detail, lighten = true, modifier = pad)
+                    if (posted.shared.isNotEmpty()) {
+                        LightText("Your site shares it to ${posted.shared.joinToString(" and ")}.", LightTextVariant.Copy, modifier = pad)
+                    }
+                    LightText("The draft is gone from your drafts on every device.", LightTextVariant.Copy, lighten = true, modifier = pad)
+                    OptionRow("Back to drafts") { Otso.donePosting() }
+                    // The list is the tool's first screen, so going back from it closes the tool.
+                    OptionRow("Go to the home screen") { Otso.donePosting(); goBack() }
+                }
+            }
+        }
+    }
 }
 
 /** Why the tool stopped last time, to screenshot. CLEAR forgets it. */
@@ -222,6 +254,8 @@ class SignInScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit
         var url by remember { mutableStateOf(signIn?.url.orEmpty()) }
         var token by remember { mutableStateOf(signIn?.token.orEmpty()) }
         var site by remember { mutableStateOf(signIn?.site.orEmpty()) }
+        val newFormat by Otso.newFormat.collectAsState()
+        val smartQuotes by Otso.smartQuotes.collectAsState()
         fun keep() {
             if (url.isNotBlank() && token.isNotBlank()) {
                 Otso.setSignIn(HubSignIn(run.otso.core.DraftHub.normalize(url), token.trim(), site.trim().ifEmpty { null }))
@@ -232,7 +266,7 @@ class SignInScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit
             Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
                 LightTopBar(
                     leftButton = LightBarButton.LightIcon(LightIcons.BACK, onClick = { goBack() }),
-                    center = LightTopBarCenter.Text("Drafts hub"),
+                    center = LightTopBarCenter.Text("Settings"),
                 )
                 LightScrollView(Modifier.weight(1f).fillMaxWidth()) {
                     LightText(
@@ -255,6 +289,11 @@ class SignInScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit
                             if (result is LightTextEditResult.Submitted) { site = result.text.trim(); keep() }
                         }
                     }, modifier = pad)
+                    LightText("Writing", LightTextVariant.Detail, lighten = true, modifier = pad)
+                    OptionRow("New drafts are ${if (newFormat == ContentFormat.MARKDOWN) "Markdown" else "plain text"}") {
+                        Otso.setNewFormat(if (newFormat == ContentFormat.MARKDOWN) ContentFormat.PLAIN else ContentFormat.MARKDOWN)
+                    }
+                    OptionRow("Smart quotes: ${if (smartQuotes) "On, “like this”" else "Off, \"like this\""}") { Otso.setSmartQuotes(!smartQuotes) }
                 }
                 if (signIn != null) {
                     LightBottomBar(listOf(LightBarButton.Text("DISCONNECT", onClick = { url = ""; token = ""; Otso.setSignIn(null) })))
@@ -273,7 +312,8 @@ class DraftOptionsScreen(sealedActivity: SealedLightActivity, private val id: St
     @Composable
     override fun Content() {
         val drafts by Otso.drafts.collectAsState()
-        val draft = drafts.firstOrNull { it.id == id }
+        // Read from the document itself: a draft just typed in the editor may not be in the list yet.
+        val draft = remember(drafts) { Otso.summary(id) }
         var confirming by remember { mutableStateOf(false) }
         var posting by remember { mutableStateOf(Posting.Idle) }
         var problem by remember { mutableStateOf<String?>(null) }
@@ -286,6 +326,13 @@ class DraftOptionsScreen(sealedActivity: SealedLightActivity, private val id: St
                     center = LightTopBarCenter.Text(draft?.heading ?: "Draft"),
                 )
                 LightScrollView(Modifier.weight(1f).fillMaxWidth()) {
+                    // A draft with nothing typed isn't made yet, so there is nothing to set: the type chosen now would be
+                    // lost when typing creates it as a note.
+                    if (draft == null) {
+                        LightText("Type something first, then its type and post settings can be set here.", LightTextVariant.Copy, lighten = true,
+                            modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp(), vertical = 1f.gridUnitsAsDp()))
+                        return@LightScrollView
+                    }
                     val site = signIn?.siteURL()?.removePrefix("https://")
                     OptionRow(when (posting) {
                         Posting.Idle -> "Post to ${site ?: "your site"}"
@@ -383,6 +430,12 @@ class DetailsScreen(sealedActivity: SealedLightActivity, private val id: String)
                         LightText("Write something first.", LightTextVariant.Copy, lighten = true, modifier = pad)
                         return@LightScrollView
                     }
+                    val formats = ContentFormat.supported(draft.kind)
+                    if (formats.isNotEmpty()) {
+                        OptionRow("Format: ${draft.format.title}") {
+                            Otso.setFormat(id, formats[(formats.indexOf(draft.format) + 1) % formats.size])
+                        }
+                    }
                     LightTextField("Tags", draft.tags, "None", onClick = {
                         edit("Tags, with commas between", draft.tags) { Otso.setMeta(id, "tags", it.split(',')) }
                     }, modifier = pad)
@@ -450,8 +503,8 @@ class DetailsScreen(sealedActivity: SealedLightActivity, private val id: String)
 }
 
 /**
- * The post's own text for Bluesky and Mastodon, as on the other apps: one text for every network or one for each, a
- * thread of posts with each one's count against the tightest network, the link back at the end, or the site's own text.
+ * The post's own text for Bluesky and Mastodon, as on the other apps, shown as it will be posted: the site's text cut
+ * to fit with the link back at the end, or your own posts, with each one's count. Tap a post to write it.
  */
 class SocialScreen(sealedActivity: SealedLightActivity, private val id: String) : SimpleLightScreen<Unit>(sealedActivity) {
     override fun willShow() { Otso.loadConfig() }
@@ -469,8 +522,6 @@ class SocialScreen(sealedActivity: SealedLightActivity, private val id: String) 
         val draft = remember { Otso.draft(id) }
         var copy by remember { mutableStateOf(draft?.socialCopy ?: SocialCopy()) }
         val destinations = SocialDestination.chosen(draft?.syndication.orEmpty(), config?.targets.orEmpty())
-        var network by remember { mutableStateOf<String?>(null) }
-        val chosen = network?.takeIf { uid -> destinations.any { it.uid == uid } } ?: destinations.firstOrNull()?.uid
         fun save(next: SocialCopy) { copy = next; Otso.setSocialCopy(id, next) }
         val pad = Modifier.padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp())
         Themed {
@@ -485,45 +536,52 @@ class SocialScreen(sealedActivity: SealedLightActivity, private val id: String) 
                         LightText("Share the post to Bluesky or Mastodon first, in Post settings.", LightTextVariant.Copy, lighten = true, modifier = pad)
                         return@LightScrollView
                     }
-                    val counter = SocialCounter(support, SocialText.likelyLink(signIn?.siteURL()))
-                    val uid = if (copy.separate) chosen else null
-                    val counted = if (copy.separate) destinations.filter { it.uid == chosen } else destinations
-                    val posts = copy.posts(uid.orEmpty())
+                    val link = SocialText.likelyLink(signIn?.siteURL())
+                    val counter = SocialCounter(support, link)
                     val linking = counter.linking(copy)
-                    if (support.separates(destinations.map { it.uid })) {
-                        OptionRow(if (copy.separate) "Written for each network" else "Same text for every network") { save(copy.copy(separate = !copy.separate)) }
-                    }
-                    if (copy.separate) {
-                        for (d in destinations) {
-                            OptionRow((if (d.uid == chosen) "• " else "    ") + "${d.service.title}: ${d.target.name}") { network = d.uid }
-                        }
-                    }
-                    if (posts.isEmpty()) {
-                        LightText("Nothing written, so your site writes it from the post.", LightTextVariant.Detail, lighten = true, modifier = pad)
-                    }
-                    posts.forEachIndexed { i, text ->
-                        val (count, limit) = counter.tightest(text, linking && i == posts.lastIndex, counted)
-                        val label = (if (posts.size > 1) "Post ${i + 1} of ${posts.size}" else "Text") + " · $count/$limit" + if (count > limit) " too long" else ""
-                        LightTextField(label, text, "Empty", onClick = {
-                            write(label.substringBefore(" ·"), text) { edited ->
-                                val list = posts.toMutableList()
-                                if (edited.isBlank() && list.size > 1) list.removeAt(i) else list[i] = edited
-                                save(copy.setting(list, uid))
-                            }
-                        }, modifier = pad)
-                    }
-                    if (posts.isEmpty()) {
-                        OptionRow("Start from your post’s text") {
+                    // One group for every network, or one per network when each has its own text.
+                    val groups = if (copy.separate) destinations.map { listOf(it) } else listOf(destinations)
+                    for (group in groups) {
+                        val uid = if (copy.separate) group.first().uid else null
+                        val name = group.joinToString(" and ") { it.service.title }
+                        val posts = copy.posts(uid.orEmpty()).filter { it.isNotBlank() }
+                        if (posts.isEmpty()) {
+                            // The site writes it: shown as it will be cut, for the tightest network.
+                            val tightest = group.minBy { counter.limit(it.service) }
                             val (title, body) = draft.socialSource
-                            save(copy.setting(listOf(listOf(title, body).filter { it.isNotBlank() }.joinToString("\n\n")), uid))
+                            val source = listOf(title, body).map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")
+                            val shown = SocialPreview.shortened(source, link, counter.limit(tightest.service), tightest.service)
+                            val cut = shown.endsWith("…") && shown != source
+                            LightText("$name · your site’s text" + if (cut) ", shortened to fit" else "", LightTextVariant.Detail, lighten = true, modifier = pad)
+                            Preview(shown, SocialPreview.tag(link)) {
+                                write("$name text", source) { if (it.isNotBlank()) save(copy.setting(listOf(it), uid)) }
+                            }
+                        } else {
+                            posts.forEachIndexed { i, text ->
+                                val last = i == posts.lastIndex
+                                val (count, limit) = counter.tightest(text, linking && last, group)
+                                val label = (if (posts.size > 1) "$name · ${i + 1} of ${posts.size}" else name) +
+                                    " · $count/$limit" + if (count > limit) ", too long" else ""
+                                LightText(label, LightTextVariant.Detail, lighten = count <= limit, modifier = pad)
+                                Preview(text.trim(), if (linking && last) SocialPreview.tag(link) else null) {
+                                    write(if (posts.size > 1) "Post ${i + 1}" else "$name text", text) { edited ->
+                                        val list = posts.toMutableList()
+                                        if (edited.isBlank() && list.size > 1) list.removeAt(i) else list[i] = edited
+                                        save(copy.setting(list, uid))
+                                    }
+                                }
+                            }
+                            OptionRow("Add a post") { write("Post ${posts.size + 1}", "") { if (it.isNotBlank()) save(copy.setting(posts + it, uid)) } }
+                            if (posts.any { !counter.fits(it, linking, group) }) {
+                                OptionRow("Split into posts that fit") { save(copy.setting(counter.split(posts.joinToString("\n\n"), linking, group), uid)) }
+                            }
+                            OptionRow("Use your site’s text instead") { save(copy.setting(emptyList(), uid)) }
                         }
-                        OptionRow("Write your own") { write("Text", "") { if (it.isNotBlank()) save(copy.setting(listOf(it), uid)) } }
-                    } else {
-                        OptionRow("Add a post") { write("Post ${posts.size + 1}", "") { if (it.isNotBlank()) save(copy.setting(posts + it, uid)) } }
-                        OptionRow("Split into posts that fit") { save(copy.setting(counter.split(posts.joinToString("\n\n"), linking, counted), uid)) }
-                        OptionRow("Use your site’s text instead") { save(copy.setting(emptyList(), uid)) }
                     }
-                    if (support.linkPlaceholder != null) {
+                    if (support.separates(destinations.map { it.uid }) && destinations.size > 1) {
+                        OptionRow(if (copy.separate) "Write one text for every network" else "Write each network’s own") { save(copy.copy(separate = !copy.separate)) }
+                    }
+                    if (support.linkPlaceholder != null && !copy.isEmpty) {
                         OptionRow("Link to the post at the end: ${if (copy.linkBack) "On" else "Off"}") { save(copy.copy(linkBack = !copy.linkBack)) }
                     }
                     copy.problem(destinations.map { it.uid }, support)?.let {
@@ -532,6 +590,27 @@ class SocialScreen(sealedActivity: SealedLightActivity, private val id: String) 
                 }
             }
         }
+    }
+}
+
+/** A post as it will read, in a box, with the link back as a dark tag at its end. Tap to write it. */
+@Composable
+private fun Preview(text: String, link: String?, onClick: () -> Unit) {
+    val colors = LightThemeTokens.colors
+    val shown = buildAnnotatedString {
+        append(text)
+        if (link != null) {
+            if (text.isNotEmpty()) append("\n")
+            withStyle(SpanStyle(background = colors.content, color = colors.background)) { append(" ↗ $link ") }
+        }
+    }
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.25f.gridUnitsAsDp())
+            .border(1.dp, colors.contentSecondary)
+            .lightClickable(onClick = onClick)
+            .padding(horizontal = 0.75f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp()),
+    ) {
+        BasicText(shown, style = LightThemeTokens.typography.paragraph.copy(color = colors.content, fontSize = 15.sp, lineHeight = 19.sp))
     }
 }
 

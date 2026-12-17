@@ -104,6 +104,9 @@ import run.otso.core.Iso8601
 import run.otso.core.LinkContext
 import run.otso.core.Payload
 import run.otso.core.PostKind
+import run.otso.core.SocialCounter
+import run.otso.core.SocialDestination
+import run.otso.core.SocialText
 import run.otso.core.SyndicationTarget
 import run.otso.core.WebUrl
 import kotlinx.coroutines.delay
@@ -126,6 +129,7 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
     var failure by remember { mutableStateOf<String?>(null) }
     var link by remember { mutableStateOf<LinkContext?>(null) }
     var showDetails by remember { mutableStateOf(false) }
+    var writingSocial by remember { mutableStateOf(false) }
     var recordingVoice by remember { mutableStateOf(false) }
     // Existing HTML opens as source, so formatting the editor can't show is kept.
     var htmlSource by remember { mutableStateOf(initial.editURL != null && initial.isHTML && saved == initial) }
@@ -241,6 +245,10 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
 
     val formattable = draft.kind == PostKind.ARTICLE && (if (draft.isHTML) !htmlSource else draft.format == ContentFormat.MARKDOWN)
     val showsSyndication = draft.editURL == null && store.config.targets.isNotEmpty() && (draft.visibility.isEmpty() || draft.visibility == "public")
+    val socialDestinations = SocialDestination.chosen(draft.syndication, store.config.targets)
+    val socialCounter = SocialCounter(store.config.thread, SocialText.likelyLink(store.account?.me))
+    @Composable fun socialSummary() = SocialSummary(draft, socialDestinations, socialCounter,
+        onEdit = if (store.config.thread == null) null else ({ focusManager.clearFocus(); writingSocial = true }))
     val sendTitle = if (draft.editURL != null) "Update" else if (draft.remoteDraft) "Save Draft" else "Post"
     val kinds = if (draft.kind in store.preferences.visibleKinds) store.preferences.visibleKinds else PostKind.entries
 
@@ -309,6 +317,7 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
                                 if (index > 0) RowDivider()
                                 SwitchRow(item.name, item.uid in draft.syndication) { draft = draft.syndicating(item, it) }
                             }
+                            if (socialDestinations.isNotEmpty()) { RowDivider(); Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { socialSummary() } }
                         }
                     }
                 }
@@ -327,12 +336,15 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
                                 RichEditor(draft.content, { draft = draft.copy(content = it) }, rich)
                             draft.kind == PostKind.ARTICLE && draft.format == ContentFormat.MARKDOWN ->
                                 MarkdownEditor(draft.content, { draft = draft.copy(content = it) }, rich,
-                                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).focusRequester(content))
-                            else -> PlainField(
+                                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).focusRequester(content),
+                                    others = live?.others.orEmpty(), onCaret = { live?.moved(it) })
+                            // It scrolls in its box rather than inside itself, so other devices' cursors stay on their text.
+                            else -> BodyField(
                                 draft.content, { draft = draft.copy(content = it) }, if (draft.kind == PostKind.CODE) "Code" else "Write",
-                                Modifier.fillMaxSize().padding(horizontal = 4.dp).focusRequester(content).testTag("composer.content"),
-                                words = false, singleLine = false,
+                                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 4.dp).focusRequester(content).testTag("composer.content"),
+                                words = false,
                                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                                others = live?.others.orEmpty(), onCaret = { live?.moved(it) },
                             )
                         }
                     }
@@ -351,20 +363,28 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold))
                     }
                     if (draft.kind.hasText) {
-                        PlainField(draft.content, { draft = draft.copy(content = it) }, draft.kind.prompt,
-                            Modifier.fillMaxWidth().heightIn(min = 120.dp).focusRequester(content).testTag("composer.content"), singleLine = false, minLines = 3)
+                        BodyField(draft.content, { draft = draft.copy(content = it) }, draft.kind.prompt,
+                            Modifier.fillMaxWidth().heightIn(min = 120.dp).focusRequester(content).testTag("composer.content"), minLines = 3,
+                            others = live?.others.orEmpty(), onCaret = { live?.moved(it) })
                     }
                     PhotoStrip(draft, importing, onDescribe = { describing = it }) { gone -> draft = draft.copy(attachments = draft.attachments.filter { it.id != gone.id }) }
                     Chips(summary(draft)) { showDetails = true }
-                    if (showsSyndication) SyndicationChips(store.config.targets, draft) { item, on ->
-                        draft = draft.syndicating(item, on)
-                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    if (showsSyndication) {
+                        SyndicationChips(store.config.targets, draft) { item, on ->
+                            draft = draft.syndicating(item, on)
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        }
+                        AnimatedVisibility(socialDestinations.isNotEmpty(), enter = fadeIn(), exit = fadeOut()) { socialSummary() }
                     }
                 }
             }
         }
     }
 
+    if (writingSocial) SocialCopySheet(draft, socialDestinations, socialCounter, onDismiss = { writingSocial = false }) { copy ->
+        draft = draft.copy(socialCopy = copy)
+        writingSocial = false
+    }
     if (showDetails) DetailsSheet(store, draft, htmlSource, { htmlSource = it }, ::update) { showDetails = false }
     if (recordingVoice) VoiceNoteSheet(attachRecording = draft.editURL == null, onDismiss = { recordingVoice = false }) { text, audio ->
         recordingVoice = false

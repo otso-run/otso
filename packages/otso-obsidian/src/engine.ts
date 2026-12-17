@@ -16,6 +16,7 @@ import { draftPath } from '@otso/drafts-hub/markdown';
 import { applyFields, empty, heads, load, mergeBytes, readDoc, sameHeads, save, type Doc } from './doc';
 import { HubError, messageBytes, type DraftSummary, type HubClient, type Socket } from './hub';
 import { ID_KEY, keepEdges, readNote, sameFields, updateNote, type NoteDraft } from './note';
+import { bodyToNote, codePoints, mapOffset, noteToBody, parsePresence, peerColor, presenceFrame, utf16Offset, type Presence, type RemoteCursor } from './presence';
 
 /** The notes in the drafts folder. */
 export interface Notes {
@@ -57,12 +58,19 @@ export interface EngineOptions {
 	newId?: () => string;
 	now?: () => number;
 	log?: (message: string, error?: unknown) => void;
+	/** The name shown beside this device's caret on the others. */
+	deviceName?: () => string;
+	/** The other devices' carets in a live note changed; an empty list clears them. */
+	onCursors?: (path: string, cursors: RemoteCursor[]) => void;
 }
 
 const SHORT_ID = /-([0-9a-f]{8})\.md$/i;
 
-/** One draft open for live editing: its socket and Automerge sync state. */
-interface Live { socket: Socket; sync: Automerge.SyncState; open: boolean }
+/**
+ * One draft open for live editing: its socket, Automerge sync state, the other devices on it and
+ * this device's caret (an offset in the note), with the presence frame last sent for it.
+ */
+interface Live { socket: Socket; sync: Automerge.SyncState; open: boolean; peers: Map<string, Presence>; caret: number | null; sent: string }
 
 export class SyncEngine {
 	private readonly docs = new Map<string, Doc>();
@@ -197,7 +205,7 @@ export class SyncEngine {
 	/** Sends a draft's changes: over its live socket when it is open, otherwise as a whole document. */
 	private async send(id: string): Promise<void> {
 		const live = this.live.get(id);
-		if (live?.open) { this.flushLive(id, live); return; }
+		if (live?.open) { this.flushLive(id, live); await this.sendPresence(id, live); await this.showCursors(id, live); return; }
 		try {
 			await this.push(id);
 		} catch (error) {
@@ -264,7 +272,13 @@ export class SyncEngine {
 		const path = this.state.paths[id];
 		const current = path ? await this.options.notes.read(path) : null;
 		if (path && current !== null) {
-			if (!sameFields(readNote(current).fields, fields) || readNote(current).id !== id) await this.options.notes.write(path, updateNote(current, fields));
+			if (!sameFields(readNote(current).fields, fields) || readNote(current).id !== id) {
+				const next = updateNote(current, fields);
+				// The editor keeps the caret on its character, so the caret this device sends does too.
+				const live = this.live.get(id);
+				if (live && live.caret !== null) live.caret = mapOffset(current, next, live.caret);
+				await this.options.notes.write(path, next);
+			}
 			return;
 		}
 		let target = draftPath(fields, this.folder);
@@ -358,16 +372,22 @@ export class SyncEngine {
 		if (!id || this.live.has(id)) return;
 		await this.doc(id);
 		const socket = this.options.hub.live(id);
-		const live: Live = { socket, sync: Automerge.initSyncState(), open: false };
+		const live: Live = { socket, sync: Automerge.initSyncState(), open: false, peers: new Map(), caret: null, sent: '' };
 		this.live.set(id, live);
-		socket.addEventListener('open', () => { live.open = true; this.flushLive(id, live); });
+		socket.addEventListener('open', () => {
+			live.open = true;
+			this.flushLive(id, live);
+			void this.lock(id, () => this.sendPresence(id, live)).catch(() => {});
+		});
 		socket.addEventListener('message', event => {
+			if (typeof event.data === 'string') { this.receivePresence(id, live, event.data); return; }
 			const bytes = messageBytes(event.data);
 			if (bytes) void this.lock(id, () => this.receiveLive(id, live, bytes)).catch(error => this.options.log?.('Live sync failed.', error));
 		});
 		const closed = () => {
 			if (this.live.get(id) !== live) return;
 			this.live.delete(id);
+			this.clearCursors(id, live);
 			// Whatever didn't go out live is sent the ordinary way.
 			if (live.open) void this.lock(id, () => this.push(id)).catch(() => {});
 		};
@@ -379,6 +399,7 @@ export class SyncEngine {
 		for (const [key, live] of [...this.live]) {
 			if (id && key !== id) continue;
 			this.live.delete(key);
+			this.clearCursors(key, live);
 			try { live.socket.close(); } catch { /* already closed */ }
 		}
 	}
@@ -402,7 +423,7 @@ export class SyncEngine {
 	private async receiveLive(id: string, live: Live, message: Uint8Array): Promise<void> {
 		const path = this.state.paths[id];
 		const text = path ? await this.options.notes.read(path) : null;
-		if (path && text !== null) await this.absorb(path, text, id);
+		const typed = path && text !== null ? (await this.absorb(path, text, id)).changed : false;
 		const before = await this.doc(id);
 		const [doc, sync] = Automerge.receiveSyncMessage(before, live.sync, message);
 		live.sync = sync;
@@ -412,8 +433,81 @@ export class SyncEngine {
 			await this.keep(id, doc);
 			if (doc.deleted === true) { this.closeLive(id); await this.pull(id); return; }
 			await this.reflect(id);
+			await this.showCursors(id, live);
 		}
 		this.flushLive(id, live);
+		// Typing taken in here won't reach `send` (the note then matches the document), so the
+		// caret that waited for it goes now.
+		if (typed) await this.sendPresence(id, live);
+	}
+
+	// Cursors: each device on a live draft says where its caret is (a presence frame), and the
+	// hub relays that to the others.
+
+	/** This device's caret moved to `offset` in the note at `path`. */
+	async moveCaret(path: string, offset: number): Promise<void> {
+		const id = this.idForPath(path);
+		const live = id ? this.live.get(id) : undefined;
+		if (!id || !live) return;
+		live.caret = offset;
+		if (live.open) await this.lock(id, () => this.sendPresence(id, live));
+	}
+
+	/**
+	 * Sends the caret as an Automerge cursor on the body, plus its index in code points. Skipped
+	 * while the note has typing the document hasn't taken in yet; it goes out after that typing does.
+	 */
+	private async sendPresence(id: string, live: Live): Promise<void> {
+		const name = this.options.deviceName?.();
+		const path = this.state.paths[id];
+		const doc = this.docs.get(id);
+		if (!name || !path || !doc || live.caret === null || !live.open || this.live.get(id) !== live) return;
+		const text = await this.options.notes.read(path);
+		if (text === null) return;
+		const body = readDoc(doc, id).body;
+		const index = noteToBody(text, live.caret, body);
+		if (index === null) return;
+		let cursor: string | null = null;
+		// At the very end there is no character to hold on to: the index says where it is.
+		if (index < body.length) { try { cursor = Automerge.getCursor(doc, ['body'], index); } catch { cursor = null; } }
+		const frame = presenceFrame(name, cursor, codePoints(body, index));
+		if (frame === live.sent) return;
+		live.sent = frame;
+		try { live.socket.send(frame); } catch { /* closing */ }
+	}
+
+	private receivePresence(id: string, live: Live, text: string): void {
+		const presence = parsePresence(text);
+		if (!presence || this.live.get(id) !== live) return;
+		if (presence.gone) live.peers.delete(presence.peer);
+		else live.peers.set(presence.peer, presence);
+		void this.lock(id, () => this.showCursors(id, live)).catch(() => {});
+	}
+
+	/** Places every other device's caret in the note and hands them to `onCursors`. */
+	private async showCursors(id: string, live: Live): Promise<void> {
+		const path = this.state.paths[id];
+		const doc = this.docs.get(id);
+		if (!this.options.onCursors || !path || !doc || this.live.get(id) !== live) return;
+		const text = await this.options.notes.read(path);
+		if (text === null) return;
+		const body = readDoc(doc, id).body;
+		const cursors: RemoteCursor[] = [];
+		for (const presence of live.peers.values()) {
+			let index: number | null = null;
+			if (presence.cursor) { try { index = Automerge.getCursorPosition(doc, ['body'], presence.cursor); } catch { index = null; } }
+			if (index === null && presence.index !== undefined) index = utf16Offset(body, presence.index);
+			if (index === null) continue;
+			cursors.push({ peer: presence.peer, name: presence.name ?? 'Another device', offset: bodyToNote(text, body, index), color: peerColor(presence.peer) });
+		}
+		this.options.onCursors(path, cursors);
+	}
+
+	private clearCursors(id: string, live: Live): void {
+		const had = live.peers.size > 0;
+		live.peers.clear();
+		const path = this.state.paths[id];
+		if (had && path) this.options.onCursors?.(path, []);
 	}
 }
 

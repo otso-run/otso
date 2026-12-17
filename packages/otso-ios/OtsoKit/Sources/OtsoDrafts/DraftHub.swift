@@ -614,6 +614,22 @@ public final class LiveDraft {
     /// True when the hub has everything this device has, as far as its last message said.
     public var inSync: Bool { state.theirHeads == doc.heads() }
 
+    // MARK: Cursors
+
+    /// The presence frame for this device's caret, `caret` UTF-16 units into `shown`, the body as the composer shows
+    /// it. Write the composer's typing first (`edit`), so the cursor points at a character the other devices will get.
+    public func presence(caret: Int, in shown: String, name: String) -> String {
+        let at = DraftDocs.cursor(seen, offset: TextDiff.moveCaret(shown, DraftDocs.bodyText(seen), caret))
+        return Presence.message(name: name, cursor: at.cursor, index: at.index)
+    }
+
+    /// Where another device's caret is in `shown`, the body as the composer shows it, in UTF-16 units; nil when it
+    /// can't be placed.
+    public func place(_ presence: Presence, in shown: String) -> Int? {
+        guard let offset = DraftDocs.offset(seen, cursor: presence.cursor, index: presence.index) else { return nil }
+        return TextDiff.moveCaret(DraftDocs.bodyText(seen), shown, offset)
+    }
+
     private func catchUp(_ local: Draft?) throws -> Draft? {
         guard DraftDocs.heads(doc) != DraftDocs.heads(seen) else { return nil }
         try seen.merge(other: doc)

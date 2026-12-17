@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import run.otso.core.ContentFormat
 import run.otso.core.SocialCopy
 import run.otso.core.DraftDocs
 import run.otso.core.TextDiff
@@ -38,13 +39,19 @@ object DraftText {
      * A new note. Like every app, the device that makes a draft writes its fields in its own first change, so the hub
      * never holds two first versions of one draft.
      */
-    fun create(doc: Document, id: String, now: Long = System.currentTimeMillis()) {
+    fun create(doc: Document, id: String, format: ContentFormat = ContentFormat.MARKDOWN, now: Long = System.currentTimeMillis()) {
         doc.startTransaction().use { tx ->
             tx.set(root, "id", id)
             tx.set(root, "type", "note")
             tx.set(root, "title", ObjectType.TEXT)
             tx.set(root, "body", ObjectType.TEXT)
-            tx.set(root, "meta", ObjectType.MAP)
+            val meta = tx.set(root, "meta", ObjectType.MAP)
+            // The format as the other apps mark it: Quill's content type for Markdown, `html` for HTML.
+            when (format) {
+                ContentFormat.MARKDOWN -> tx.set(tx.set(meta, "fields", ObjectType.MAP), CONTENT_TYPE, MARKDOWN)
+                ContentFormat.HTML -> tx.set(meta, "html", true)
+                ContentFormat.PLAIN -> Unit
+            }
             tx.set(root, "created", NewValue.integer(now))
             tx.set(root, "modified", NewValue.integer(now))
             tx.commit()
@@ -111,6 +118,30 @@ object DraftText {
             tx.commit()
         }
     }
+
+    /**
+     * Sets the format the text is written in, as the other apps mark it: `fields.p3k-content-type` for Markdown and
+     * `html` for HTML. Only those two keys are written.
+     */
+    fun setFormat(doc: Document, format: ContentFormat, now: Long = System.currentTimeMillis()) {
+        doc.startTransaction().use { tx ->
+            val meta = (tx.get(root, "meta").orElse(null) as? AmValue.Map)?.id
+            val fields = meta?.let { (tx.get(it, "fields").orElse(null) as? AmValue.Map)?.id }
+            val markdown = fields?.let { (tx.get(it, CONTENT_TYPE).orElse(null) as? AmValue.Str)?.value } == MARKDOWN
+            val html = meta?.let { tx.get(it, "html").orElse(null) }.let { it is AmValue.Bool && it.value }
+            val current = when { html -> ContentFormat.HTML; markdown -> ContentFormat.MARKDOWN; else -> ContentFormat.PLAIN }
+            if (current == format) { tx.rollback(); return }
+            val m = meta ?: tx.set(root, "meta", ObjectType.MAP)
+            if (format == ContentFormat.HTML) tx.set(m, "html", true) else if (html) tx.delete(m, "html")
+            if (format == ContentFormat.MARKDOWN) tx.set(fields ?: tx.set(m, "fields", ObjectType.MAP), CONTENT_TYPE, MARKDOWN)
+            else if (markdown) tx.delete(fields!!, CONTENT_TYPE)
+            tx.set(root, "modified", NewValue.integer(now))
+            tx.commit()
+        }
+    }
+
+    private const val CONTENT_TYPE = "p3k-content-type"
+    private const val MARKDOWN = "text/markdown"
 
     /**
      * Writes the post's own Bluesky and Mastodon text (`social-copy`, as iOS and Android keep it), or `{}` when there is
