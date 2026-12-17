@@ -38,6 +38,8 @@ export class FakeHub {
 	requests: string[] = [];
 	private peer = 0;
 	private pending: Promise<unknown>[] = [];
+	/** Sending a document fails, as when the connection drops after the hub's copy was read. */
+	failPosts = false;
 
 	room(id: string): DraftRoom {
 		let room = this.rooms.get(id);
@@ -47,6 +49,7 @@ export class FakeHub {
 
 	http: Http = async request => {
 		if (this.offline) throw new Error('offline');
+		if (this.failPosts && request.method === 'POST') throw new Error('offline');
 		const url = new URL(request.url);
 		this.requests.push(`${request.method} ${url.pathname}`);
 		const respond = (status: number, body: Uint8Array | string = '') => ({
@@ -64,7 +67,7 @@ export class FakeHub {
 		const room = this.room(id);
 		if (request.method === 'GET') return room.exists ? respond(200, room.save()) : respond(404);
 		if (request.method === 'POST') { await room.merge(new Uint8Array(request.body as ArrayBuffer)); return respond(200, room.save()); }
-		if (request.method === 'DELETE') { if (!room.exists) return respond(404); await room.remove(); return respond(204); }
+		if (request.method === 'DELETE') { if (!room.exists) return respond(404); await room.remove(Date.now(), url.searchParams.has('posted')); return respond(204); }
 		return respond(405);
 	};
 

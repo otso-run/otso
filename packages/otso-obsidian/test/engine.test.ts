@@ -131,6 +131,59 @@ describe('sync engine', () => {
 		expect(state.paths[id]).toBeUndefined();
 	});
 
+	test('a draft posted elsewhere goes to the trash here even when its note changed before the post arrived', async () => {
+		const hub = new FakeHub();
+		const id = nextId();
+		await appDraft(hub, id, { title: 'Posted', body: 'first' });
+		const { notes, engine, state } = device(hub);
+		await engine.syncAll();
+		await hub.room(id).remove(Date.now(), true);
+		const path = state.paths[id]!;
+		notes.files.set(path, notes.files.get(path)!.replace('first', 'first, typed late'));
+		await engine.syncAll();
+		expect(notes.trashed).toEqual([path]);
+		expect(state.paths[id]).toBeUndefined();
+		expect(hub.room(id).doc.deleted).toBe(true);
+		// What was typed here is kept in the draft's history on the hub.
+		expect(String(hub.room(id).doc.body)).toBe('first, typed late');
+	});
+
+	test('a draft posted elsewhere stays here until its late changes reach the hub', async () => {
+		const hub = new FakeHub();
+		const id = nextId();
+		await appDraft(hub, id, { title: 'Posted', body: 'first' });
+		const { notes, engine, state } = device(hub);
+		await engine.syncAll();
+		await hub.room(id).remove(Date.now(), true);
+		const path = state.paths[id]!;
+		notes.files.set(path, notes.files.get(path)!.replace('first', 'first, typed late'));
+		hub.failPosts = true;
+		await engine.syncAll();
+		expect(notes.trashed).toEqual([]);
+		expect(state.paths[id]).toBe(path);
+		hub.failPosts = false;
+		await engine.syncAll();
+		expect(notes.trashed).toEqual([path]);
+		expect(String(hub.room(id).doc.body)).toBe('first, typed late');
+	});
+
+	test('publishing here deletes the draft as posted, so another device\'s late edit can\'t bring it back', async () => {
+		const hub = new FakeHub();
+		const { notes, engine, state } = device(hub);
+		notes.files.set('Drafts/post.md', 'Publish me');
+		await engine.noteChanged('Drafts/post.md');
+		const id = Object.keys(state.paths)[0]!;
+		await engine.notePosted('Drafts/post.md');
+		notes.files.set('Published/post.md', notes.files.get('Drafts/post.md')!);
+		notes.files.delete('Drafts/post.md');
+		await engine.noteRenamed('Drafts/post.md', 'Published/post.md');
+		expect(hub.room(id).doc.posted).toBeGreaterThan(0);
+		expect(state.posted?.[id]).toBeUndefined();
+		const late = Automerge.change(Automerge.clone(hub.room(id).doc), draft => { draft.deleted = false; });
+		await hub.room(id).merge(Automerge.save(late));
+		expect(hub.room(id).doc.deleted).toBe(true);
+	});
+
 	test('a renamed note keeps its draft', async () => {
 		const hub = new FakeHub();
 		const { notes, engine, state } = device(hub);

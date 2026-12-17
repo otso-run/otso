@@ -30,6 +30,7 @@ final class FakeHub: @unchecked Sendable {
             let list: [JSONValue] = _docs.map { id, doc in
                 .object(["id": .string(id.uuidString), "title": .string(DraftDocs.read(doc, id: id)?.title ?? ""),
                          "modified": .number(Double(DraftDocs.modified(doc))), "deleted": .bool(DraftDocs.isDeleted(doc)),
+                         "posted": .number(DraftDocs.isPosted(doc) ? 1 : 0),
                          "heads": .array(DraftDocs.heads(doc).map(JSONValue.string))])
             }
             return respond(200, try JSONValue.object(["drafts": .array(list)]).encoded())
@@ -43,11 +44,13 @@ final class FakeHub: @unchecked Sendable {
             let incoming = try Document(request.httpBody!)
             let target = doc ?? Document()
             try target.merge(other: incoming)
+            // As the hub does: a posted draft stays deleted, whatever a device sends.
+            if DraftDocs.isPosted(target), !DraftDocs.isDeleted(target) { try DraftDocs.delete(target) }
             _docs[id] = target
             return respond(200, target.save())
         case "DELETE":
             guard let doc else { return respond(404) }
-            try DraftDocs.delete(doc)
+            if url.query?.contains("posted") == true { try DraftDocs.post(doc) } else { try DraftDocs.delete(doc) }
             return respond(204)
         default: return respond(405)
         }
@@ -233,6 +236,43 @@ final class DraftHubTests: XCTestCase {
         XCTAssertFalse(DraftDocs.isDeleted(hub.docs[other.id]!))
         let back = try await phone.sync([]).saved
         XCTAssertEqual(back.map(\.content), ["Still writing"])
+    }
+
+    func testAPostedDraftStaysGoneWhenADeviceThatHadntHeardChangedIt() async throws {
+        let hub = FakeHub()
+        let phone = device(hub), tablet = device(hub)
+        _ = try await phone.sync([full])
+        let copied = try await tablet.sync([]).saved[0]
+
+        // Posted on the phone; the tablet types into the draft before it hears.
+        phone.deleted(full.id, posted: true)
+        _ = try await phone.sync([])
+        XCTAssertTrue(DraftDocs.isPosted(hub.docs[full.id]!))
+        let round = try await tablet.sync([copy(copied) { $0.content = "Still writing" }])
+        XCTAssertEqual(round.removed, [full.id])
+        XCTAssertTrue(round.saved.isEmpty)
+        // The hub keeps what the tablet typed in its history, and the draft deleted.
+        XCTAssertTrue(DraftDocs.isDeleted(hub.docs[full.id]!))
+        XCTAssertEqual(DraftDocs.read(hub.docs[full.id]!, id: full.id)?.content, "Still writing")
+        // The phone doesn't get it back.
+        let back = try await phone.sync([])
+        XCTAssertEqual(back, DraftHubSync.Changes())
+    }
+
+    func testWritingIntoAPostedDraftDoesntBringItBack() throws {
+        let doc = Document()
+        try DraftDocs.write(doc, full)
+        try DraftDocs.post(doc)
+        XCTAssertTrue(try DraftDocs.write(doc, copy(full) { $0.content = "More" }))
+        XCTAssertTrue(DraftDocs.isDeleted(doc))
+        try DraftDocs.revive(doc)
+        XCTAssertTrue(DraftDocs.isDeleted(doc))
+        // A plain delete still comes back when the draft changes.
+        let other = Document()
+        try DraftDocs.write(other, full)
+        try DraftDocs.delete(other)
+        try DraftDocs.write(other, copy(full) { $0.content = "More" })
+        XCTAssertFalse(DraftDocs.isDeleted(other))
     }
 
     func testACopyThatIsBehindNeverUndoesOtherDevicesEdits() async throws {
@@ -548,6 +588,8 @@ final class DraftHubTests: XCTestCase {
         func setBase(_ id: UUID, _ document: Data) { touched += 1; inner.setBase(id, document) }
         func pendingDeletes() -> Set<UUID> { inner.pendingDeletes() }
         func setPendingDelete(_ id: UUID, _ pending: Bool) { inner.setPendingDelete(id, pending) }
+        func setPendingPost(_ id: UUID) { inner.setPendingPost(id) }
+        func pendingPosted(_ id: UUID) -> Bool { inner.pendingPosted(id) }
         func remove(_ id: UUID) { inner.remove(id) }
     }
 

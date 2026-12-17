@@ -72,7 +72,7 @@ public enum DraftDocs {
     /// written when its value differs. Returns true when anything changed.
     ///
     /// A deleted draft only comes back when `draft` changes something: an open composer saving the very contents
-    /// another device deleted must not undo that deletion.
+    /// another device deleted must not undo that deletion. A posted draft never comes back.
     @discardableResult
     public static func write(_ doc: Document, _ draft: Draft, now: Date = Date()) throws -> Bool {
         var changed = false
@@ -95,7 +95,7 @@ public enum DraftDocs {
         }
         if try update(doc, metaId, current, wanted) { changed = true }
 
-        if changed, isDeleted(doc) { try doc.put(obj: root, key: "deleted", value: .Boolean(false)) }
+        if changed, isDeleted(doc), !isPosted(doc) { try doc.put(obj: root, key: "deleted", value: .Boolean(false)) }
         if try doc.get(obj: root, key: "created") == nil { try doc.put(obj: root, key: "created", value: .Int(millis(now))); changed = true }
         if changed {
             try doc.put(obj: root, key: "modified", value: .Int(millis(now)))
@@ -104,9 +104,9 @@ public enum DraftDocs {
         return changed
     }
 
-    /// Brings a deleted draft back exactly as the document holds it, other devices' last edits included.
+    /// Brings a deleted draft back exactly as the document holds it, other devices' last edits included. Not a posted one.
     public static func revive(_ doc: Document, now: Date = Date()) throws {
-        guard isDeleted(doc) else { return }
+        guard isDeleted(doc), !isPosted(doc) else { return }
         try doc.put(obj: root, key: "deleted", value: .Boolean(false))
         try doc.put(obj: root, key: "modified", value: .Int(millis(now)))
         doc.commitWith(timestamp: now)
@@ -118,6 +118,18 @@ public enum DraftDocs {
         try doc.put(obj: root, key: "modified", value: .Int(millis(now)))
         doc.commitWith(timestamp: now)
     }
+
+    /// Marks the draft posted and deleted, as the hub does for `DELETE ?posted`. Unlike a plain delete, an edit made
+    /// afterwards on a device that hadn't heard can't bring it back.
+    public static func post(_ doc: Document, now: Date = Date()) throws {
+        try doc.put(obj: root, key: "deleted", value: .Boolean(true))
+        try doc.put(obj: root, key: "posted", value: .Int(millis(now)))
+        try doc.put(obj: root, key: "modified", value: .Int(millis(now)))
+        doc.commitWith(timestamp: now)
+    }
+
+    /// Whether a device posted the draft. It stays deleted: no device brings it back.
+    public static func isPosted(_ doc: Document) -> Bool { (number(get(doc, "posted")) ?? 0) > 0 }
 
     public static func isEmpty(_ doc: Document) -> Bool { doc.heads().isEmpty }
 

@@ -13,7 +13,8 @@
  *   GET    /v1/drafts/events          WebSocket: {"type":"changed","draft":{...}} when any draft changes
  *   GET    /v1/drafts/:id             the draft as Markdown, or its Automerge document with Accept: application/octet-stream
  *   POST   /v1/drafts/:id             Automerge changes or a whole document; answers with the merged document
- *   DELETE /v1/drafts/:id             marks the draft deleted on every device; its history stays
+ *   DELETE /v1/drafts/:id             marks the draft deleted on every device; its history stays. ?posted: it was
+ *                                      posted, so it stays deleted whatever a device sends later
  *   GET    /v1/drafts/:id/sync        WebSocket of Automerge sync messages, for live editing
  *   GET    /v1/drafts/:id/history     every change: hash, device (actor), time
  *   GET    /v1/drafts/:id/history?at=<hash>   the draft as Markdown at that change

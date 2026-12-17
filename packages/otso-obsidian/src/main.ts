@@ -417,6 +417,7 @@ export default class OtsoPlugin extends Plugin {
 				}
 			});
 			notice.hide();
+			await this.engine?.notePosted(file.path);
 			await this.afterPublish(file, url);
 			const shown = new Notice('', 8000);
 			shown.messageEl.createSpan({ text: 'Published. ' });
