@@ -744,6 +744,7 @@ LiveDraft::LiveDraft(const QString &id, DraftDoc &doc, std::function<void(const 
 
 void LiveDraft::connected() {
     m_state.reset();
+    m_shared.reset();
     flush();
 }
 
@@ -770,6 +771,64 @@ QByteArray LiveDraft::snapshot(const Draft &draft, qint64 now) {
 }
 
 bool LiveDraft::inSync() { return m_state.inSync(m_doc); }
+
+// Presence frames count code points; the composer counts UTF-16 units.
+static int codePoints(const QString &text, int units) {
+    int points = 0;
+    for (int i = 0; i < qMin(units, int(text.size())); ++i)
+        if (!text.at(i).isLowSurrogate()) points++;
+    return points;
+}
+
+static int utf16Units(const QString &text, int points) {
+    int i = 0;
+    for (; i < text.size() && points > 0; ++i) {
+        if (text.at(i).isHighSurrogate() && i + 1 < text.size() && text.at(i + 1).isLowSurrogate()) ++i;
+        points--;
+    }
+    return i;
+}
+
+QByteArray LiveDraft::presence(const QString &name, int caret, bool again) {
+    if (m_seen.isEmpty()) return {};
+    const std::optional<Draft> shown = m_seen.read(m_id);
+    const QString body = shown ? shown->content : QString();
+    const int index = codePoints(body, qBound(0, caret, int(body.size())));
+    const QString cursor = m_seen.cursor(index);
+    const std::pair<QString, int> at{cursor, index};
+    if (!again && m_shared == at) return {};
+    m_shared = at;
+    QJsonObject frame{{"type", "presence"}, {"name", name.left(60)}, {"index", index}};
+    if (!cursor.isEmpty()) frame["cursor"] = cursor;
+    return QJsonDocument(frame).toJson(QJsonDocument::Compact);
+}
+
+bool LiveDraft::heard(const QString &text) {
+    if (text.size() > 1024) return false;
+    const QJsonObject o = QJsonDocument::fromJson(text.toUtf8()).object();
+    const QString peer = o["peer"].toString();
+    if (o["type"].toString() != "presence" || peer.isEmpty()) return false;
+    if (o["gone"].toBool()) return m_presences.remove(peer) > 0;
+    Presence p;
+    p.name = o["name"].toString().left(60);
+    if (p.name.isEmpty()) p.name = QStringLiteral("Another device");
+    p.cursor = o["cursor"].toString();
+    p.index = o["index"].isDouble() ? o["index"].toInt(-1) : -1;
+    m_presences[peer] = p;
+    return true;
+}
+
+QList<OtherCursor> LiveDraft::others() const {
+    QList<OtherCursor> out;
+    if (m_presences.isEmpty()) return out;
+    const std::optional<Draft> shown = m_seen.read(m_id);
+    const QString body = shown ? shown->content : QString();
+    for (auto it = m_presences.cbegin(); it != m_presences.cend(); ++it) {
+        const int at = m_seen.cursorIndex(it->cursor, it->index);
+        if (at >= 0) out << OtherCursor{it.key(), it->name, utf16Units(body, at)};
+    }
+    return out;
+}
 
 std::optional<Draft> LiveDraft::catchUp(const Draft &local) {
     if (headSet(m_doc) == headSet(m_seen)) return std::nullopt;

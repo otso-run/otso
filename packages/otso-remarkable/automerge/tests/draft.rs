@@ -143,3 +143,26 @@ fn a_version_written_just_before_another_stays_in_the_history() {
     assert_eq!(read(&mut then).unwrap()["body"], "Mine");
     assert_eq!(read(&mut doc).unwrap()["body"], "Theirs");
 }
+
+#[test]
+fn a_cursor_stays_on_its_character_as_others_type() {
+    let mut a = AutoCommit::new();
+    write(&mut a, &draft("Hello 😀 world"), 1).unwrap();
+    let mut b = a.fork();
+    // The caret just before "world" (code point 8, after the emoji).
+    let at = cursor(&a, 8).unwrap();
+    assert_eq!(cursor_index(&a, Some(&at), None), Some(8));
+    // Someone else types in front of it: it moves with the word.
+    write(&mut b, &draft("Oh, Hello 😀 world"), 2).unwrap();
+    a.merge(&mut b).unwrap();
+    assert_eq!(cursor_index(&a, Some(&at), Some(8)), Some(12));
+    // At the very end there is no character: only the index places it, within the text.
+    assert_eq!(cursor(&a, 17), None);
+    assert_eq!(cursor_index(&a, None, Some(99)), Some(17));
+    // A cursor this document doesn't know yet falls back to the index.
+    let mut c = AutoCommit::new();
+    write(&mut c, &draft("Other words"), 1).unwrap();
+    let theirs = cursor(&c, 3).unwrap();
+    assert_eq!(cursor_index(&a, Some(&theirs), Some(5)), Some(5));
+    assert_eq!(cursor_index(&a, Some("not a cursor"), None), None);
+}

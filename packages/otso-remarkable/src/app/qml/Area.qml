@@ -29,6 +29,9 @@ Column {
     property bool lists: false       // Return, Tab and taps on [ ] work Markdown lists (signals formatted())
     // Pictures in the text ([{key, alt}]): each gets a small preview in a margin beside its line.
     property var images: []
+    // Other devices editing the same text ([{peer, name, position}], the drafts hub): a grey caret with the
+    // device's name above it, so you can see where they are writing.
+    property var others: []
     readonly property int gutter: images.length > 0 ? 176 : 0
     signal formatted()
 
@@ -217,6 +220,30 @@ Column {
                     }
                 }
                 onTextChanged: if (activeFocus) { if (root.path) App.setField(root.path, text); root.edited(text) }
+            }
+            Repeater {
+                model: root.others
+                Item {
+                    readonly property rect at: { edit.text; edit.contentHeight; edit.width; return edit.positionToRectangle(Math.min(modelData.position, edit.length)) }
+                    x: at.x; y: at.y
+                    z: 2
+                    Rectangle { width: 3; height: parent.at.height; color: Theme.faint }
+                    Rectangle {
+                        // Small, in the gap above the line (below it on the first line), so it hides little of the text.
+                        y: parent.at.y >= height ? 4 - height : parent.at.height
+                        x: Math.min(0, edit.width - root.gutter - width - parent.x)
+                        width: tag.implicitWidth + 10; height: tag.implicitHeight
+                        radius: 4
+                        color: Theme.faint
+                        Text {
+                            id: tag
+                            anchors.centerIn: parent
+                            text: modelData.name
+                            font.family: Theme.sans; font.pixelSize: Theme.small - 8
+                            color: Theme.paper
+                        }
+                    }
+                }
             }
             Markdown { document: edit.textDocument; enabled: root.markdown; baseSize: Theme.editor; mono: Theme.mono }
             // A preview beside each picture's Markdown line; it moves with the line (Alt+Up/Down, cut and paste).

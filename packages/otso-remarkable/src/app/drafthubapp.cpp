@@ -10,6 +10,9 @@
 
 static qint64 nowMs() { return QDateTime::currentMSecsSinceEpoch(); }
 
+// How the tablet is named beside its cursor on the other devices.
+static const QString kDeviceName = QStringLiteral("reMarkable");
+
 DraftHubApp::DraftHubApp(Store *store, Http *http, QObject *parent) : QObject(parent), m_store(store), m_http(http) {
     const QJsonObject saved = m_store->readJson("drafthub.json");
     m_url = saved["url"].toString();
@@ -23,7 +26,12 @@ DraftHubApp::DraftHubApp(Store *store, Http *http, QObject *parent) : QObject(pa
         if (!m_session || !m_open) return;
         refresh();
         if (std::optional<Draft> next = m_session->edit(*m_open, nowMs())) { m_open = *next; if (arrived) arrived(*next); }
+        placeOthers();
     });
+    // The caret's place goes out once it has been still for a moment, not on every key.
+    m_presence.setSingleShot(true);
+    m_presence.setInterval(250);
+    connect(&m_presence, &QTimer::timeout, this, [this] { share(); });
     m_reconnect.setSingleShot(true);
     connect(&m_reconnect, &QTimer::timeout, this, &DraftHubApp::connectLive);
 #ifdef OTSO_WEBSOCKETS
@@ -178,6 +186,7 @@ bool DraftHubApp::apply(const DraftHubSync::Change &c) {
 
 void DraftHubApp::opened(const Draft &draft) {
     stopLive();
+    m_caret = -1;
     m_open = draft;
     m_initial = draft;
     DraftHubSync *sync = engine();
@@ -231,6 +240,50 @@ void DraftHubApp::saved(const Draft &draft) {
     m_sync->keep(draft.id, connected && m_session->inSync(), base);
 }
 
+// ---------------------------------------------------------------------------------------------
+// Cursors
+
+QVariantList DraftHubApp::others() const {
+    QVariantList out;
+    for (const OtherCursor &o : m_others) out << QVariantMap{{"peer", o.peer}, {"name", o.name}, {"position", o.position}};
+    return out;
+}
+
+void DraftHubApp::caretMoved(int position) {
+    if (position == m_caret) return;
+    m_caret = position;
+    if (m_session && !m_presence.isActive()) m_presence.start();
+}
+
+void DraftHubApp::share(bool again) {
+#ifdef OTSO_WEBSOCKETS
+    if (!m_session || !m_open || m_caret < 0 || !m_socket || !m_socket->isValid()) return;
+    // Typing not yet written goes in first, so the caret is placed in the text it is in.
+    m_typing.stop();
+    refresh();
+    if (std::optional<Draft> next = m_session->edit(*m_open, nowMs())) { m_open = *next; if (arrived) arrived(*next); }
+    const QByteArray frame = m_session->presence(kDeviceName, m_caret, again);
+    if (!frame.isEmpty()) m_socket->sendTextMessage(QString::fromUtf8(frame));
+    placeOthers();
+#else
+    Q_UNUSED(again);
+#endif
+}
+
+void DraftHubApp::placeOthers() {
+    const QList<OtherCursor> next = m_session ? m_session->others() : QList<OtherCursor>();
+    if (next == m_others) return;
+    m_others = next;
+    emit othersChanged();
+}
+
+void DraftHubApp::clearOthers() {
+    if (m_session) m_session->forgetOthers();
+    if (m_others.isEmpty()) return;
+    m_others.clear();
+    emit othersChanged();
+}
+
 void DraftHubApp::closed(const Draft &draft) {
     if (m_session && m_sync && m_open && m_open->id == draft.id) {
         m_typing.stop();
@@ -259,6 +312,11 @@ void DraftHubApp::connectLive() {
         refresh();
         if (m_open) if (std::optional<Draft> next = m_session->edit(*m_open, nowMs())) { m_open = *next; if (arrived) arrived(*next); }
         m_session->connected();
+        share(true);
+    });
+    connect(socket, &QWebSocket::textMessageReceived, this, [this, socket](const QString &text) {
+        if (socket != m_socket || !m_session) return;
+        if (m_session->heard(text)) placeOthers();
     });
     connect(socket, &QWebSocket::binaryMessageReceived, this, [this, socket](const QByteArray &message) {
         if (socket != m_socket || !m_session || !m_open) return;
@@ -270,11 +328,13 @@ void DraftHubApp::connectLive() {
         if (std::optional<Draft> next = m_session->edit(*m_open, nowMs())) { m_open = *next; changed = true; }
         if (std::optional<Draft> next = m_session->receive(message, *m_open)) { m_open = *next; changed = true; }
         if (changed && arrived) arrived(*m_open);
+        placeOthers();
     });
     connect(socket, &QWebSocket::disconnected, this, [this, socket] {
         if (socket != m_socket) return;
         m_live = false;
         emit changed();
+        clearOthers();
         if (!m_session) return;
         m_reconnect.start(m_delay);
         m_delay = qMin(m_delay * 2, 30000);
@@ -287,6 +347,8 @@ void DraftHubApp::connectLive() {
 
 void DraftHubApp::stopLive() {
     m_typing.stop();
+    m_presence.stop();
+    clearOthers();
     m_reconnect.stop();
 #ifdef OTSO_WEBSOCKETS
     if (m_socket) { m_socket->disconnect(this); m_socket->close(); m_socket->deleteLater(); m_socket = nullptr; }

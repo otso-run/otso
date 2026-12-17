@@ -3,6 +3,7 @@
 #include "store.h"
 #include <QObject>
 #include <QTimer>
+#include <QVariant>
 #include <list>
 #include <memory>
 
@@ -21,6 +22,8 @@ class DraftHubApp : public QObject {
     Q_PROPERTY(bool live READ live NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString problem READ problem NOTIFY changed)
+    // Other devices with the open draft: [{peer, name, position}], position in the body's text (UTF-16 units).
+    Q_PROPERTY(QVariantList others READ others NOTIFY othersChanged)
 public:
     DraftHubApp(Store *store, Http *http, QObject *parent = nullptr);
     ~DraftHubApp() override;
@@ -30,10 +33,13 @@ public:
     bool live() const { return m_live; }
     QString status() const;
     QString problem() const { return m_problem; }
+    QVariantList others() const;
 
     Q_INVOKABLE void setUrl(const QString &url);
     Q_INVOKABLE void syncNow() { soon(0); }
     Q_INVOKABLE void turnOff() { setUrl({}); }
+    // The composer's caret moved in the body (UTF-16 units): the other devices hear where it is, a moment later.
+    Q_INVOKABLE void caretMoved(int position);
 
     // Hooks the app sets.
     std::function<QString()> openDraft;                 // the composer's draft id, or empty
@@ -59,6 +65,7 @@ public:
 
 signals:
     void changed();
+    void othersChanged();
 
 private:
     void run();
@@ -72,6 +79,9 @@ private:
     // merge never writes over them.
     void refresh();
     void say(const QString &line) { if (log) log("hub: " + line); }
+    void share(bool again = false);
+    void placeOthers();
+    void clearOthers();
 
     Store *m_store;
     Http *m_http;
@@ -93,6 +103,10 @@ private:
     std::unique_ptr<LiveDraft> m_session;
     QTimer m_typing, m_reconnect;
     int m_delay = 1000;
+    // The caret, and the other devices' carets.
+    int m_caret = -1;
+    QTimer m_presence;
+    QList<OtherCursor> m_others;
 #ifdef OTSO_WEBSOCKETS
     QWebSocket *m_socket = nullptr;
     QWebSocket *m_events = nullptr;

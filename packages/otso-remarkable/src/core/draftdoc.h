@@ -39,6 +39,11 @@ public:
     bool isEmpty() const;
     qint64 modified() const;
     qint64 created() const;
+    // Cursors on the body text, for the hub's presence frames; positions count Unicode code points.
+    // An Automerge cursor on the character at `index`, or empty at the end of the text.
+    QString cursor(int index) const;
+    // Where `cursor` (or, when this document doesn't know it, `index`) is in the body, within the text; -1 when neither places it.
+    int cursorIndex(const QString &cursor, int index) const;
 
     OtsoDoc *raw() const { return m_doc; }
 private:

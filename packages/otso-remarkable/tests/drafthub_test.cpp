@@ -872,6 +872,48 @@ private slots:
         QCOMPARE(a.read("x")->content, QString("Typed. Dictated"));
         QVERIFY(sa.inSync(a));
     }
+    // Cursors: the tablet's caret goes out as a presence frame, and another device's stays on its word as text arrives.
+    void cursorsFollowTheirWords() {
+        DraftDoc tabletDoc, phoneDoc;
+        Draft d = article(QString::fromUtf8("Hello 😀 world"));
+        tabletDoc.write(d, 1);
+        phoneDoc.merge(tabletDoc);
+        QList<QByteArray> sent;
+        LiveDraft tablet(d.id, tabletDoc, [&](const QByteArray &m) { sent << m; });
+        LiveDraft phone(d.id, phoneDoc, nullptr);
+
+        // The caret before "world": 9 UTF-16 units (the emoji takes two), 8 code points.
+        const QByteArray frame = tablet.presence("reMarkable", 9);
+        const QJsonObject o = QJsonDocument::fromJson(frame).object();
+        QCOMPARE(o["type"].toString(), QString("presence"));
+        QCOMPARE(o["name"].toString(), QString("reMarkable"));
+        QCOMPARE(o["index"].toInt(), 8);
+        QVERIFY(!o["cursor"].toString().isEmpty());
+        QVERIFY(tablet.presence("reMarkable", 9).isEmpty());          // unmoved: nothing to send
+        QVERIFY(!tablet.presence("reMarkable", 9, true).isEmpty());   // a new socket: said again
+        // At the very end there's no character to point at: the index alone.
+        QVERIFY(!QJsonDocument::fromJson(tablet.presence("reMarkable", 14)).object().contains("cursor"));
+
+        // The hub relays the frame to the phone with the tablet's peer added.
+        QJsonObject relayed = o;
+        relayed["peer"] = "p1";
+        QVERIFY(phone.heard(QString::fromUtf8(QJsonDocument(relayed).toJson())));
+        QCOMPARE(phone.others(), (QList<OtherCursor>{{"p1", "reMarkable", 9}}));
+
+        // The phone types in front of it: the cursor moves with "world".
+        Draft typed = d;
+        typed.content = QString::fromUtf8("Oh, Hello 😀 world");
+        phone.edit(typed, 2);
+        QCOMPARE(phone.others().value(0).position, 13);
+
+        QVERIFY(!phone.heard("not json"));
+        QVERIFY(!phone.heard(R"({"type":"changed","peer":"p2"})"));
+        QVERIFY(phone.heard(R"({"type":"presence","peer":"p1","gone":true})"));
+        QVERIFY(phone.others().isEmpty());
+        // A device that only sent an index, past the end, is placed at the end.
+        QVERIFY(phone.heard(R"({"type":"presence","peer":"p3","index":99})"));
+        QCOMPARE(phone.others(), (QList<OtherCursor>{{"p3", "Another device", 18}}));
+    }
 };
 
 QTEST_MAIN(DraftHubTest)
