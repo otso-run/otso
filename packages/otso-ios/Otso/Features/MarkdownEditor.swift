@@ -21,7 +21,8 @@ struct MarkdownEditor: UIViewRepresentable {
         view.keyboardDismissMode = .interactive
         view.alwaysBounceVertical = true
         view.smartDashesType = .no
-        view.textContainerInset = UIEdgeInsets(top: 12, left: 15, bottom: 24, right: 15)
+        view.textContainerInset = UIEdgeInsets(top: 8, left: 15, bottom: 32, right: 15)
+        view.fitsColumn = true
         view.accessibilityLabel = "Article"
         view.accessibilityIdentifier = "article.content"
         context.coordinator.view = view
@@ -61,6 +62,10 @@ struct MarkdownEditor: UIViewRepresentable {
             if parent.text != textView.text { parent.text = textView.text }
             restyle()
             (textView as? CursorTextView)?.placeOthers()
+        }
+
+        func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            !textView.continueList(range, text)
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {

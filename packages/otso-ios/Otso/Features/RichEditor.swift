@@ -26,14 +26,15 @@ struct RichEditor: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
+        let view = CursorTextView()
         view.delegate = context.coordinator
         view.font = .preferredFont(forTextStyle: .body)
         view.adjustsFontForContentSizeCategory = true
         view.backgroundColor = .clear
         view.keyboardDismissMode = .interactive
         view.alwaysBounceVertical = true
-        view.textContainerInset = UIEdgeInsets(top: 12, left: 15, bottom: 24, right: 15)
+        view.textContainerInset = UIEdgeInsets(top: 8, left: 15, bottom: 32, right: 15)
+        view.fitsColumn = true
         view.accessibilityLabel = "Article"
         view.accessibilityIdentifier = "article.content"
         context.coordinator.view = view

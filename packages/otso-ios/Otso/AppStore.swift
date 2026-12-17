@@ -26,7 +26,8 @@ final class AppStore {
     var composerSource = AppStore.composeSource
     var showSettings = false
     /// The tab on show: Vault (the archive on the paired Mac), Publish (the website) or Search.
-    var tab: AppTab = .vault
+    /// The app opens on Publish, with its drafts and posts.
+    var tab: AppTab = .publish
     /// The capture sheet for the Vault, from its action bar or toolbar.
     var capturing = false
     /// What the Search tab is looking for; the field belongs to the tab, the results to its archive view.

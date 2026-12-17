@@ -15,8 +15,8 @@ struct MainTabs: View {
         @Bindable var store = store
         tabs
             .sheet(isPresented: $store.capturing) { CaptureView().environment(store) }
-            // Open on the half that's set up.
-            .onAppear { if !store.otso.isConnected { store.tab = .publish } }
+            // Open on drafts and posts, or on the Vault when only that half is set up.
+            .onAppear { if store.account == nil && store.otso.isConnected { store.tab = .vault } }
             // Show what was just set up.
             .onChange(of: store.otso.isConnected) { _, paired in if paired { store.tab = .vault } }
     }
