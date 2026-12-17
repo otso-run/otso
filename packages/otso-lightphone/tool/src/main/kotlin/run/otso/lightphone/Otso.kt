@@ -280,6 +280,8 @@ object Otso {
             Request.Builder().url(signIn.hub().eventsURL().replaceFirst("ws", "http")).header("Authorization", "Bearer ${signIn.token}").build()
         }.getOrElse { _problem.value = "The hub address isn’t valid."; return }
         events = LiveEditor.http.newWebSocket(request, object : WebSocketListener() {
+            // Connecting again after an outage: what changed meanwhile, here or elsewhere, is synced now.
+            override fun onOpen(webSocket: WebSocket, response: Response) { scope.launch { schedule(0) } }
             override fun onMessage(webSocket: WebSocket, text: String) { scope.launch { schedule(300) } }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { scope.launch { retry(webSocket) } }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { scope.launch { retry(webSocket) } }
