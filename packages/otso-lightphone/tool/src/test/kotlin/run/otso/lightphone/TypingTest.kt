@@ -56,6 +56,7 @@ class TypingTest {
         assertNull(Typing.contraction("don't", 5))
         assertNull(Typing.contraction("`dont", 5))
         assertNull(Typing.contraction("#dont", 5))
+        assertNull(Typing.contraction("```\nlet i", 9))
     }
 
     @Test
@@ -64,6 +65,8 @@ class TypingTest {
         assertEquals("“hi”" to 4, apply("“hi", Typing.smartQuote("“hi", 3, '"')))
         assertEquals("it’" to 3, apply("it", Typing.smartQuote("it", 2, '\'')))
         assertNull(Typing.smartQuote("`x", 2, '"'))
+        assertNull(Typing.smartQuote("```js\nlet s = ", 14, '"'))
+        assertEquals("```\nx\n```\n“" to 11, apply("```\nx\n```\n", Typing.smartQuote("```\nx\n```\n", 10, '"')))
     }
 
     @Test

@@ -110,7 +110,7 @@ object Typing {
         while (start > 0 && text[start - 1].isLetter()) start--
         if (start == caret || (start > 0 && text[start - 1] in "'’`/\\@#_-")) return null
         // Not inside code, where words are names.
-        if (text.substring(text.lastIndexOf('\n', start - 1) + 1, start).count { it == '`' } % 2 == 1) return null
+        if (inCode(text, start)) return null
         val word = text.substring(start, caret)
         var fixed = contractions[word.lowercase()] ?: return null
         if (word.all { it.isUpperCase() } && word.length > 1) fixed = fixed.uppercase()
@@ -120,11 +120,21 @@ object Typing {
         return DictationText.Edit(start, caret, fixed, start + fixed.length)
     }
 
+    private val fence = Regex("""^[ \t]{0,3}(```|~~~)""")
+
+    /** Whether [at] is inside code: a fenced block (an odd number of fence lines above it) or `inline code` on its line. */
+    fun inCode(text: String, at: Int): Boolean {
+        val lineStart = text.lastIndexOf('\n', at - 1) + 1
+        val fences = text.substring(0, lineStart).split('\n').count { fence.containsMatchIn(it) }
+        if (fences % 2 == 1) return true
+        return text.substring(lineStart, at).count { it == '`' } % 2 == 1
+    }
+
     /** A straight quote typed as a curly one: opening after a space, a bracket or the start of a line, else closing. */
     fun smartQuote(text: String, caret: Int, quote: Char): DictationText.Edit? {
         if (quote != '\'' && quote != '"' || caret > text.length) return null
         // Code keeps straight quotes.
-        if (text.substring(text.lastIndexOf('\n', caret - 1) + 1, caret).count { it == '`' } % 2 == 1) return null
+        if (inCode(text, caret)) return null
         val before = text.getOrNull(caret - 1)
         val opening = before == null || before.isWhitespace() || before in "([{“‘—–-/"
         val curled = when (quote) {
