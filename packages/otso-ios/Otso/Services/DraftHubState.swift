@@ -176,10 +176,12 @@ final class DraftHubState {
         events = nil
     }
 
-    /// Live editing for the draft open in the composer. `arrived` gets the draft as it reads after another device's change.
-    func connect(_ draft: Draft, current: @escaping () -> Draft, arrived: @escaping (Draft) -> Void) -> Live? {
+    /// Live editing for the draft open in the composer. `arrived` gets the draft as it reads after another device's
+    /// change, and `others` where the other devices with it open have their carets.
+    func connect(_ draft: Draft, current: @escaping () -> Draft, arrived: @escaping (Draft) -> Void,
+                 others: @escaping ([OtherCursor]) -> Void = { _ in }) -> Live? {
         guard isOn, let sync = hub(), let url else { return nil }
-        return Live(state: self, sync: sync, hub: client(url), id: draft.id, current: current, arrived: arrived)
+        return Live(state: self, sync: sync, hub: client(url), id: draft.id, current: current, arrived: arrived, others: others)
     }
 
     fileprivate func setLive(_ value: Bool) { live = value }
@@ -193,15 +195,24 @@ final class DraftHubState {
         private let id: UUID
         private let current: () -> Draft
         private let arrived: (Draft) -> Void
+        private let others: ([OtherCursor]) -> Void
         private var socket: HubSocket?
         private var open = true
         private var delay: Duration = .seconds(1)
         /// Made once the draft reaches the hub, from the document as the composer then shows it.
         private var session: LiveDraft?
         private let initial: Draft
+        /// What each other device with the draft open last said about its caret, by the hub's name for it.
+        private var presences: [String: Presence] = [:]
+        /// This device's caret in the body, once the person has put it there.
+        private var caret: Int?
+        private var sharing: Task<Void, Never>?
+        /// The last presence frame sent on this socket, so an unchanged caret isn't sent again.
+        private var shared: String?
 
-        init(state: DraftHubState, sync: DraftHubSync, hub: DraftHub, id: UUID, current: @escaping () -> Draft, arrived: @escaping (Draft) -> Void) {
-            self.state = state; self.sync = sync; self.hub = hub; self.id = id; self.current = current; self.arrived = arrived
+        init(state: DraftHubState, sync: DraftHubSync, hub: DraftHub, id: UUID, current: @escaping () -> Draft,
+             arrived: @escaping (Draft) -> Void, others: @escaping ([OtherCursor]) -> Void) {
+            self.state = state; self.sync = sync; self.hub = hub; self.id = id; self.current = current; self.arrived = arrived; self.others = others
             initial = current()
             // A new, empty draft, or a post opened for editing but not yet changed, only reaches the hub once something
             // is typed into it.
@@ -219,6 +230,7 @@ final class DraftHubState {
         /// Writes what the composer shows, and shows what the document holds beyond it.
         private func write(_ draft: Draft? = nil) {
             if let newer = try? session?.edit(draft ?? current()) { arrived(newer) }
+            if !presences.isEmpty { placeOthers() }
         }
 
         private func connect() {
@@ -228,12 +240,22 @@ final class DraftHubState {
                 guard let self, self.socket === socket else { return }
                 self.delay = .seconds(1)
                 self.state?.setLive(true)
+                // The hub forgets a device's caret with its socket, so it is told again.
+                self.shared = nil
+                self.share()
             }
             handlers.data = { [weak self] socket, data in
                 guard let self, self.socket === socket else { return }
                 // Typing not yet written goes in first, so the merge keeps it.
                 self.write()
                 if let newer = try? self.session?.receive(data, local: self.current()) { self.arrived(newer) }
+                // A cursor another device sent may point at a character that only just arrived.
+                if !self.presences.isEmpty { self.placeOthers() }
+            }
+            handlers.text = { [weak self] socket, text in
+                guard let self, self.socket === socket, let presence = Presence.parse(text) else { return }
+                if presence.gone { self.presences[presence.peer] = nil } else { self.presences[presence.peer] = presence }
+                self.placeOthers()
             }
             handlers.closed = { [weak self] socket, status in
                 guard let self, self.socket === socket else { return }
@@ -248,6 +270,7 @@ final class DraftHubState {
         private func dropped(_ status: Int?) {
             socket = nil
             state?.setLive(false)
+            forgetOthers()
             if status == 401 || status == 403 { state?.report(DraftHubSignIn().localizedDescription); return }
             guard open else { return }
             let wait = delay
@@ -264,6 +287,50 @@ final class DraftHubState {
         func saved(_ draft: Draft) {
             guard open, let session, let base = try? session.snapshot(draft) else { return }
             sync.keep(id, inSync: socket?.isOpen == true && session.inSync, base: base)
+        }
+
+        // MARK: Cursors
+
+        /// This device's caret moved to `offset`, in UTF-16 units into the body. The others hear of it once it has
+        /// been still for a moment.
+        func caretMoved(_ offset: Int) {
+            guard open else { return }
+            caret = offset
+            guard sharing == nil else { return }
+            sharing = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(200))
+                guard let self, !Task.isCancelled else { return }
+                self.sharing = nil
+                self.share()
+            }
+        }
+
+        /// Tells the other devices where this device's caret is.
+        private func share() {
+            guard open, let caret, let socket, socket.isOpen, let session else { return }
+            // The typing goes first, so the cursor points at a character the others will have.
+            write()
+            let message = session.presence(caret: caret, in: current().content, name: DeviceName.current)
+            guard message != shared else { return }
+            shared = message
+            socket.send(message)
+        }
+
+        /// Places every other device's caret in the body as the composer shows it now.
+        private func placeOthers() {
+            guard let session else { return }
+            let shown = current().content
+            let placed = presences.values.compactMap { presence -> OtherCursor? in
+                guard let offset = session.place(presence, in: shown) else { return nil }
+                return OtherCursor(id: presence.peer, name: presence.name, offset: offset)
+            }
+            others(placed.sorted { $0.id < $1.id })
+        }
+
+        private func forgetOthers() {
+            presences = [:]
+            shared = nil
+            others([])
         }
 
         /// A change typed here.
@@ -283,8 +350,11 @@ final class DraftHubState {
             // The composer saves what it shows as it closes; the base is the document holding exactly that.
             let base = try? session.snapshot(current())
             let inSync = socket?.isOpen == true && session.inSync
+            sharing?.cancel()
+            sharing = nil
             socket?.close()
             socket = nil
+            forgetOthers()
             state?.setLive(false)
             if let base { sync.keep(id, inSync: inSync, base: base) }
         }
@@ -361,9 +431,14 @@ final class HubSocket {
         }
     }
 
-    func send(_ data: Data) {
+    func send(_ data: Data) { send(.data(data)) }
+
+    /// A text frame, such as where this device's caret is.
+    func send(_ text: String) { send(.string(text)) }
+
+    private func send(_ message: URLSessionWebSocketTask.Message) {
         guard !closed else { return }
-        task.send(.data(data)) { [weak self] error in
+        task.send(message) { [weak self] error in
             guard error != nil else { return }
             Task { @MainActor in
                 guard let self else { return }
