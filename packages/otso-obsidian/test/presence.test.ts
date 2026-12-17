@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readNote } from '../src/note';
-import { bodyToNote, codePoints, noteToBody, parsePresence, presenceFrame, utf16Offset } from '../src/presence';
+import { bodyToNote, codePoints, mapOffset, noteToBody, parsePresence, presenceFrame, utf16Offset } from '../src/presence';
 import { appDraft, device, FakeHub, nextId } from './fakes';
 import type { RemoteCursor } from '../src/presence';
 
@@ -20,6 +20,12 @@ describe('presence', () => {
 		expect(codePoints(text, 3)).toBe(2);
 		expect(utf16Offset(text, 2)).toBe(3);
 		expect(utf16Offset(text, 9)).toBe(4);
+	});
+
+	test('a caret is carried through text written in from another device', () => {
+		expect(mapOffset('Hello world', 'Oh, Hello world', 6)).toBe(10);
+		expect(mapOffset('Hello world', 'Hello world, friend', 6)).toBe(6);
+		expect(mapOffset('Hello world', 'Hello there', 8)).toBe(11);
 	});
 
 	test('a caret in the note is the same place in the draft body, past its leading blank lines', () => {
@@ -75,6 +81,21 @@ describe('live cursors', () => {
 		const latest = b.notes.files.get(pathB)!;
 		expect(readNote(latest).fields.body).toBe('Hello there, world!');
 		expect(seen.b![0]!.offset).toBe(latest.indexOf('!') + 1);
+
+		// A types and moves its caret, but B's change arrives before A's own debounced pickup:
+		// the receive takes A's typing in, and the caret that waited for it still goes out.
+		const typedAgain = a.notes.files.get(pathA)!.replace('world!', 'world!?');
+		a.notes.files.set(pathA, typedAgain);
+		await a.engine.moveCaret(pathA, typedAgain.indexOf('?') + 1);
+		const textB2 = b.notes.files.get(pathB)!;
+		b.notes.files.set(pathB, textB2.replace('Hello', 'Oh, Hello'));
+		await b.engine.noteChanged(pathB);
+		await hub.settle();
+		await a.engine.noteChanged(pathA);
+		await hub.settle();
+		const final = b.notes.files.get(pathB)!;
+		expect(readNote(final).fields.body).toBe('Oh, Hello there, world!?');
+		expect(seen.b![0]!.offset).toBe(final.indexOf('?') + 1);
 
 		a.engine.closeLive();
 		await hub.settle();

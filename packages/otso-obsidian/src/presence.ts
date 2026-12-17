@@ -88,6 +88,22 @@ export function bodyToNote(note: string, body: string, index: number): number {
 	return start + clamp(index - lead, 0, length);
 }
 
+/**
+ * Where `offset` in `before` is in `after`, taking the change between them as one replacement
+ * (the smallest one, as the plugin writes it into the editor). An offset inside the replaced
+ * part moves to its end.
+ */
+export function mapOffset(before: string, after: string, offset: number): number {
+	if (before === after) return offset;
+	let start = 0;
+	while (start < before.length && start < after.length && before[start] === after[start]) start++;
+	let end = 0;
+	while (end < before.length - start && end < after.length - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+	if (offset <= start) return offset;
+	if (offset >= before.length - end) return offset + after.length - before.length;
+	return after.length - end;
+}
+
 /** A colour for a device that stays the same for as long as its socket does. */
 export function peerColor(peer: string): string {
 	let hash = 0;

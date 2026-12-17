@@ -16,7 +16,7 @@ import { draftPath } from '@otso/drafts-hub/markdown';
 import { applyFields, empty, heads, load, mergeBytes, readDoc, sameHeads, save, type Doc } from './doc';
 import { HubError, messageBytes, type DraftSummary, type HubClient, type Socket } from './hub';
 import { ID_KEY, keepEdges, readNote, sameFields, updateNote, type NoteDraft } from './note';
-import { bodyToNote, codePoints, noteToBody, parsePresence, peerColor, presenceFrame, utf16Offset, type Presence, type RemoteCursor } from './presence';
+import { bodyToNote, codePoints, mapOffset, noteToBody, parsePresence, peerColor, presenceFrame, utf16Offset, type Presence, type RemoteCursor } from './presence';
 
 /** The notes in the drafts folder. */
 export interface Notes {
@@ -272,7 +272,13 @@ export class SyncEngine {
 		const path = this.state.paths[id];
 		const current = path ? await this.options.notes.read(path) : null;
 		if (path && current !== null) {
-			if (!sameFields(readNote(current).fields, fields) || readNote(current).id !== id) await this.options.notes.write(path, updateNote(current, fields));
+			if (!sameFields(readNote(current).fields, fields) || readNote(current).id !== id) {
+				const next = updateNote(current, fields);
+				// The editor keeps the caret on its character, so the caret this device sends does too.
+				const live = this.live.get(id);
+				if (live && live.caret !== null) live.caret = mapOffset(current, next, live.caret);
+				await this.options.notes.write(path, next);
+			}
 			return;
 		}
 		let target = draftPath(fields, this.folder);
@@ -417,7 +423,7 @@ export class SyncEngine {
 	private async receiveLive(id: string, live: Live, message: Uint8Array): Promise<void> {
 		const path = this.state.paths[id];
 		const text = path ? await this.options.notes.read(path) : null;
-		if (path && text !== null) await this.absorb(path, text, id);
+		const typed = path && text !== null ? (await this.absorb(path, text, id)).changed : false;
 		const before = await this.doc(id);
 		const [doc, sync] = Automerge.receiveSyncMessage(before, live.sync, message);
 		live.sync = sync;
@@ -430,6 +436,9 @@ export class SyncEngine {
 			await this.showCursors(id, live);
 		}
 		this.flushLive(id, live);
+		// Typing taken in here won't reach `send` (the note then matches the document), so the
+		// caret that waited for it goes now.
+		if (typed) await this.sendPresence(id, live);
 	}
 
 	// Cursors: each device on a live draft says where its caret is (a presence frame), and the
