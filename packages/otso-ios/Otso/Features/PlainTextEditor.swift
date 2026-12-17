@@ -39,7 +39,10 @@ struct PlainTextEditor: UIViewRepresentable {
             view.textContainer.lineFragmentPadding = 0
             view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         } else {
+            // Fills the screen, so it keeps the article's margins and column itself.
             view.alwaysBounceVertical = true
+            view.textContainerInset = UIEdgeInsets(top: 8, left: 15, bottom: 32, right: 15)
+            view.fitsColumn = true
         }
         if plainInput {
             view.autocorrectionType = .no

@@ -158,21 +158,23 @@ struct ComposerView: View {
             .scrollDismissesKeyboard(.interactively)
         case .article, .code:
             VStack(alignment: .leading, spacing: 0) {
-                failureBanner.padding(.horizontal, 20).padding(.top, 12)
+                failureBanner.composerColumn().padding(.top, 12)
                 TextField(draft.kind == .code ? "Filename" : "Title", text: $draft.title, axis: .vertical)
                     .font(.title2.bold())
                     .focused($focus, equals: .title)
-                    .padding(.horizontal, 20)
+                    .composerColumn()
                     .padding(.top, 16)
+                    .padding(.bottom, 4)
                     .accessibilityIdentifier("composer.title")
                 if draft.kind == .code {
                     TextField("Language", text: field("language"))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 20)
+                        .composerColumn()
                         .padding(.top, 6)
                 }
+                // The body editors keep the same margins and column inside their own scrolling.
                 if draft.kind == .article && draft.isHTML && !htmlSource {
                     RichEditor(html: $draft.content, controller: rich)
                 } else if draft.kind == .article && draft.format == .markdown {
@@ -182,10 +184,8 @@ struct ComposerView: View {
                                     continuesLists: draft.kind == .article && !draft.isHTML,
                                     accessibilityLabel: draft.kind == .code ? "Code" : (draft.isHTML ? "HTML" : (draft.fields["p3k-content-type"] == "text/markdown" ? "Markdown" : "Text")),
                                     focused: $bodyFocused, others: others, caretMoved: caretMoved)
-                        .padding(.horizontal, 15)
-                        .padding(.top, 4)
                 }
-                photoStrip.padding(.horizontal, 20).padding(.vertical, 8)
+                photoStrip.composerColumn().padding(.vertical, 8)
             }
         default:
             ScrollView {
@@ -209,10 +209,8 @@ struct ComposerView: View {
                         if !socialDestinations.isEmpty { socialSummary.transition(.opacity) }
                     }
                 }
-                .padding(.horizontal, 20)
+                .composerColumn()
                 .padding(.vertical, 16)
-                .frame(maxWidth: 700, alignment: .leading)
-                .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
             .background {
@@ -745,5 +743,14 @@ extension PostKind {
         case .bookmark: return "Comment"
         default: return "Note"
         }
+    }
+}
+
+private extension View {
+    /// The composer's text column: 20 pt margins, no wider than 700 pt, centred on wide screens.
+    func composerColumn() -> some View {
+        padding(.horizontal, CursorTextView.margin)
+            .frame(maxWidth: CursorTextView.column, alignment: .leading)
+            .frame(maxWidth: .infinity)
     }
 }

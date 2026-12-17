@@ -46,7 +46,22 @@ final class CursorTextView: UITextView {
         if window != nil, wantsFocus, !isFirstResponder { becomeFirstResponder() }
     }
 
+    /// The widest the text runs, margins included, as the composer's other fields: on a wide screen the side
+    /// insets grow to centre it, so the whole view still scrolls and its scroll bar stays at the edge.
+    static let column: CGFloat = 700
+    /// The side margin, as the composer's other fields have it; the text's line padding adds 5 to `inset`.
+    static let margin: CGFloat = 20
+    /// Keeps the text in the column. Set by editors that fill the screen; others keep their own insets.
+    var fitsColumn = false
+
     override func layoutSubviews() {
+        if fitsColumn {
+            let side = max(0, (bounds.width - Self.column) / 2) + Self.margin - textContainer.lineFragmentPadding
+            if textContainerInset.left != side || textContainerInset.right != side {
+                textContainerInset.left = side
+                textContainerInset.right = side
+            }
+        }
         super.layoutSubviews()
         placeOthers()
     }
