@@ -666,7 +666,7 @@ internal fun markdown(source: String, faded: androidx.compose.ui.graphics.Color,
     // A ticked checklist item reads as done: faded and struck through.
     var lineStart = 0
     for (line in source.split('\n')) {
-        if (Typing.ticked(line)) {
+        if (Typing.ticked(line) && !Typing.inCode(source, lineStart)) {
             val box = line.indexOf(']') + 1
             if (box < line.length) styled.addStyle(SpanStyle(color = faded, textDecoration = TextDecoration.LineThrough), lineStart + box, lineStart + line.length)
         }

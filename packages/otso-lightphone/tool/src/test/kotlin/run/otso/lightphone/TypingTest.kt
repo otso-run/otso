@@ -76,6 +76,8 @@ class TypingTest {
         assertEquals("Shop\n- [ ] milk\n- [ ] eggs", apply(text, Typing.toggleTask(text, 21))?.first)
         assertNull(Typing.toggleTask(text, 14))
         assertNull(Typing.toggleTask(text, 2))
+        assertNull(Typing.toggleTask("```\n- [ ] code\n```", 7))
+        assertNull(Typing.item("```\n- a\n```", 5))
     }
 
     @Test

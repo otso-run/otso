@@ -152,6 +152,8 @@ object Typing {
         if (offset < 0 || offset > text.length) return null
         val lineStart = text.lastIndexOf('\n', offset - 1) + 1
         val lineEnd = text.indexOf('\n', lineStart).let { if (it < 0) text.length else it }
+        // A checklist written inside a code example is text, not a list to tick.
+        if (inCode(text, lineStart)) return null
         val match = task.find(text.substring(lineStart, lineEnd)) ?: return null
         val box = match.groups[1]!!.range.first + lineStart
         // The marker and the box, and the space after it, count as the box: a finger is wider than one character.
@@ -170,6 +172,7 @@ object Typing {
     fun item(text: String, offset: Int): IntRange? {
         val lines = text.split('\n')
         val at = text.substring(0, offset.coerceIn(0, text.length)).count { it == '\n' }
+        if (inCode(text, lineStart(text, at))) return null
         val match = listItem.find(lines[at]) ?: return null
         val indent = match.groupValues[1].length
         var last = at
