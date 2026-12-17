@@ -11,6 +11,8 @@ public struct DraftHub: Sendable {
         public var modified: Int64
         public var deleted: Bool
         public var heads: Set<String>
+        /// Another device posted the draft, so it stays deleted even when this device changed it since.
+        public var posted: Bool = false
     }
 
     public typealias Transport = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
@@ -59,8 +61,10 @@ public struct DraftHub: Sendable {
             if case .number(let n)? = o["modified"] { modified = Int64(n) }
             var deleted = false
             if case .bool(let b)? = o["deleted"] { deleted = b }
+            var posted = false
+            if case .number(let n)? = o["posted"] { posted = n > 0 }
             return Summary(id: id, title: o["title"]?.string ?? "", modified: modified, deleted: deleted,
-                           heads: Set((o["heads"]?.array ?? []).compactMap(\.string)))
+                           heads: Set((o["heads"]?.array ?? []).compactMap(\.string)), posted: posted)
         }
     }
 
@@ -75,7 +79,10 @@ public struct DraftHub: Sendable {
         try await send("POST", "/v1/drafts/\(id.uuidString)", body: document, accept: "application/octet-stream").0
     }
 
-    public func delete(_ id: UUID) async throws { _ = try await send("DELETE", "/v1/drafts/\(id.uuidString)", allow404: true) }
+    /// Marks the draft deleted everywhere. `posted`: it was posted, so no device that hadn't heard can bring it back.
+    public func delete(_ id: UUID, posted: Bool = false) async throws {
+        _ = try await send("DELETE", "/v1/drafts/\(id.uuidString)" + (posted ? "?posted=1" : ""), allow404: true)
+    }
 
     private func send(_ method: String, _ path: String, body: Data? = nil, accept: String = "*/*", allow404: Bool = false) async throws -> (Data, HTTPURLResponse) {
         guard let authorization, let url = URL(string: base + path) else { throw authorization == nil ? DraftHubSignIn() : OtsoError("The drafts hub address isn’t valid.") }
@@ -129,10 +136,20 @@ public protocol DraftDocStore {
     /// Drafts deleted here that the hub hasn't heard about yet.
     func pendingDeletes() -> Set<UUID>
     func setPendingDelete(_ id: UUID, _ pending: Bool)
+    /// A draft posted here, which the hub hasn't heard about yet: a pending delete that keeps it deleted for good.
+    func setPendingPost(_ id: UUID)
+    /// Whether a pending delete is of a draft posted here.
+    func pendingPosted(_ id: UUID) -> Bool
     func remove(_ id: UUID)
 }
 
-/// A folder with `<id>.automerge`, `<id>.base` and `<id>.synced` for each draft, and `<id>.deleted` until the hub hears of it.
+extension DraftDocStore {
+    public func setPendingPost(_ id: UUID) { setPendingDelete(id, true) }
+    public func pendingPosted(_ id: UUID) -> Bool { false }
+}
+
+/// A folder with `<id>.automerge`, `<id>.base` and `<id>.synced` for each draft, and `<id>.deleted` until the hub hears of it
+/// (holding `posted` when the draft was posted).
 public struct FileDraftDocStore: DraftDocStore, Sendable {
     public let folder: URL
     public init(folder: URL) { self.folder = folder }
@@ -162,6 +179,10 @@ public struct FileDraftDocStore: DraftDocStore, Sendable {
     }
     public func setPendingDelete(_ id: UUID, _ pending: Bool) {
         if pending { write(file(id, "deleted"), Data()) } else { try? FileManager.default.removeItem(at: file(id, "deleted")) }
+    }
+    public func setPendingPost(_ id: UUID) { write(file(id, "deleted"), Data("posted".utf8)) }
+    public func pendingPosted(_ id: UUID) -> Bool {
+        read(file(id, "deleted")).map { String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) == "posted" } ?? false
     }
     public func remove(_ id: UUID) {
         for ext in ["automerge", "base", "synced"] { try? FileManager.default.removeItem(at: file(id, ext)) }
@@ -240,8 +261,11 @@ public final class DraftHubSync {
         if inSync { store.setSynced(id, DraftDocs.heads(doc)) }
     }
 
-    /// The draft was deleted or published here; the hub hears of it on the next `sync`.
-    public func deleted(_ id: UUID) { store.setPendingDelete(id, true) }
+    /// The draft was deleted or posted here; the hub hears of it on the next `sync`. A posted draft stays deleted on the
+    /// hub, so a device that opens it before it hears can't make it a draft again.
+    public func deleted(_ id: UUID, posted: Bool = false) {
+        if posted { store.setPendingPost(id) } else { store.setPendingDelete(id, true) }
+    }
 
     /// One round with the hub. `drafts` are this device's drafts; `open` is the draft in the composer, which a
     /// `LiveDraft` keeps up to date instead. `apply` makes each change on the device as soon as it is known, and
@@ -265,7 +289,7 @@ public final class DraftHubSync {
             if local[id] != nil { store.setPendingDelete(id, false); continue }
             // Still open, as when every word was cleared: the composer may fill it again, so it waits.
             if id == open { continue }
-            try await hub.delete(id)
+            try await hub.delete(id, posted: store.pendingPosted(id))
             store.setPendingDelete(id, false)
             forget(id)
         }
@@ -306,7 +330,9 @@ public final class DraftHubSync {
             if there == nil || there?.heads != DraftDocs.heads(doc) {
                 try await merge(id, doc)
                 if DraftDocs.isDeleted(doc) {
-                    if !unpushed {
+                    // A posted draft goes even when it changed here (opened before this device heard of the post): what
+                    // was typed here went to the hub just now, and stays in the draft's history there.
+                    if !unpushed || DraftDocs.isPosted(doc) {
                         keepDocument(id, doc)
                         if apply(.remove(id, previous: draft)) { changes.removed.append(id); forget(id) }
                         continue

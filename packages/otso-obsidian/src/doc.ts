@@ -18,6 +18,8 @@ export interface DraftDoc {
 	created?: number;
 	modified?: number;
 	deleted?: boolean;
+	/** When a device posted the draft, in milliseconds. A posted draft stays deleted: nothing brings it back. */
+	posted?: number;
 }
 export type Doc = Automerge.Doc<DraftDoc>;
 
@@ -134,10 +136,13 @@ export function applyFields(doc: Doc, id: string, fields: Omit<DraftFields, 'id'
 			if (value === undefined) delete draft.meta[key];
 			else assign(draft.meta, key, stored[key], value);
 		}
-		if (doc.deleted === true) draft.deleted = false;
+		if (doc.deleted === true && !isPosted(doc)) draft.deleted = false;
 		draft.modified = now;
 	});
 }
+
+/** Whether a device posted the draft. */
+export function isPosted(doc: Doc): boolean { return typeof doc.posted === 'number' && doc.posted > 0; }
 
 export function heads(doc: Doc): string[] { return Automerge.getHeads(doc); }
 

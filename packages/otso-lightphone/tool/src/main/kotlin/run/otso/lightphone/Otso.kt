@@ -167,9 +167,12 @@ object Otso {
         setSort(Sort.Custom)
     }
 
-    /** Deletes the draft everywhere: it is marked deleted, and the next sync tells the hub and the other devices. */
-    fun delete(id: String) {
-        store.change(id) { DraftDocs.delete(it) }
+    /**
+     * Deletes the draft everywhere: it is marked deleted, and the next sync tells the hub and the other devices. A posted
+     * draft is marked posted too, so a device that opens it before it hears can't make it a draft again.
+     */
+    fun delete(id: String, posted: Boolean = false) {
+        store.change(id) { if (posted) DraftDocs.post(it) else DraftDocs.delete(it) }
         refresh()
         schedule(0)
     }
@@ -196,7 +199,7 @@ object Otso {
             }
         }
         CrashLog.step("posted a draft")
-        delete(id)
+        delete(id, posted = true)
         val shared = draft.syndication.map { uid -> _config.value?.targets?.firstOrNull { it.uid == uid }?.name ?: uid }
         _posted.value = Posted(url, (draft.accountURL ?: signIn.siteURL()).removePrefix("https://").trimEnd('/'), shared)
         return url

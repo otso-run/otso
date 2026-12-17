@@ -227,4 +227,17 @@ describe('drafts hub', () => {
 		const event = JSON.parse(listener.sent.at(-1) as string);
 		expect(event).toMatchObject({ type: 'changed', draft: { id: ID, title: 'Ping', deleted: false } });
 	});
+
+	test('a draft deleted with ?posted stays deleted when a device that opened it before hearing sends an edit', async () => {
+		const doc = await post(Automerge.change(Automerge.init<DraftDoc>(), draft => { draft.id = ID; draft.title = 'Posted'; draft.body = 'Hi'; }));
+		expect((await call(`/v1/drafts/${ID}?posted=1`, { method: 'DELETE' })).status).toBe(204);
+		// The other device brings it back, as the apps do when a draft deleted elsewhere was changed here.
+		const stale = await post(Automerge.change(doc, draft => { Automerge.splice(draft, ['body'], 2, 0, '!'); draft.deleted = false; }));
+		expect(stale.deleted).toBe(true);
+		expect(stale.body).toBe('Hi!');
+		await settle();
+		const list = await (await call('/v1/drafts')).json() as { drafts: { deleted: boolean; posted?: number }[] };
+		expect(list.drafts[0]).toMatchObject({ deleted: true });
+		expect(list.drafts[0]!.posted).toBeGreaterThan(0);
+	});
 });

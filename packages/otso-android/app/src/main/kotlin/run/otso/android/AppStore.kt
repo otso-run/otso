@@ -394,7 +394,8 @@ class AppStore(context: Context) {
             }
         }
         val url = if (draft.editURL != null) client.update(draft, preferences) else client.create(draft, preferences, config.thread)
-        storage.drafts.delete(draft.id); hub.deleted(draft.id); reloadDrafts()
+        // Posted, not just deleted: a device that opens the draft before it hears can't bring it back.
+        storage.drafts.delete(draft.id); hub.deleted(draft.id, posted = true); reloadDrafts()
         receipts = listOf(Receipt.of(draft, url)) + receipts
         storage.write(ListSerializer(Receipt.serializer()), "receipts", receipts)
         // An update keeps the post's identity even if the server answers with another Location.

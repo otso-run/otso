@@ -75,8 +75,8 @@ final class DraftHubState {
         if next != nil { schedule(); listen() }
     }
 
-    /// A draft was deleted or published here.
-    func deleted(_ id: UUID) { if isOn { hub()?.deleted(id) } }
+    /// A draft was deleted or posted here.
+    func deleted(_ id: UUID, posted: Bool = false) { if isOn { hub()?.deleted(id, posted: posted) } }
 
     /// Syncs soon; several changes in a row make one pass.
     func schedule(after delay: Duration = .milliseconds(800)) {

@@ -420,7 +420,8 @@ final class AppStore {
         let url: URL
         if draft.editURL != nil { url = try await client.update(draft, preferences: preferences) }
         else { url = try await client.create(draft, preferences: preferences, thread: config.thread, formEncoded: SharedStorage.defaults.bool(forKey: "formEncoded")) }
-        try SharedStorage.drafts.delete(draft.id); hub.deleted(draft.id); reloadDrafts()
+        // Posted, not just deleted: a device that opens the draft before it hears can't bring it back.
+        try SharedStorage.drafts.delete(draft.id); hub.deleted(draft.id, posted: true); reloadDrafts()
         receipts.insert(Receipt(draft: draft, url: url), at: 0)
         try SharedStorage.write(receipts, key: "receipts")
         // An update keeps the post's identity even if the server answers with another Location.

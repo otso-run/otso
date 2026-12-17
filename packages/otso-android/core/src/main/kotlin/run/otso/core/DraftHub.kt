@@ -13,7 +13,8 @@ import java.io.File
  * already publishes with, so there is no second sign-in to expire.
  */
 class DraftHub(url: String, private val token: () -> String?, private val transport: Transport = Network.transport) {
-    data class Summary(val id: String, val title: String, val modified: Long, val deleted: Boolean, val heads: Set<String>)
+    /** [posted]: another device posted the draft, so it stays deleted even when this device changed it since. */
+    data class Summary(val id: String, val title: String, val modified: Long, val deleted: Boolean, val heads: Set<String>, val posted: Boolean = false)
 
     val base: String = normalize(url)
 
@@ -29,7 +30,7 @@ class DraftHub(url: String, private val token: () -> String?, private val transp
             val o = item.obj ?: return@mapNotNull null
             val id = o["id"].str ?: return@mapNotNull null
             Summary(id.uppercase(), o["title"].str.orEmpty(), o["modified"].num?.toLong() ?: 0, o["deleted"].bool == true,
-                o["heads"].arr.orEmpty().mapNotNull { it.str }.toSet())
+                o["heads"].arr.orEmpty().mapNotNull { it.str }.toSet(), (o["posted"].num?.toLong() ?: 0) > 0)
         }
     }
 
@@ -43,7 +44,8 @@ class DraftHub(url: String, private val token: () -> String?, private val transp
     suspend fun merge(id: String, document: ByteArray): ByteArray =
         send("POST", "/v1/drafts/$id", body = document, accept = "application/octet-stream").body
 
-    suspend fun delete(id: String) { send("DELETE", "/v1/drafts/$id", allow404 = true) }
+    /** Marks the draft deleted everywhere. [posted]: it was posted, so no device that hadn't heard can bring it back. */
+    suspend fun delete(id: String, posted: Boolean = false) { send("DELETE", "/v1/drafts/$id" + if (posted) "?posted=1" else "", allow404 = true) }
 
     private suspend fun send(method: String, path: String, body: ByteArray? = null, accept: String = "*/*", allow404: Boolean = false): HttpResponse {
         val auth = authorization() ?: throw DraftHubSignIn()
@@ -89,12 +91,18 @@ interface DraftDocStore {
     fun setBase(id: String, document: ByteArray)
     /** Drafts deleted here that the hub hasn't heard about yet. */
     fun pendingDeletes(): Set<String>
-    fun setPendingDelete(id: String, pending: Boolean)
+    /** [posted]: the draft was posted here, rather than deleted. */
+    fun setPendingDelete(id: String, pending: Boolean, posted: Boolean = false)
+    /** Whether a pending delete is of a draft posted here. */
+    fun pendingPosted(id: String): Boolean = false
     fun ids(): Set<String>
     fun remove(id: String)
 }
 
-/** A folder with `<id>.automerge`, `<id>.base` and `<id>.synced` for each draft, and `<id>.deleted` until the hub hears of it. */
+/**
+ * A folder with `<id>.automerge`, `<id>.base` and `<id>.synced` for each draft, and `<id>.deleted` until the hub hears of
+ * it (holding `posted` when the draft was posted).
+ */
 class FileDraftDocStore(private val folder: File) : DraftDocStore {
     private fun file(id: String, ext: String) = File(folder, "${id.uppercase().filter { it.isLetterOrDigit() || it == '-' }}.$ext")
     private fun write(file: File, data: ByteArray) {
@@ -111,7 +119,10 @@ class FileDraftDocStore(private val folder: File) : DraftDocStore {
     override fun base(id: String): ByteArray? = file(id, "base").takeIf { it.exists() }?.readBytes()
     override fun setBase(id: String, document: ByteArray) = write(file(id, "base"), document)
     override fun pendingDeletes(): Set<String> = folder.listFiles().orEmpty().filter { it.name.endsWith(".deleted") }.map { it.name.removeSuffix(".deleted") }.toSet()
-    override fun setPendingDelete(id: String, pending: Boolean) { if (pending) write(file(id, "deleted"), ByteArray(0)) else file(id, "deleted").delete() }
+    override fun setPendingDelete(id: String, pending: Boolean, posted: Boolean) {
+        if (pending) write(file(id, "deleted"), if (posted) "posted".toByteArray() else ByteArray(0)) else file(id, "deleted").delete()
+    }
+    override fun pendingPosted(id: String): Boolean = file(id, "deleted").takeIf { it.exists() }?.readText()?.trim() == "posted"
     override fun ids(): Set<String> = folder.listFiles().orEmpty().filter { it.name.endsWith(".automerge") }.map { it.name.removeSuffix(".automerge") }.toSet()
     override fun remove(id: String) { for (ext in listOf("automerge", "base", "synced")) file(id, ext).delete() }
 }
@@ -171,8 +182,11 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
         }
     }
 
-    /** The draft was deleted or published here; the hub hears of it on the next [sync]. */
-    fun deleted(id: String) { store.setPendingDelete(id.uppercase(), true) }
+    /**
+     * The draft was deleted or posted here; the hub hears of it on the next [sync]. A posted draft stays deleted on the
+     * hub, so a device that opens it before it hears can't make it a draft again.
+     */
+    fun deleted(id: String, posted: Boolean = false) { store.setPendingDelete(id.uppercase(), true, posted) }
 
     /**
      * One round with the hub. [drafts] are this device's drafts; [open] is the draft in the composer, which a
@@ -192,7 +206,7 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             if (id in local) { store.setPendingDelete(id, false); continue }
             // Still open, as when every word was cleared: the composer may fill it again, so it waits.
             if (id == open?.uppercase()) continue
-            hub.delete(id)
+            hub.delete(id, store.pendingPosted(id))
             store.setPendingDelete(id, false)
             forget(id)
         }
@@ -230,7 +244,9 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             if (there == null || there.heads != synchronized(doc) { DraftDocs.heads(doc).toSet() }) {
                 merge(id, doc)
                 if (DraftDocs.isDeleted(doc)) {
-                    if (!unpushed) {
+                    // A posted draft goes even when it changed here (opened before this device heard of the post): what
+                    // was typed here went to the hub just now, and stays in the draft's history there.
+                    if (!unpushed || DraftDocs.isPosted(doc)) {
                         keepDocument(id, doc)
                         if (apply(Change.Remove(id, draft))) { removed += id; forget(id) }
                         continue

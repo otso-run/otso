@@ -10,19 +10,23 @@ Every request carries `Authorization: Bearer <token>`, and the token needs the `
 
 | Request | What it does |
 | --- | --- |
-| `GET /v1/drafts` | Every draft: id, type, title, modified time, deleted, and Automerge heads. `?since=<ms>` for recent ones only. |
+| `GET /v1/drafts` | Every draft: id, type, title, modified time, deleted, `posted` (when it was posted, if it was), and Automerge heads. `?since=<ms>` for recent ones only. |
 | `GET /v1/drafts/events` | WebSocket. `{"type":"changed","draft":{...}}` whenever any draft changes; send `ping` for `pong`. |
 | `GET /v1/drafts/:id` | The draft as Markdown, or its Automerge document with `Accept: application/octet-stream`. |
 | `POST /v1/drafts/:id` | Automerge changes or a whole saved document, from a device that isn't connected live. Answers with the merged document. |
-| `DELETE /v1/drafts/:id` | Marks the draft deleted on every device. Its history stays. |
+| `DELETE /v1/drafts/:id` | Marks the draft deleted on every device. Its history stays. Add `?posted` when the draft was posted: see below. |
 | `GET /v1/drafts/:id/sync` | WebSocket for live editing. Binary frames both ways are Automerge sync messages (`generateSyncMessage` and `receiveSyncMessage`, in every Automerge binding). |
 | `GET /v1/drafts/:id/history` | Every change: hash, actor (one per device), time and message. `?at=<hash>` returns the draft as Markdown at that change. |
 
 A WebSocket from a browser, which can't set headers, can carry the token as a subprotocol instead: offer `otso-drafts` and `otso.bearer.<token in base64url>` (`bearerProtocol` in `@otso/drafts-hub/protocol` builds it), and the hub answers with `otso-drafts`.
 
-Draft ids are the apps' UUIDs. The document's fields are `id`, `type`, `title`, `body` (collaborative text), `meta` (every other front matter key: `tags`, `slug`, `fields`, `legs`, `attachments` and so on), `created`, `modified` and `deleted`. A device creates a new draft's fields in its own first change; the hub never writes them, so there are no competing first versions.
+Draft ids are the apps' UUIDs. The document's fields are `id`, `type`, `title`, `body` (collaborative text), `meta` (every other front matter key: `tags`, `slug`, `fields`, `legs`, `attachments` and so on), `created`, `modified`, `deleted` and `posted`. A device creates a new draft's fields in its own first change; the hub never writes them, so there are no competing first versions.
 
 Snapshots use the apps' file format and names (`<title-slug>-<first 8 of id>.md` in the folder), so a repository the apps synced directly keeps working. A snapshot is committed once edits pause for `SNAPSHOT_AFTER` seconds (60 by default), and at least every ten minutes during long sessions. Renaming a draft moves its file in one commit. Attachments are not synced by the hub yet.
+
+### Posted drafts
+
+A draft another device deleted comes back when a device that still had it changes it, so an accidental delete never loses words. A posted draft must not come back: a device that opened it before it heard of the post would otherwise make it a draft again everywhere. So a device that posts a draft sends `DELETE /v1/drafts/:id?posted` (or, like the Light Phone, sets `posted` to the time in milliseconds along with `deleted` in its own change), and from then on the hub deletes the draft again after any change that brings it back. The late device's words stay in the history. The apps remove a draft whose document is posted, edited or not, and never bring one back.
 
 ### Cursors
 
