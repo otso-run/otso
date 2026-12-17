@@ -8,6 +8,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Changed
 
+- Compare the apps on otso.run lists every app, the Light Phone III included, and every feature down to small ones like ticking a checklist, moving a list item, putting drafts in your own order, other devices' cursors and search filters: about sixty rows in eight groups, up to date with Obsidian, the drafts hub and Android's social text. The Light Phone III has its own page. [#174](https://github.com/otso-run/otso/pull/174)
 - The iPhone, iPad and Mac app opens on Publish, with your drafts and posts, instead of the Vault. It still opens on the Vault when you've only paired with otso. [#170](https://github.com/otso-run/otso/pull/170)
 
 - Drafts on GitHub in the iPhone, iPad and Mac app now goes both ways too, as on Android: drafts saved to the repository from Android, the reMarkable or another iPhone appear in the app, edits made there replace drafts you haven't changed, and drafts removed there are removed. A draft changed in both places keeps your copy and brings the other in as "(other device)", and the draft you have open is never changed under you. Under Drafts, the app now says when drafts last synced. [#144](https://github.com/otso-run/otso/pull/144)
