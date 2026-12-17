@@ -84,7 +84,8 @@ class SocialCopyTest {
         val json = Json { ignoreUnknownKeys = true }
         val text = json.encodeToString(Draft.serializer(), Draft(kind = PostKind.NOTE, content = "x")).replace(Regex(",?\"socialCopy\":null"), "")
         assertNull(json.decodeFromString(Draft.serializer(), text).socialCopy)
-        val written = Draft(kind = PostKind.NOTE, socialCopy = SocialCopy(shared = listOf("Hi")))
+        // A fixed time: a default one is left out of the JSON and read back as a new "now".
+        val written = Draft(kind = PostKind.NOTE, socialCopy = SocialCopy(shared = listOf("Hi")), modified = 1)
         assertEquals(written, json.decodeFromString(Draft.serializer(), json.encodeToString(Draft.serializer(), written)))
     }
 
