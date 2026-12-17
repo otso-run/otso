@@ -273,7 +273,8 @@ class DraftOptionsScreen(sealedActivity: SealedLightActivity, private val id: St
     @Composable
     override fun Content() {
         val drafts by Otso.drafts.collectAsState()
-        val draft = drafts.firstOrNull { it.id == id }
+        // Read from the document itself: a draft just typed in the editor may not be in the list yet.
+        val draft = remember(drafts) { Otso.summary(id) }
         var confirming by remember { mutableStateOf(false) }
         var posting by remember { mutableStateOf(Posting.Idle) }
         var problem by remember { mutableStateOf<String?>(null) }
@@ -286,6 +287,13 @@ class DraftOptionsScreen(sealedActivity: SealedLightActivity, private val id: St
                     center = LightTopBarCenter.Text(draft?.heading ?: "Draft"),
                 )
                 LightScrollView(Modifier.weight(1f).fillMaxWidth()) {
+                    // A draft with nothing typed isn't made yet, so there is nothing to set: the type chosen now would be
+                    // lost when typing creates it as a note.
+                    if (draft == null) {
+                        LightText("Type something first, then its type and post settings can be set here.", LightTextVariant.Copy, lighten = true,
+                            modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp(), vertical = 1f.gridUnitsAsDp()))
+                        return@LightScrollView
+                    }
                     val site = signIn?.siteURL()?.removePrefix("https://")
                     OptionRow(when (posting) {
                         Posting.Idle -> "Post to ${site ?: "your site"}"

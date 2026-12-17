@@ -218,6 +218,9 @@ object Otso {
         }
     }
 
+    /** The draft as the list shows it, or null while nothing has been typed into it. */
+    fun summary(id: String): DraftSummary? { val doc = store.document(id); return synchronized(doc) { DraftText.summary(doc, id) } }
+
     /** The whole draft, with its post settings, as the other apps read it. */
     fun draft(id: String): Draft? { val doc = store.document(id); return synchronized(doc) { DraftDocs.read(doc, id) } }
 
