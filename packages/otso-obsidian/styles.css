@@ -1,1 +1,30 @@
-/* Otso for Obsidian uses Obsidian's own styles. */
+/* Otso for Obsidian uses Obsidian's own styles, apart from other devices' cursors. */
+
+.otso-cursor {
+	position: relative;
+	display: inline-block;
+	width: 0;
+	height: 1.2em;
+	vertical-align: text-bottom;
+	border-left: 2px solid var(--otso-cursor-color);
+	margin-left: -1px;
+	margin-right: -1px;
+	pointer-events: none;
+}
+
+.otso-cursor-name {
+	position: absolute;
+	bottom: 100%;
+	left: -2px;
+	padding: 0 4px;
+	border-radius: var(--radius-s) var(--radius-s) var(--radius-s) 0;
+	background: var(--otso-cursor-color);
+	color: white;
+	font-family: var(--font-interface);
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-semibold);
+	line-height: 1.4;
+	white-space: nowrap;
+	user-select: none;
+	z-index: 10;
+}
