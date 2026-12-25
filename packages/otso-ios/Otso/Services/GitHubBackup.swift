@@ -276,11 +276,12 @@ final class GitHubBackup {
             guard id != openDraft(), let current = try? SharedStorage.drafts.load().first(where: { $0.id == id }) else { return false }
             return mirror.unchanged(current)
         }
-        /// What only this device knows about a draft: how the post looked when it was opened for editing, and its social text.
+        /// What only this device knows about a draft: how the post looked when it was opened for editing, its social text,
+        /// and its place in the person's own order.
         func local(_ id: UUID?) -> Draft? { id.flatMap { id in try? SharedStorage.drafts.load().first(where: { $0.id == id }) } }
         func keepingLocal(_ draft: Draft, from id: UUID?) -> Draft {
             var draft = draft
-            if let local = local(id) { draft.original = local.original; draft.socialCopy = local.socialCopy }
+            if let local = local(id) { draft.original = local.original; draft.socialCopy = local.socialCopy; draft.position = local.position }
             return draft
         }
         func keepBeside(_ draft: Draft) throws {

@@ -26,7 +26,7 @@ for name in ('Otso','OtsoShare','OtsoWidget','OtsoUITests'):
     product=add(name+'product','PBXFileReference',explicitFileType='wrapper.application' if ext=='app' else ('wrapper.app-extension' if ext=='appex' else 'wrapper.cfbundle'),includeInIndex=0,path=name+'.'+ext,sourceTree='BUILT_PRODUCTS_DIR')
     products.append(product)
     if name=='Otso': files=sorted(ROOT.glob('Otso/**/*.swift'))
-    elif name=='OtsoShare': files=sorted(ROOT.glob('ShareExtension/*.swift'))+[ROOT/'Otso/Services'/n for n in ('SharedStorage.swift','Keychain.swift','LinkContext.swift','OtsoServerLink.swift')]+[ROOT/'Otso/Support'/n for n in ('Compat.swift','Theme.swift')]
+    elif name=='OtsoShare': files=sorted(ROOT.glob('ShareExtension/*.swift'))+[ROOT/'Otso/Services'/n for n in ('SharedStorage.swift','Keychain.swift','LinkContext.swift','OtsoServerLink.swift')]+[ROOT/'Otso/Support'/n for n in ('Compat.swift','FlowLayout.swift','Theme.swift')]
     elif name=='OtsoWidget': files=sorted(ROOT.glob('Widget/*.swift'))+[ROOT/'Otso/Services'/n for n in ('SharedStorage.swift','Keychain.swift','OtsoServerLink.swift')]
     else: files=sorted(ROOT.glob('OtsoUITests/*.swift'))
     builds=[]

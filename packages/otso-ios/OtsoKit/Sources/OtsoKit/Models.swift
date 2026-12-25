@@ -103,7 +103,11 @@ public struct Draft: Codable, Identifiable, Equatable, Sendable {
     public var original: [String: String]?
     public var accountURL: URL?
     public var modified = Date()
+    /// Where the draft goes in the person's own order (`DraftOrder`): the highest first. Nil until it is known.
+    public var position: Double?
     public init(kind: PostKind) { self.kind = kind }
+    /// The draft's position, or for one without, when it last changed, in milliseconds since 1970.
+    public var place: Double { position ?? (modified.timeIntervalSince1970 * 1000).rounded() }
     /// The title, else the body, else a photo description, else the link it responds to.
     public var displayTitle: String {
         let body = isHTML ? HTML.text(content) : content
