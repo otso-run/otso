@@ -31,7 +31,8 @@ interface is stopped (only one app can draw on the screen); quitting brings it b
   turns the page back to landscape. Settings > Screen can hold either orientation.
 - **Power and battery:** the power button works as usual, and the battery is at the right of the top bar.
   Unused for 10 minutes, it sleeps by itself unless it's charging (Settings > Screen has other times). After a wake
-  Otso reopens the draft you were in. "Switch to reMarkable", at the bottom of Settings, goes back to the tablet's own
+  Otso reopens the draft you were in. A newly installed version loads by itself after a
+  minute without use. "Switch to reMarkable", at the bottom of Settings, goes back to the tablet's own
   interface.
 - **Calm screen:** black on white, no animation, a steady cursor that never blinks, and paging instead of
   smooth scrolling: a quick swipe turns a page.

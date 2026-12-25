@@ -10,4 +10,5 @@ The top version is the app's version. Each `-` line shows in the app under What'
 - Settings has a button back to reMarkable, and ends with the app's version and when it was built.
 - A quick swipe turns a whole page, so long screens such as Settings move faster.
 - Drafts can be put in your own order, tagged, and filtered by tag. The order and tags sync with your other apps.
+- A newly installed version loads by itself once Otso hasn't been touched for a minute.
 - After an update, this list of what's new opens once. To read it again, choose What's new at the bottom of Settings.

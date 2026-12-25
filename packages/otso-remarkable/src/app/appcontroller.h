@@ -261,6 +261,8 @@ public:
     // How long since a key, a finger or the pen was last used, for sleeping when nobody is. used() counts as use.
     Q_INVOKABLE void used() { m_lastUsed.start(); }
     Q_INVOKABLE double idleSeconds() const { return m_lastUsed.isValid() ? double(m_lastUsed.elapsed()) / 1000 : 0; }
+    // Another build has been installed over this one since it started, and nothing is being sent that a reload would cut off.
+    Q_INVOKABLE bool newBuildReady() const;
     static constexpr int kReloadCode = 75;
     // For screenshots on a computer: OTSO_SHOTS names a folder, and the interface walks through its screens.
     // This version's release notes: `unseen`, only if they haven't been read yet (with any versions skipped since).
@@ -355,6 +357,7 @@ private:
         // A held key: repeats that arrive while the last key's frame is still being drawn are held back
     // and applied together once it shows, so the screen catches up instead of lagging behind.
     QElapsedTimer m_framePending, m_heldSince, m_lastUsed;
+    quint64 m_programFile = 0;   // the inode of the program this is running
     std::unique_ptr<QKeyEvent> m_held;
     QPointer<QWindow> m_heldWindow;
     int m_heldCount = 0;

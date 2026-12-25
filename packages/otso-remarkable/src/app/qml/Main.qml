@@ -373,6 +373,17 @@ Window {
             onRunningChanged: if (running) App.used()   // unplugged just now, or the time was just chosen: count from here
             onTriggered: if (App.idleSeconds() >= App.prefs.sleepAfter * 60) page.sleep("not used for " + App.prefs.sleepAfter + " minutes")
         }
+        // A newly installed build starts by itself once nobody has touched Otso for a minute. Only from these screens: a
+        // reload keeps the open draft and the cursor, but not a drawing or a half-filled form.
+        Timer {
+            interval: 15000; repeat: true
+            running: sleepScreen.state_ === ""
+            onTriggered: {
+                if (["Home", "Composer", "Settings"].indexOf(nav.current) < 0 || App.idleSeconds() < 60 || !App.newBuildReady()) return
+                App.log("a new build is installed, reloading")
+                App.reload()
+            }
+        }
         // Going back to reMarkable takes a few seconds, so say so before the screen stops answering.
         function leave() { App.flush(); sleepScreen.state_ = "leaving"; leaveDelay.start() }
         Timer { id: leaveDelay; interval: 600; onTriggered: App.quit() }

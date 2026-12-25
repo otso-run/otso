@@ -32,9 +32,17 @@
 
 static QVariantMap mapOf(const QJsonObject &o) { return o.toVariantMap(); }
 
+// scripts/install.sh renames a new build into place, so the file at this program's path becomes another one.
+static quint64 programFile() {
+    struct stat st{};
+    return ::stat(QFile::encodeName(QCoreApplication::applicationFilePath()).constData(), &st) == 0 ? quint64(st.st_ino) : 0;
+}
+
 AppController::AppController(QObject *parent)
     : QObject(parent), m_store(qEnvironmentVariable("OTSO_DATA_DIR")), m_outbox(&m_store, &m_http), m_github(&m_store, &m_http), m_hub(&m_store, &m_http),
       m_tablet(onTablet(), m_store.readJson("ui.json")["keyboard"].toBool(false)), m_setup(&m_http) {
+    m_programFile = programFile();
+    used();
     m_log.setFileName(m_store.root() + "/otso.log");
     if (m_log.open(QIODevice::Append | QIODevice::Text) && m_log.size() > 2 * 1024 * 1024) m_log.resize(0);
     loadZone();
@@ -239,6 +247,11 @@ void AppController::reload() {
     log("reload");
     if (m_current && m_store.hasDraft(m_current->id)) m_store.writeJson("resume.json", {{"draft", m_current->id}, {"caret", m_caret}});
     QCoreApplication::exit(kReloadCode);   // run.sh starts Otso again on this code
+}
+
+bool AppController::newBuildReady() const {
+    const quint64 now = programFile();
+    return now && m_programFile && now != m_programFile && !m_outbox.busy();
 }
 
 bool AppController::resumeDraft() {
