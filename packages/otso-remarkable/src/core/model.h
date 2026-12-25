@@ -90,6 +90,11 @@ struct Draft {
     // When the draft was started, as ISO 8601 with the writer's offset ("2026-12-05T18:01:00-05:00");
     // empty for drafts from before it was kept. Names the draft's file on GitHub.
     QString created;
+    // Where the draft is in the person's own order (DraftOrder): milliseconds, highest first. None until the
+    // drafts hub gives it one or it is moved.
+    std::optional<double> position;
+    // The position to order by. A draft that never had one goes by when it last changed.
+    double place() const { return position ? *position : double(modified.toMSecsSinceEpoch()); }
 
     Draft();
     explicit Draft(PostKind k);

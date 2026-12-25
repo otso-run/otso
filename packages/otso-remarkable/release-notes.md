@@ -9,4 +9,5 @@ The top version is the app's version. Each `-` line shows in the app under What'
 - Left unused for 10 minutes, Otso sleeps by itself to save the battery, unless it's charging. Settings > Screen has other times.
 - Without the Type Folio, Otso turns to portrait and has its own on-screen keyboard.
 - Settings has a button back to reMarkable, and ends with the app's version and when it was built.
+- Drafts can be put in your own order, tagged, and filtered by tag. The order and tags sync with your other apps.
 - After an update, this list of what's new opens once. To read it again, choose What's new at the bottom of Settings.

@@ -55,6 +55,8 @@ AppController::AppController(QObject *parent)
     m_outbox.setConfig(m_config);
     m_outbox.setPreferences(m_prefs);
 
+    m_draftSort = DraftOrder::sortFromKey(m_store.readJson("ui.json")["draftSort"].toString());
+
     // Connected first, so the list is rebuilt before QML reads it.
     connect(this, &AppController::libraryChanged, this, &AppController::rebuildList);
     rebuildList();
@@ -749,6 +751,7 @@ void AppController::newDraft(const QString &kind) {
     prepareDraft(d, d.kind, m_prefs);
     if (m_account) d.accountUrl = m_account->me;
     d.created = QDateTime::currentDateTime().toTimeZone(m_zone).toString(Qt::ISODate);
+    d.position = newPosition();
     begin(d);
     emit draftChanged();
 }
@@ -1041,6 +1044,7 @@ void AppController::duplicateDraft(const QString &id) {
         d.editUrl = QUrl();
         d.original.reset();
         d.created = QDateTime::currentDateTime().toTimeZone(m_zone).toString(Qt::ISODate);
+        d.position = newPosition();
         for (Attachment &a : d.attachments) {
             a.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
             if (a.path.isEmpty() || !QFile::exists(a.path)) continue;
@@ -1114,8 +1118,9 @@ QVariantList AppController::drafts() const {
     for (const OutboxItem &i : m_outbox.items()) queued << i.id;
     QVariantList out;
     const QStringList terms = Post::terms(m_draftQuery);
-    for (const Draft &d : m_store.drafts()) {
-        if (queued.contains(d.id)) continue;
+    const QStringList picked = draftFilter();
+    for (const Draft &d : DraftOrder::arrange(m_store.drafts(), m_draftSort)) {
+        if (queued.contains(d.id) || !Tags::matches(d.tags, picked)) continue;
         const QString title = d.displayTitle();
         QString snippet;
         if (!terms.isEmpty()) {
@@ -1130,9 +1135,110 @@ QVariantList AppController::drafts() const {
         out << QVariantMap{{"id", d.id}, {"title", terms.isEmpty() ? title.toHtmlEscaped() : Highlight::mark(title, terms)},
                            {"snippet", snippet}, {"kindTitle", Kind::title(d.kind)},
                            {"editing", !d.editUrl.isEmpty()},
-                           {"date", formatTime(d.modified)}, {"month", monthOf(d.modified)}};
+                           {"tags", Tags::list(d.tags).join(", ")}, {"date", formatTime(d.modified)},
+                           // The scrubber's months only make sense by date.
+                           {"month", m_draftSort == DraftOrder::Sort::Updated ? monthOf(d.modified) : QString()}};
     }
     return out;
+}
+
+void AppController::setDraftSort(const QString &key) {
+    const DraftOrder::Sort sort = DraftOrder::sortFromKey(key);
+    if (sort == m_draftSort) return;
+    m_draftSort = sort;
+    QJsonObject ui = m_store.readJson("ui.json");
+    ui["draftSort"] = DraftOrder::key(sort);
+    m_store.writeJson("ui.json", ui);
+    emit draftsChanged();
+}
+
+// A new draft goes first. With a hub, the time its document is made says so.
+std::optional<double> AppController::newPosition() const {
+    if (m_hub.isOn()) return std::nullopt;
+    return double(QDateTime::currentMSecsSinceEpoch());
+}
+
+void AppController::moveDraft(const QString &id, const QString &above, const QString &below) {
+    placeDrafts(DraftOrder::moving(id, above, below, DraftOrder::places(m_store.drafts()), QDateTime::currentMSecsSinceEpoch()));
+}
+
+void AppController::moveDraftToTop(const QString &id) {
+    setDraftSort("custom");
+    placeDrafts(DraftOrder::movingToTop(id, DraftOrder::places(m_store.drafts()), QDateTime::currentMSecsSinceEpoch()));
+}
+
+// Keeps new positions. Moving a draft isn't an edit, so when it last changed stays as it was.
+void AppController::placeDrafts(const QMap<QString, double> &positions) {
+    if (positions.isEmpty()) return;
+    for (Draft d : m_store.drafts()) {
+        // Without a hub, a draft from before positions were kept holds its place from now on, rather than
+        // moving up each time it is edited. With one, its place comes from the hub.
+        if (positions.contains(d.id)) d.position = positions[d.id];
+        else if (!m_hub.isOn() && !d.position) d.position = d.place();
+        else continue;
+        m_store.saveDraft(d, false);
+        if (m_current && m_current->id == d.id) m_current->position = d.position;
+    }
+    emit draftsChanged();
+    m_hub.soon();
+}
+
+QStringList AppController::draftTags() const {
+    QStringList all;
+    for (const Draft &d : m_store.drafts()) all << Tags::list(d.tags);
+    return Tags::ranked(all);
+}
+
+QStringList AppController::draftFilter() const {
+    return m_draftFilter.isEmpty() ? QStringList() : Tags::active(m_draftFilter, draftTags());
+}
+
+void AppController::toggleDraftFilter(const QString &tag) {
+    m_draftFilter = draftFilter();
+    if (!m_draftFilter.removeOne(tag)) m_draftFilter << tag;
+    emit draftsChanged();
+}
+
+void AppController::clearDraftFilter() {
+    if (m_draftFilter.isEmpty()) return;
+    m_draftFilter.clear();
+    emit draftsChanged();
+}
+
+QVariantMap AppController::draftTagging(const QString &id) const {
+    for (const Draft &d : m_store.drafts()) {
+        if (d.id != id) continue;
+        const QStringList own = Tags::list(d.tags);
+        QStringList others = draftTags(), site;
+        for (const Post &p : m_library.posts) site << p.categories;
+        for (const QString &tag : Tags::ranked(site)) if (!Tags::contains(others, tag)) others << tag;
+        QStringList offered;
+        for (const QString &tag : std::as_const(others)) if (!Tags::contains(own, tag)) offered << tag;
+        return {{"title", d.displayTitle()}, {"own", own}, {"offered", offered.mid(0, 60)}};
+    }
+    return {};
+}
+
+void AppController::setDraftTags(const QString &id, const std::function<QString(const QString &)> &change) {
+    for (Draft d : m_store.drafts()) {
+        if (d.id != id) continue;
+        const QString tags = change(d.tags);
+        if (Tags::list(tags) == Tags::list(d.tags)) return;
+        d.tags = tags;
+        m_store.saveDraft(d);
+        if (m_current && m_current->id == id) m_current->tags = tags;
+        emit draftsChanged();
+        m_hub.soon();
+        return;
+    }
+}
+
+void AppController::addDraftTags(const QString &id, const QString &tags) {
+    setDraftTags(id, [&](const QString &had) { return Tags::add(tags, had); });
+}
+
+void AppController::removeDraftTag(const QString &id, const QString &tag) {
+    setDraftTags(id, [&](const QString &had) { return Tags::remove(tag, had); });
 }
 
 QVariantList AppController::receipts() const {

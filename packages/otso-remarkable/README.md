@@ -14,6 +14,10 @@ interface is stopped (only one app can draw on the screen); quitting brings it b
 - **Writing:** notes, articles, replies, bookmarks, likes, reposts, photos (drawings), events, reviews,
   itineraries, code, weight and exercise, with tags, slug, date, location, visibility, channel, site drafts,
   text format and syndication targets. Details shows the exact request your site will receive.
+- **Drafts list:** newest first, by title or in your own order (the sort icon). In your own order, drag a draft by
+  its handle, or choose one with the arrow keys and press Ctrl+Up or Ctrl+Down. Hold a draft for its tags, Move to
+  top, Duplicate and Delete. The tag icon shows only drafts that have every tag you pick. With the drafts hub, the
+  order and the tags are the same on every device.
 - **Drawings:** a full-screen canvas in the tablet's fast Pen refresh, with the Marker's eraser.
   The drawing is cropped to what you drew, uploaded to your media endpoint, and added with alt text.
 - **Social text:** for Bluesky and Mastodon, write the text of the copies with live counts as each network
@@ -49,7 +53,7 @@ You can also type a token on the tablet. The token is stored only on the tablet,
 ## Keyboard
 
 Ctrl+N new note · Ctrl+Enter publish · Ctrl+S save draft · Ctrl+D details · Ctrl+P draw · Ctrl+F search ·
-Ctrl+R refresh · Esc or Ctrl+W back · Ctrl+H home · Page Up/Down · Ctrl+Q quit
+Ctrl+R refresh · Ctrl+Up/Down move the chosen draft · Esc or Ctrl+W back · Ctrl+H home · Page Up/Down · Ctrl+Q quit
 
 ## Building
 

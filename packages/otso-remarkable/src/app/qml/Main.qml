@@ -96,7 +96,11 @@ Window {
             ["home-drafts-actions", function () { loader.item.closeSearch(); nav.homeView = "drafts"; nav.home(); loader.item.actionsFor = App.drafts[0].id }],
             ["home-drafts-dup", function () { App.duplicateDraft(App.drafts[0].id); loader.item.actionsFor = "" }],
             ["home-drafts-search", function () { loader.item.closeSearch(); nav.homeView = "drafts"; nav.home(); loader.item.searchFor("garden") }],
-            ["home-scrub", function () { loader.item.closeSearch(); nav.homeView = "posts"; nav.home(); loader.item.scrubFinger = 1100 }],
+            ["home-drafts-order", function () { loader.item.closeSearch(); App.addDraftTags(App.drafts[1].id, "walks, garden"); App.addDraftTags(App.drafts[0].id, "books"); App.draftSort = "custom"; loader.item.panel = "sort"; const last = App.drafts.length - 1; App.moveDraft(App.drafts[last].id, App.drafts[0].id, App.drafts[1].id); loader.item.dragging = 2; loader.item.gap = 1 }],
+            ["home-drafts-filter", function () { loader.item.dragging = -1; loader.item.panel = "tags"; App.toggleDraftFilter("garden") }],
+            ["home-drafts-menu", function () { App.clearDraftFilter(); loader.item.panel = ""; loader.item.actionsFor = App.drafts[1].id }],
+            ["draft-tags", function () { nav.show("Tags", App.drafts.filter(function (d) { return d.tags !== "" })[0].id) }],
+            ["home-scrub", function () { nav.home(); nav.homeView = "posts"; nav.home(); loader.item.scrubFinger = 1100 }],
             ["home-scrub-old", function () { loader.item.scrubFinger = -1; loader.item.jumpToPost(350) }],
             ["shortcuts", function () { nav.home(); shortcuts.toggle() }],
             ["keyboard-letters", function () { shortcuts.toggle(); App.newDraft("note"); App.setField("content", "A first line."); nav.show("Composer") }],
@@ -265,7 +269,7 @@ Window {
                     ["List", "Ctrl+L"], ["Numbered list", "Ctrl+O"], ["Checklist", "Ctrl+T"], ["Ordered checklist", "Ctrl+Shift+T"], ["Blockquote", "Ctrl+'"],
                     ["Indent · Outdent a list item", "Tab · Shift+Tab"] ] },
                 { title: "Navigate", keys: [
-                    ["Back", "Esc"], ["Home", "Ctrl+H"], ["Drafts · All posts", "Ctrl+1 · 2"], ["Search", "Ctrl+F"],
+                    ["Back", "Esc"], ["Home", "Ctrl+H"], ["Drafts · All posts", "Ctrl+1 · 2"], ["Move the chosen draft", "Ctrl+↑ · ↓"], ["Search", "Ctrl+F"],
                     ["Refresh posts", "Ctrl+R"], ["Page down · up", "PgDn · PgUp"], ["Settings", "Ctrl+,"], ["Reload Otso", "Ctrl+Q"], ["Back to reMarkable", "Ctrl+Shift+Q"] ] },
                 { title: "Screen", keys: [
                     ["Refresh the screen", "Ctrl+Shift+R"], ["These shortcuts", "Ctrl+/"] ] }
