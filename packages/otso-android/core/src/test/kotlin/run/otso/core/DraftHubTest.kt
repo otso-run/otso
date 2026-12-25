@@ -198,6 +198,28 @@ class DraftHubTest {
         assertEquals(listOf("GET /v1/drafts"), hub.requests)
     }
 
+    @Test fun draftsNewToTheHubKeepWhenTheyLastChanged() = blocking {
+        val hub = FakeHub()
+        val phone = device(hub)
+        val older = full.copy(id = "0A1B2C3D-0000-4000-8000-000000000001", modified = 1_000_000, position = null)
+        val newer = older.copy(id = "0B1B2C3D-0000-4000-8000-000000000002", modified = 2_000_000)
+        phone.sync(listOf(newer, older))
+        val arrived = device(hub).sync(emptyList()).saved.associateBy { it.id }
+        assertEquals(1_000_000L, arrived[older.id]!!.modified)
+        assertEquals(2_000_000L, arrived[newer.id]!!.modified)
+        // In the person's own order, drafts never moved stay newest first.
+        assertEquals(1_000_000.0, DraftDocs.position(hub.docs[older.id]!!)!!, 0.0)
+        assertEquals(2_000_000.0, DraftDocs.position(hub.docs[newer.id]!!)!!, 0.0)
+
+        // An edit made afterwards counts from when it is made, and a time ahead of the clock doesn't.
+        val before = System.currentTimeMillis()
+        phone.sync(listOf(older.copy(content = "More"), newer))
+        assertTrue(DraftDocs.modified(hub.docs[older.id]!!) >= before)
+        val ahead = older.copy(id = "0C1B2C3D-0000-4000-8000-000000000003", modified = before + 86_400_000)
+        phone.sync(listOf(ahead))
+        assertTrue(DraftDocs.modified(hub.docs[ahead.id]!!) in before..System.currentTimeMillis())
+    }
+
     @Test fun aCopyImportedFromTheSameFileTakesTheHubsDraftInstead() = blocking {
         val hub = FakeHub()
         // The iPhone sent its copy of a GitHub file; Android imported the same file under another id with the same 8-character start.
@@ -371,7 +393,7 @@ class DraftHubTest {
     @Test fun aPictureOnlyThisDeviceHasSurvivesCopiesMadeOneElsewhere() = blocking {
         val hub = FakeHub()
         val picture = Attachment(id = "CCCCCCCC-0000-4000-8000-000000000000", data = byteArrayOf(9), filename = "c.png", mimeType = "image/png")
-        val newer = full.copy(id = "ABCDEF12-0000-4000-8000-000000000002", content = "New words", attachments = listOf(picture))
+        val newer = full.copy(id = "ABCDEF12-0000-4000-8000-000000000002", content = "New words", attachments = listOf(picture), modified = 2000)
         val phone = device(hub)
         phone.sync(listOf(newer), now = 2000)
         // An older copy of the same file reaches the hub, and another device makes the two one.
@@ -397,7 +419,7 @@ class DraftHubTest {
     @Test fun aPictureWaitsUntilTheCopyThatStaysHasIt() = blocking {
         val hub = FakeHub()
         val picture = Attachment(id = "CCCCCCCC-0000-4000-8000-000000000000", data = byteArrayOf(9), filename = "c.png", mimeType = "image/png")
-        val newer = full.copy(id = "ABCDEF12-0000-4000-8000-000000000002", content = "New words", attachments = listOf(picture))
+        val newer = full.copy(id = "ABCDEF12-0000-4000-8000-000000000002", content = "New words", attachments = listOf(picture), modified = 2000)
         val phone = device(hub)
         phone.sync(listOf(newer), now = 2000)
         val older = newer.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Old words", attachments = emptyList())
@@ -426,7 +448,7 @@ class DraftHubTest {
     @Test fun aPictureIsKeptWhenTheHubsVersionOfTheCopyThatStaysDropsIt() = blocking {
         val hub = FakeHub()
         val picture = Attachment(id = "CCCCCCCC-0000-4000-8000-000000000000", data = byteArrayOf(9), filename = "c.png", mimeType = "image/png")
-        val newer = full.copy(id = "ABCDEF12-0000-4000-8000-000000000002", content = "New words", attachments = listOf(picture))
+        val newer = full.copy(id = "ABCDEF12-0000-4000-8000-000000000002", content = "New words", attachments = listOf(picture), modified = 2000)
         val phone = device(hub)
         phone.sync(listOf(newer), now = 2000)
         val older = newer.copy(id = "ABCDEF12-0000-4000-8000-000000000001", content = "Old words", attachments = listOf(picture.copy(data = byteArrayOf())))

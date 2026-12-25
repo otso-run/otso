@@ -543,7 +543,9 @@ public final class DraftHubSync {
     private func absorb(_ id: UUID, _ doc: Document, _ draft: Draft, _ now: Date) throws -> Bool {
         guard let saved = store.base(id), let base = try? Document(saved) else {
             // The first time, the copy here is all there is to go by; from now on it matches the document.
-            let wrote = try DraftDocs.write(doc, draft, now: now)
+            // A draft new to the hub keeps the time it last changed here: sending it isn't an edit.
+            let stamp = DraftDocs.isEmpty(doc) && draft.modified > Date(timeIntervalSince1970: 0) ? min(draft.modified, now) : now
+            let wrote = try DraftDocs.write(doc, draft, now: stamp)
             let bytes = doc.save()
             store.save(id, bytes)
             store.setBase(id, bytes)

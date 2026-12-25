@@ -503,7 +503,9 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
         val base = store.base(id)?.let { runCatching { Document.load(it) }.getOrNull() }
             ?: return synchronized(doc) {
                 // The first time, the copy here is all there is to go by; from now on it matches the document.
-                DraftDocs.write(doc, draft, now).also { val bytes = doc.save(); store.save(id, bytes); store.setBase(id, bytes) }
+                // A draft new to the hub keeps the time it last changed here: sending it isn't an edit.
+                val stamp = if (DraftDocs.isEmpty(doc) && draft.modified > 0) minOf(draft.modified, now) else now
+                DraftDocs.write(doc, draft, stamp).also { val bytes = doc.save(); store.save(id, bytes); store.setBase(id, bytes) }
             }
         try {
             if (!DraftDocs.write(base, draft, now)) return false

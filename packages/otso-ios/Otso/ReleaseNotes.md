@@ -2,6 +2,10 @@
 
 The top version is the app's version: run `python3 scripts/generate_project.py` after adding one. Each `-` line shows in the app under What's New.
 
+## 1.3
+
+- Drafts already on this device keep their last-changed time when you first turn on a drafts hub.
+
 ## 1.2
 
 - With a drafts hub on, the line under your drafts says when they last synced with it, or why that failed.
