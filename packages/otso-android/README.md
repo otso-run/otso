@@ -29,7 +29,7 @@ CI runs both on every pull request that touches `packages/otso-android/` and upl
 
 ## Published builds
 
-Every change to this folder on `main` is also published as a signed build, a [GitHub release](https://github.com/otso-run/otso/releases) named "Otso for Android 0.2.*n*", where *n* is the workflow's run number and the `versionCode`. [Obtainium](https://obtainium.imranr.dev/) installs those and keeps them up to date: [the Android page](https://www.otso.run/reference/apps/android/#install-and-get-updates) has the steps. To publish `main` again without a change, run the Android workflow by hand.
+Every change to this folder on `main` is also published as a signed build, a [GitHub release](https://github.com/otso-run/otso/releases) named "Otso for Android 0.3.*n*", where 0.3 is the newest version in `app/src/main/assets/release-notes.md` (shown once in the app after an update), *n* is the workflow's run number and the `versionCode`. [Obtainium](https://obtainium.imranr.dev/) installs those and keeps them up to date: [the Android page](https://www.otso.run/reference/apps/android/#install-and-get-updates) has the steps. To publish `main` again without a change, run the Android workflow by hand.
 
 The workflow signs with two secrets in the repository's `android-release` environment, which only `main` can use: `OTSO_ANDROID_KEYSTORE_BASE64` (a PKCS#12 file whose key has the alias `otso`) and `OTSO_ANDROID_KEYSTORE_PASSWORD`, and publishes nothing when they aren't set, as in a fork. Android only updates an app with a build signed by the same key, so keep a copy of the key: if it's lost, everyone has to uninstall first. A debug APK from a pull request has a different key each time, so it doesn't install over a published build.
 

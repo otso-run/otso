@@ -73,8 +73,6 @@ struct SettingsView: View {
             Section {
                 Link("Source Code", destination: URL(string: "https://github.com/otso-run/otso")!)
                 Link("Based on Quill", destination: URL(string: "https://github.com/aaronpk/Quill")!)
-            } footer: {
-                Text(version)
             }
             Section {
                 Button("Sign Out", role: .destructive) { confirmingSignOut = true }
@@ -84,6 +82,7 @@ struct SettingsView: View {
                         Button("Sign Out", role: .destructive) { Task { await store.signOut() } }
                     }
             }
+            AboutThisBuild()
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
@@ -107,11 +106,6 @@ struct SettingsView: View {
         if store.syncing { return count + " · Syncing" }
         guard let synced = store.library.synced else { return count }
         return count + " · Updated " + synced.formatted(.relative(presentation: .named))
-    }
-
-    private var version: String {
-        let info = Bundle.main.infoDictionary
-        return "Version \(info?["CFBundleShortVersionString"] as? String ?? "1.0")"
     }
 }
 

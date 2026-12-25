@@ -69,7 +69,9 @@ with developer mode on for the phone in the Light dashboard and the phone plugge
    ./build.sh :tool:uploadTool -Pdevice.ip=<the phone's IP> -Pdevice.token=<that key>
    ```
 
-Raise `versionCode` in `tool/lighttool.toml` for each new build you install over an older one.
+Raise `versionCode` in `tool/lighttool.toml` for each new build you install over an older one. For a
+new `versionName`, also add its notes to `tool/src/main/resources/release-notes.md`: they open once after an update, and
+`build.sh` stops if they're missing.
 
 ## Code
 

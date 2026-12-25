@@ -40,6 +40,25 @@ fi
 rm -rf "$sdk/tool/src"
 cp -R "$here/tool/src" "$sdk/tool/src"
 cp "$here/tool/lighttool.toml" "$sdk/tool/lighttool.toml"
+
+# The version and build time that Settings shows. The version's notes open once after an update, so it must have some.
+version_name="$(sed -n 's/^versionName = "\(.*\)"$/\1/p' "$here/tool/lighttool.toml")"
+newest_notes="$(sed -n 's/^## //p' "$here/tool/src/main/resources/release-notes.md" | head -1)"
+if [ "$version_name" != "$newest_notes" ]; then
+  echo "lighttool.toml says version $version_name, but the newest in release-notes.md is $newest_notes" >&2
+  exit 1
+fi
+cat > "$sdk/tool/src/main/kotlin/run/otso/lightphone/BuildInfo.kt" <<KOTLIN
+package run.otso.lightphone
+
+/** Written by build.sh. */
+object BuildInfo {
+    const val VERSION = "$version_name"
+    /** Seconds since 1970. */
+    const val BUILT_AT = $(date +%s)L
+}
+KOTLIN
+
 flags=(-DlightSdk.toolOnly=true)
 output="otso-drafts-debug.apk"
 if [ -n "${OTSO_EMULATOR:-}" ]; then

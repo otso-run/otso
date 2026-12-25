@@ -157,7 +157,7 @@ fun SettingsScreen(store: AppStore, push: (Screen) -> Unit, pop: () -> Unit) {
                         }) { push(Screen.OTSO_SERVER) }
                     }
                 }
-                Group(footer = "Version ${BuildConfig.VERSION_NAME}") {
+                Group {
                     ActionRow("Source Code", color = MaterialTheme.colorScheme.primary) { open("https://github.com/otso-run/otso") }
                     RowDivider()
                     ActionRow("Based on Quill", color = MaterialTheme.colorScheme.primary) { open("https://github.com/aaronpk/Quill") }
@@ -167,6 +167,7 @@ fun SettingsScreen(store: AppStore, push: (Screen) -> Unit, pop: () -> Unit) {
                         ActionRow("Sign Out", color = MaterialTheme.colorScheme.error) { confirmingSignOut = true }
                     }
                 }
+                AboutThisBuild()
                 Spacer(Modifier.height(24.dp))
             }
         }

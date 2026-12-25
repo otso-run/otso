@@ -6,7 +6,7 @@ final class OtsoUITests: XCTestCase {
 
     private func launch(_ arguments: [String] = [], fixture: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = (fixture ? ["--fixture"] : []) + arguments
+        app.launchArguments = (fixture ? ["--fixture"] : ["--no-release-notes"]) + arguments
         app.launch()
         return app
     }
@@ -47,6 +47,28 @@ final class OtsoUITests: XCTestCase {
         app.buttons["login.mode"].tap()
         XCTAssertTrue(app.secureTextFields["login.token"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["login.button"].isEnabled)
+    }
+
+    func testReleaseNotesOpenOnceAndFromSettings() {
+        let app = launch(["--release-notes"])
+        let done = app.buttons["whatsnew.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 8))
+        done.tap()
+        XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 5))
+        app.buttons["settings"].firstMatch.tap()
+        let again = app.buttons["settings.whatsnew"]
+        for _ in 0..<6 where !(again.exists && again.isHittable) { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts["settings.version"].label.hasPrefix("Version "))
+        XCTAssertTrue(app.staticTexts["settings.version"].label.contains("Built "))
+        again.tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.tap()
+        app.terminate()
+
+        // Closed once, so it stays away on the next launch.
+        let next = launch(["--release-notes-seen"])
+        XCTAssertTrue(next.buttons["settings"].waitForExistence(timeout: 5))
+        XCTAssertFalse(next.buttons["whatsnew.done"].waitForExistence(timeout: 3))
     }
 
     func testWelcomePairsWithAPastedLink() throws {

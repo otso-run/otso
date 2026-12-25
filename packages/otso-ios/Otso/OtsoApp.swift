@@ -60,6 +60,7 @@ struct RootView: View {
     @Environment(AppStore.self) private var store
     @Namespace private var zoom
     @State private var editURL = ""
+    @State private var news: WhatsNew?
 
     var body: some View {
         @Bindable var store = store
@@ -78,6 +79,12 @@ struct RootView: View {
                 NavigationStack { ComposerView(draft: draft) }
                     .environment(store)
                     .zoomTransition(from: store.composerSource, in: zoom)
+            }
+            .sheet(item: $news, onDismiss: { AppBuild.notesSeen() }) { WhatsNewView(notes: $0.notes) }
+            .task {
+                // A link or shortcut that opened the app comes first; the notes then wait for the next launch.
+                try? await Task.sleep(for: .milliseconds(600))
+                if store.composer == nil, store.otso.pending == nil, !store.showSettings, !store.capturing, !store.askingToEditURL { news = WhatsNew(AppBuild.unseenNotes) }
             }
             .sheet(isPresented: $store.showSettings) {
                 NavigationStack { SettingsView() }.environment(store)

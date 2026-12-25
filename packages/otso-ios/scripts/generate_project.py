@@ -3,6 +3,8 @@
 from pathlib import Path
 import hashlib
 ROOT=Path(__file__).resolve().parents[1]
+# The app's version is the newest one in its release notes, so a new version always comes with notes.
+VERSION=next(l[3:].strip() for l in (ROOT/'Otso/ReleaseNotes.md').read_text().splitlines() if l.startswith('## '))
 objects={}
 def ident(key): return hashlib.sha1(key.encode()).hexdigest()[:24].upper()
 def add(key,isa,**kwargs):
@@ -47,16 +49,20 @@ for name in ('Otso','OtsoShare','OtsoWidget','OtsoUITests'):
     resourcefiles=[]
     if name=='Otso':
         asset=add('assets','PBXFileReference',lastKnownFileType='folder.assetcatalog',path='Otso/Assets.xcassets',sourceTree='<group>'); filerefs.append(asset)
-        resourcefiles=[add('assetsbuild','PBXBuildFile',fileRef=asset)]
+        notes=add('releasenotes','PBXFileReference',lastKnownFileType='net.daringfireball.markdown',path='Otso/ReleaseNotes.md',sourceTree='<group>'); filerefs.append(notes)
+        resourcefiles=[add('assetsbuild','PBXBuildFile',fileRef=asset),add('releasenotesbuild','PBXBuildFile',fileRef=notes)]
     resources=add(name+'resources','PBXResourcesBuildPhase',buildActionMask=2147483647,files=resourcefiles,runOnlyForDeploymentPostprocessing=0)
-    settings={'PRODUCT_NAME':'$(TARGET_NAME)','PRODUCT_BUNDLE_IDENTIFIER':{'Otso':'run.otso.app','OtsoShare':'run.otso.app.share','OtsoWidget':'run.otso.app.widget','OtsoUITests':'run.otso.app.uitests'}[name],'GENERATE_INFOPLIST_FILE':'NO','LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks','MARKETING_VERSION':'1.0','CURRENT_PROJECT_VERSION':'1'}
+    buildphases=[sources,frameworks,resources]
+    # When it was built (seconds since 1970), for Settings: written on every build, before the app is signed.
+    if name=='Otso': buildphases.append(add('builddate','PBXShellScriptBuildPhase',name='Record Build Date',alwaysOutOfDate=1,buildActionMask=2147483647,files=[],inputPaths=[],outputPaths=['$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BuildDate.txt'],runOnlyForDeploymentPostprocessing=0,shellPath='/bin/sh',shellScript='date +%s > "$SCRIPT_OUTPUT_FILE_0"'))
+    settings={'PRODUCT_NAME':'$(TARGET_NAME)','PRODUCT_BUNDLE_IDENTIFIER':{'Otso':'run.otso.app','OtsoShare':'run.otso.app.share','OtsoWidget':'run.otso.app.widget','OtsoUITests':'run.otso.app.uitests'}[name],'GENERATE_INFOPLIST_FILE':'NO','LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks','MARKETING_VERSION':VERSION,'CURRENT_PROJECT_VERSION':'1'}
     if name=='OtsoUITests': settings.update({'GENERATE_INFOPLIST_FILE':'YES','TEST_TARGET_NAME':'Otso'})
     else:
         plist,ent={'Otso':('App-Info','App'),'OtsoShare':('Share-Info','Share'),'OtsoWidget':('Widget-Info','Widget')}[name]
         settings.update({'INFOPLIST_FILE':f'Config/{plist}.plist','CODE_SIGN_ENTITLEMENTS':f'Config/{ent}.entitlements','CODE_SIGN_ENTITLEMENTS[sdk=macosx*]':f'Config/{ent}-mac.entitlements'})
     if name=='Otso': settings.update({'ASSETCATALOG_COMPILER_APPICON_NAME':'AppIcon'})
     if name in ('OtsoShare','OtsoWidget'): settings.update({'APPLICATION_EXTENSION_API_ONLY':'YES','SKIP_INSTALL':'YES','LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks'})
-    targetids[name]=add(name+'target','PBXNativeTarget',buildConfigurationList=configlist(name,settings),buildPhases=[sources,frameworks,resources],buildRules=[],dependencies=[],name=name,packageProductDependencies=deps,productName=name,productReference=product,productType={'Otso':'com.apple.product-type.application','OtsoShare':'com.apple.product-type.app-extension','OtsoWidget':'com.apple.product-type.app-extension','OtsoUITests':'com.apple.product-type.bundle.ui-testing'}[name])
+    targetids[name]=add(name+'target','PBXNativeTarget',buildConfigurationList=configlist(name,settings),buildPhases=buildphases,buildRules=[],dependencies=[],name=name,packageProductDependencies=deps,productName=name,productReference=product,productType={'Otso':'com.apple.product-type.application','OtsoShare':'com.apple.product-type.app-extension','OtsoWidget':'com.apple.product-type.app-extension','OtsoUITests':'com.apple.product-type.bundle.ui-testing'}[name])
 proxy=add('shareproxy','PBXContainerItemProxy',containerPortal=ident('project'),proxyType=1,remoteGlobalIDString=targetids['OtsoShare'],remoteInfo='OtsoShare')
 dep=add('sharedep','PBXTargetDependency',target=targetids['OtsoShare'],targetProxy=proxy)
 wproxy=add('widgetproxy','PBXContainerItemProxy',containerPortal=ident('project'),proxyType=1,remoteGlobalIDString=targetids['OtsoWidget'],remoteInfo='OtsoWidget')

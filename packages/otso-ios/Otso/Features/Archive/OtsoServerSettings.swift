@@ -46,6 +46,8 @@ struct OtsoServerSettingsView: View {
                          : "Run otso pair on the Mac that runs Otso Search, then scan its code with the Camera, or paste the link it prints here.")
                 }
             }
+            // Without a website, this is all there is of Settings.
+            if store.account == nil { AboutThisBuild() }
         }
         .navigationTitle("Otso Server")
         .navigationBarTitleDisplayMode(.inline)

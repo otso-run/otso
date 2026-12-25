@@ -465,6 +465,8 @@ fun OtsoServerScreen(store: AppStore, pop: () -> Unit) {
                     ActionRow("Connect", color = MaterialTheme.colorScheme.primary, enabled = pasted.isNotBlank()) { otso.receive(pasted.trim()); pasted = "" }
                 }
             }
+            // Without a website, this is all there is of Settings.
+            if (store.account == null) AboutThisBuild()
         }
     }
     if (confirmingDisconnect) AlertDialog(
