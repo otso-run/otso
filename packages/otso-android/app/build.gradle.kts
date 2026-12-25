@@ -7,6 +7,8 @@ plugins {
 
 // CI passes a rising build number, so each published build installs over the one before. Local builds stay at 2.
 val buildNumber = providers.gradleProperty("otsoBuildNumber").orNull?.toInt()
+// The app's version is the newest one in its release notes, so a new version always comes with notes.
+val release = Regex("(?m)^## (.+)$").find(file("src/main/assets/release-notes.md").readText())!!.groupValues[1].trim()
 // The key that signs published builds, a PKCS#12 file with the alias "otso". Without it, preview builds are unsigned.
 val previewKeystore = providers.environmentVariable("OTSO_ANDROID_KEYSTORE").orNull
 
@@ -19,7 +21,10 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = buildNumber ?: 2
-        versionName = if (buildNumber == null) "0.2" else "0.2.$buildNumber"
+        versionName = if (buildNumber == null) release else "$release.$buildNumber"
+        buildConfigField("String", "OTSO_RELEASE", "\"$release\"")
+        // When it was built, shown in Settings.
+        buildConfigField("long", "BUILD_TIME", "${System.currentTimeMillis()}L")
         // IndieAuth client ID: the page that describes the app, as on iOS.
         buildConfigField("String", "OTSO_CLIENT_ID", "\"${providers.gradleProperty("otsoClientId").getOrElse("https://www.otso.run/app/")}\"")
         // Otso's GitHub OAuth app for Drafts on GitHub (device flow, no secret). Pass -PotsoGitHubClientId= (empty) for token sign-in only.

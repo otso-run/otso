@@ -40,6 +40,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import com.thelightphone.sdk.InitialScreen
 import run.otso.core.ContentFormat
+import run.otso.core.ReleaseNotes
 import run.otso.core.SocialCopy
 import run.otso.core.SocialCounter
 import run.otso.core.SocialDestination
@@ -63,6 +64,8 @@ import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
+import java.text.DateFormat
+import java.util.Date
 
 @Composable
 internal fun Themed(content: @Composable () -> Unit) {
@@ -93,6 +96,8 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
 
     @Composable
     override fun Content() {
+        val news by Otso.news.collectAsState()
+        if (news.isNotEmpty()) return WhatsNew(news) { Otso.newsRead() }
         val all by Otso.drafts.collectAsState()
         val filter by Otso.filter.collectAsState()
         val drafts = remember(all, filter) { all.filter { Tags.matches(it.tags, filter) } }
@@ -241,6 +246,30 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
     }
 }
 
+/** The release notes, full screen as the Light Phone has no floating windows: over the list once after an update, or from Settings. */
+@Composable
+private fun WhatsNew(notes: List<ReleaseNotes>, close: () -> Unit) {
+    val pad = Modifier.padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp())
+    Themed {
+        Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
+            LightTopBar(center = LightTopBarCenter.Text("What’s new"))
+            LightScrollView(Modifier.weight(1f).fillMaxWidth()) {
+                for (version in notes) {
+                    LightText("Version ${version.version}", LightTextVariant.Detail, lighten = true, modifier = pad)
+                    for (item in version.items) LightText(item, LightTextVariant.Copy, modifier = pad)
+                }
+            }
+            LightBottomBar(listOf(LightBarButton.Text("OK", onClick = close)))
+        }
+    }
+}
+
+/** The notes for this version, from Settings. */
+class WhatsNewScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(sealedActivity) {
+    @Composable
+    override fun Content() = WhatsNew(Otso.releaseNotes.filter { it.version == BuildInfo.VERSION }) { goBack() }
+}
+
 /** Why the tool stopped last time, to screenshot. CLEAR forgets it. */
 class CrashScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(sealedActivity) {
     @Composable
@@ -314,6 +343,9 @@ class SignInScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit
                         Otso.setNewFormat(if (newFormat == ContentFormat.MARKDOWN) ContentFormat.PLAIN else ContentFormat.MARKDOWN)
                     }
                     OptionRow("Smart quotes: ${if (smartQuotes) "On, “like this”" else "Off, \"like this\""}") { Otso.setSmartQuotes(!smartQuotes) }
+                    OptionRow("What’s new") { navigateTo({ WhatsNewScreen(it) }) }
+                    val built = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(BuildInfo.BUILT_AT * 1000)) }
+                    LightText("Version ${BuildInfo.VERSION}\nBuilt $built", LightTextVariant.Detail, lighten = true, modifier = pad)
                 }
                 if (signIn != null) {
                     LightBottomBar(listOf(LightBarButton.Text("DISCONNECT", onClick = { url = ""; token = ""; Otso.setSignIn(null) })))

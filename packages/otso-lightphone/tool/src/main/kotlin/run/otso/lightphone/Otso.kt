@@ -31,6 +31,7 @@ import run.otso.core.SocialCopy
 import run.otso.core.Preferences
 import run.otso.core.ContentFormat
 import run.otso.core.PostKind
+import run.otso.core.ReleaseNotes
 import java.io.File
 
 /**
@@ -326,14 +327,28 @@ object Otso {
             .mapNotNull { line -> line.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() } }.toMap()
         _newFormat.value = ContentFormat.entries.firstOrNull { it.name == lines["format"] } ?: ContentFormat.MARKDOWN
         _smartQuotes.value = lines["smart-quotes"] == "on"
+        notesSeen = lines["notes-seen"]
+        _news.value = ReleaseNotes.unseen(releaseNotes, BuildInfo.VERSION, notesSeen)
     }
 
     private fun saveSettings() {
-        runCatching { settingsFile.writeText("format=${_newFormat.value.name}\nsmart-quotes=${if (_smartQuotes.value) "on" else "off"}\n") }
+        runCatching { settingsFile.writeText("format=${_newFormat.value.name}\nsmart-quotes=${if (_smartQuotes.value) "on" else "off"}\n" + notesSeen?.let { "notes-seen=$it\n" }.orEmpty()) }
     }
 
     fun setNewFormat(format: ContentFormat) { _newFormat.value = format; saveSettings() }
     fun setSmartQuotes(on: Boolean) { _smartQuotes.value = on; saveSettings() }
+
+    /** What changed in each version, newest first, from release-notes.md. */
+    val releaseNotes: List<ReleaseNotes> by lazy {
+        // The tool's own class loader, on the main thread.
+        val file = Thread.currentThread().contextClassLoader?.getResourceAsStream("release-notes.md")
+        ReleaseNotes.parse(file?.bufferedReader()?.use { it.readText() }.orEmpty())
+    }
+    private var notesSeen: String? = null
+    private val _news = MutableStateFlow<List<ReleaseNotes>>(emptyList())
+    /** The release notes to show over the list, the first time a new version is opened. */
+    val news: StateFlow<List<ReleaseNotes>> = _news
+    fun newsRead() { notesSeen = BuildInfo.VERSION; _news.value = emptyList(); saveSettings() }
 
     /** What was just posted, for the list to say so; null once the confirmation has been read. */
     data class Posted(val url: String, val site: String, val shared: List<String>)

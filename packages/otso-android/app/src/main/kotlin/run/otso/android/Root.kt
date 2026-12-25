@@ -37,6 +37,7 @@ fun Root(store: AppStore, activity: MainActivity) {
     Crossfade(signedIn, label = "account") { on ->
         if (!on) SignInScreen(store, activity) else Main(store, activity)
     }
+    WhatsNewOnce(store)
     PairingDialogs(store)
     store.error?.let { message ->
         AlertDialog(
