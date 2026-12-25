@@ -10,7 +10,7 @@ describe('sync engine', () => {
 		await appDraft(hub, id, { type: 'article', title: 'From the phone', body: 'Typed on Android', meta: { tags: ['otso'] } });
 		const { notes, engine, state } = device(hub);
 		await engine.syncAll();
-		const path = `Drafts/from-the-phone-${id.slice(0, 8).toLowerCase()}.md`;
+		const path = `Drafts/from-the-phone.md`;
 		expect(state.paths[id]).toBe(path);
 		const note = readNote(notes.files.get(path)!);
 		expect(note.id).toBe(id);

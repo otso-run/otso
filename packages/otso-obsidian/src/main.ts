@@ -12,6 +12,7 @@ import { draftsBase } from './base';
 import { cursorExtension, showCursors } from './cursors';
 import { SyncEngine, type DocStore, type EngineState, type Notes } from './engine';
 import { HubClient, HubError, type DraftSummary, type Http as HubHttp, type Socket } from './hub';
+import { betterName, freeName, givenName, namesIn, pathParts } from './name';
 import {
 	discover, finishSignIn, KINDS, OtsoError, publish, startSignIn,
 	type Account, type Http as WebHttp, type PendingSignIn
@@ -44,6 +45,8 @@ const DEFAULTS: Settings = {
 const SECRET = 'otso-token';
 const EDIT_DELAY = 400;
 const SAVE_DELAY = 1500;
+/** How long a note rests after a change before its file name follows. */
+const RENAME_DELAY = 2500;
 const FULL_SYNC_EVERY = 5 * 60_000;
 /** How long the caret rests before it is sent, so a held arrow key sends one frame, not dozens. */
 const CARET_DELAY = 80;
@@ -79,6 +82,8 @@ export default class OtsoPlugin extends Plugin {
 	private eventsRetry = 2000;
 	private eventsTimer: number | null = null;
 	private timers = new Map<string, number>();
+	private renames = new Map<string, number>();
+	private lastOpen: TFile | null = null;
 	private status!: HTMLElement;
 	private saving: number | null = null;
 	private stopped = false;
@@ -130,10 +135,26 @@ export default class OtsoPlugin extends Plugin {
 		// Other devices' carets in the editor, and this device's sent as it moves.
 		this.registerEditorExtension(cursorExtension(this.editors, (path, offset) => this.caretMoved(path, offset)));
 
-		this.app.workspace.onLayoutReady(() => { void this.start(); });
+		// A draft's file name follows its title or slug a moment after they change, and its first
+		// words once the person has left the note.
+		this.registerEvent(this.app.vault.on('modify', file => {
+			if (!(file instanceof TFile) || !this.isDraft(file)) return;
+			const previous = this.renames.get(file.path);
+			if (previous !== undefined) window.clearTimeout(previous);
+			const path = file.path;
+			this.renames.set(path, window.setTimeout(() => { this.renames.delete(path); void this.tidyName(file); }, RENAME_DELAY));
+		}));
+		this.registerEvent(this.app.workspace.on('file-open', file => {
+			const left = this.lastOpen;
+			this.lastOpen = file;
+			if (left && left !== file) void this.tidyName(left);
+		}));
+
+		this.app.workspace.onLayoutReady(() => { void this.start().then(() => this.tidyNames()); });
 	}
 
 	onunload(): void {
+		for (const timer of this.renames.values()) window.clearTimeout(timer);
 		this.stopSync();
 	}
 
@@ -302,7 +323,10 @@ export default class OtsoPlugin extends Plugin {
 		this.registerEvent(this.app.vault.on('modify', file => { if (file instanceof TFile) changed(file.path, SAVE_DELAY); }));
 		this.registerEvent(this.app.vault.on('create', file => { if (file instanceof TFile) changed(file.path, SAVE_DELAY); }));
 		this.registerEvent(this.app.vault.on('rename', (file, from) => {
-			if (file instanceof TFile) void this.engine?.noteRenamed(from, file.path).catch(error => this.reportSyncError(error));
+			if (!(file instanceof TFile)) return;
+			void this.engine?.noteRenamed(from, file.path).catch(error => this.reportSyncError(error));
+			// An edit waiting to go out under the old name goes under the new one.
+			changed(file.path, SAVE_DELAY);
 		}));
 		this.registerEvent(this.app.vault.on('delete', file => {
 			if (file instanceof TFile) void this.engine?.noteDeleted(file.path).catch(error => this.reportSyncError(error));
@@ -395,6 +419,39 @@ export default class OtsoPlugin extends Plugin {
 		};
 	}
 
+	// File names
+
+	private async tidyNames(): Promise<void> {
+		for (const file of this.app.vault.getMarkdownFiles()) if (this.isDraft(file)) await this.tidyName(file);
+	}
+
+	/**
+	 * Renames a draft's note after its title, slug or first words, unless the person named it. The
+	 * note being written keeps its name while only its first words would change it, unless `now`.
+	 */
+	private async tidyName(file: TFile, now = false): Promise<void> {
+		const notes = this.notes();
+		const text = await notes.read(file.path);
+		const id = text === null ? undefined : readNote(text).id;
+		if (!id) return;
+		const work = async () => {
+			// Read again: a sync may have run, or the note may be gone or published.
+			const latest = this.app.vault.getAbstractFileByPath(file.path) === file && this.isDraft(file) ? await notes.read(file.path) : null;
+			if (latest === null) return;
+			const note = readNote(latest);
+			const { folder, name } = pathParts(file.path);
+			if (note.id !== id || (!now && file === this.app.workspace.getActiveFile() && !givenName(note.fields))) return;
+			const better = betterName(name, id, note.fields, this.data.state.names?.[id]);
+			if (!better) return;
+			const free = freeName(better, namesIn(folder, await notes.list()));
+			await this.app.fileManager.renameFile(file, normalizePath(`${folder}/${free}.md`));
+			this.data.state.names = { ...this.data.state.names, [id]: free };
+			this.saveSoon();
+		};
+		try { await (this.engine ? this.engine.exclusive(id, work) : work()); }
+		catch (error) { console.warn('Otso: couldn’t rename', file.path, error); }
+	}
+
 	// Drafts and publishing
 
 	async newDraft(kind: string, folder = this.folder()): Promise<void> {
@@ -404,7 +461,10 @@ export default class OtsoPlugin extends Plugin {
 		// Empty properties to fill in, which Obsidian shows in the Properties panel.
 		const blanks = ['title', ...(TARGET_KINDS.has(kind) ? ['target'] : []), 'tags'];
 		text = text.replace(/\n---\n/, '\n' + blanks.map(key => `${key}: ${key === 'tags' ? '[]' : '""'}`).join('\n') + '\n---\n');
-		const path = normalizePath(`${folder}/${kind}-${id.slice(0, 8).toLowerCase()}.md`);
+		const name = freeName(kind, namesIn(folder, this.app.vault.getMarkdownFiles().map(item => item.path)));
+		const path = normalizePath(`${folder}/${name}.md`);
+		this.data.state.names = { ...this.data.state.names, [id]: name };
+		this.saveSoon();
 		if (!(this.app.vault.getAbstractFileByPath(folder) instanceof TFolder)) await this.app.vault.createFolder(folder).catch(() => {});
 		const file = await this.app.vault.create(path, text);
 		await this.app.workspace.getLeaf(false).openFile(file);
@@ -439,6 +499,7 @@ export default class OtsoPlugin extends Plugin {
 					.find((view): view is MarkdownView => view instanceof MarkdownView && view.file?.path === file.path);
 				await open?.save();
 				await this.app.fileManager.processFrontMatter(file, (front: Record<string, unknown>) => changeType(front, kind));
+				await this.tidyName(file, true);
 			} catch (error) {
 				new Notice(`Couldn’t change the type of “${file.basename}”. ${error instanceof Error ? error.message : String(error)}`, 10_000);
 			}
@@ -458,6 +519,7 @@ export default class OtsoPlugin extends Plugin {
 		const text = open ? open.editor.getValue() : await this.app.vault.read(file);
 		const note = readNote(text);
 		const draft = { id: note.id ?? '', ...note.fields };
+		await this.tidyName(file, true);
 		const notice = new Notice('Publishing…', 0);
 		try {
 			const url = await publish(draft, {

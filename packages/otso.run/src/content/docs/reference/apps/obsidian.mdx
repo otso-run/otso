@@ -23,6 +23,8 @@ Otso for Obsidian makes a folder of your vault into your Otso drafts. Each note 
 
 Every note in the drafts folder (**Otso Drafts** unless you change it) is a draft. Its properties are the draft's: `type` (note, article, reply, bookmark, like, repost, photo, event, review, itinerary, code, weight or exercise), `title`, `tags`, `target` for replies, bookmarks, likes and reposts, `slug`, `published`, `visibility`, `syndicate-to`, `fields` and the rest. The plugin adds an `otso-id` property that ties the note to its draft, so you can rename and move notes inside the folder freely. Properties whose names aren't lowercase words joined by hyphens, such as `Due Date`, stay in the note and don't sync.
 
+A draft's file is named after its title, or its slug, or the first words of its text, or, while it's blank, its type. The name follows when those change: a title or slug a few seconds later, the first words once you leave the note. If you rename a file yourself, it keeps your name.
+
 **New draft** in the command palette asks for the kind of post and opens a note with the properties to fill in. So does **New post** when you right-click the drafts folder, or a folder inside it, which is where the note then goes. Any note you make or move into the folder becomes a draft too.
 
 To change what kind of post a draft is, right-click it in the file list, on its tab, in a row of the Base or in its text, and choose one under **Post type**. With several drafts selected in the file list, it changes them all. Replies, bookmarks, likes and reposts get an empty `target` property for the address they respond to. Nothing you've filled in is removed, so you can change the type back.

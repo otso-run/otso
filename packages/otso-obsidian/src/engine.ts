@@ -12,9 +12,9 @@
  * merged, never overwritten.
  */
 import * as Automerge from '@automerge/automerge';
-import { draftPath } from '@otso/drafts-hub/markdown';
 import { applyFields, empty, heads, isPosted, load, mergeBytes, readDoc, sameHeads, save, type Doc } from './doc';
 import { HubError, messageBytes, type DraftSummary, type HubClient, type Socket } from './hub';
+import { freeName, namesIn, noteName } from './name';
 import { ID_KEY, keepEdges, readNote, sameFields, updateNote, type NoteDraft } from './note';
 import { bodyToNote, codePoints, mapOffset, noteToBody, parsePresence, peerColor, presenceFrame, utf16Offset, type Presence, type RemoteCursor } from './presence';
 
@@ -48,6 +48,8 @@ export interface EngineState {
 	synced: Record<string, string[]>;
 	/** Drafts posted here whose note is leaving the folder: the hub hears they were posted, not just deleted. */
 	posted?: Record<string, true>;
+	/** The file name Otso gave each draft's note. A note called anything else was named by the person. */
+	names?: Record<string, string>;
 }
 
 export interface EngineOptions {
@@ -107,6 +109,9 @@ export class SyncEngine {
 		return next.finally(() => { if (this.locks.get(id) === next) this.locks.delete(id); });
 	}
 
+	/** Runs `work` on a draft's note with no sync of that draft in between, so a rename can't cross one. */
+	exclusive<T>(id: string, work: () => Promise<T>): Promise<T> { return this.lock(id, work); }
+
 	private async doc(id: string): Promise<Doc> {
 		const cached = this.docs.get(id);
 		if (cached) return cached;
@@ -130,7 +135,7 @@ export class SyncEngine {
 		this.docs.delete(id);
 		this.closeLive(id);
 		await this.options.docs.remove(id);
-		await this.remember(state => { delete state.paths[id]; delete state.synced[id]; if (state.posted) delete state.posted[id]; });
+		await this.remember(state => { delete state.paths[id]; delete state.synced[id]; if (state.posted) delete state.posted[id]; if (state.names) delete state.names[id]; });
 	}
 
 	/**
@@ -304,10 +309,10 @@ export class SyncEngine {
 			}
 			return;
 		}
-		let target = draftPath(fields, this.folder);
-		if (this.options.notes.exists(target)) target = target.replace(/\.md$/, '') + `-${id.slice(8).replace(/-/g, '').toLowerCase()}.md`;
+		const name = freeName(noteName(fields), namesIn(this.folder, await this.options.notes.list()));
+		const target = (this.folder ? this.folder + '/' : '') + `${name}.md`;
 		await this.options.notes.create(target, updateNote(null, fields));
-		await this.remember(state => { state.paths[id] = target; });
+		await this.remember(state => { state.paths[id] = target; state.names = { ...state.names, [id]: name }; });
 	}
 
 	/**
@@ -349,8 +354,13 @@ export class SyncEngine {
 			}
 			// Read again under the lock: a live change written into the note since the read above
 			// would otherwise be undone by the older text.
-			const absorbLatest = async () => this.absorb(path, (await this.options.notes.read(path)) ?? text, matched);
-			const outcome = await (id ? this.lock(id, absorbLatest) : this.absorb(path, text));
+			// The note may also have been renamed or removed since: then it isn't at this path any more.
+			const absorbLatest = async () => {
+				if (!this.options.notes.exists(path)) return null;
+				return this.absorb(path, (await this.options.notes.read(path)) ?? text, matched);
+			};
+			const outcome = await (id ? this.lock(id, absorbLatest) : absorbLatest());
+			if (!outcome) { if (id) seen.add(id); continue; }
 			seen.add(outcome.id);
 			await this.lock(outcome.id, () => this.reconcile(outcome.id, remote.get(outcome.id)));
 		}
