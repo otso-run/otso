@@ -42,6 +42,17 @@ For a device, copy `Config/Signing.local.example.xcconfig` to `Config/Signing.lo
 ASC_KEY_ID=YOUR_KEY_ID ASC_ISSUER_ID=YOUR_ISSUER_ID ./scripts/testflight.sh
 ```
 
+To run just `./scripts/testflight.sh`, keep those values in `~/.appstoreconnect/otso-testflight.env`, one per line, and the script reads them from there:
+
+```sh
+ASC_KEY_ID=YOUR_KEY_ID
+ASC_ISSUER_ID=YOUR_ISSUER_ID
+# Optional: sign the upload with this keychain only
+OTSO_UPLOAD_KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
+```
+
+Set `OTSO_UPLOAD_KEYCHAIN` if Xcode picks a distribution certificate from another, locked keychain and the upload fails. While the upload runs, your keychain search list is only that keychain; the script puts the list back when it ends, also after an error or Control-C. Without it, the script leaves the list alone.
+
 Each upload's build number is the date and time it was made (`20261205.1830`), so it is always higher than the last. The version is the newest one in `Otso/ReleaseNotes.md`, whose notes open once in the app after an update; run `python3 scripts/generate_project.py` after adding one.
 
 ### Mac
