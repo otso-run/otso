@@ -78,7 +78,7 @@ object CrashLog {
         val sent = File(dir, "crash.sent")
         val key = text.hashCode().toString()
         if (sent.exists() && sent.readText() == key) return
-        val body = JSONObject().put("app", "lightphone").put("version", VERSION).put("report", text.take(30_000)).toString()
+        val body = JSONObject().put("app", "lightphone").put("version", BuildInfo.VERSION).put("report", text.take(30_000)).toString()
         val request = runCatching {
             Request.Builder().url(signIn.hub().base + "/v1/reports")
                 .header("Authorization", "Bearer ${signIn.token}")
@@ -88,9 +88,6 @@ object CrashLog {
             LiveEditor.http.newCall(request).execute().use { if (it.isSuccessful) sent.writeText(key) }
         }
     }
-
-    /** The tool's version, as in lighttool.toml, for crash reports. */
-    const val VERSION = "0.9.0"
 
     fun clear() {
         val dir = folder ?: return

@@ -42,7 +42,7 @@ For a device, copy `Config/Signing.local.example.xcconfig` to `Config/Signing.lo
 ASC_KEY_ID=YOUR_KEY_ID ASC_ISSUER_ID=YOUR_ISSUER_ID ./scripts/testflight.sh
 ```
 
-Each upload's build number is the date and time it was made (`20261205.1830`), so it is always higher than the last. The version shown in the App Store is `MARKETING_VERSION` in `scripts/generate_project.py`.
+Each upload's build number is the date and time it was made (`20261205.1830`), so it is always higher than the last. The version is the newest one in `Otso/ReleaseNotes.md`, whose notes open once in the app after an update; run `python3 scripts/generate_project.py` after adding one.
 
 ### Mac
 
