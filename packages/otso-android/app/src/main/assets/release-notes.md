@@ -2,6 +2,10 @@
 
 The top version is the app's version. Each `-` line shows in the app under What's New.
 
+## 0.4
+
+- Drafts already on this device keep their last-changed time when you first turn on a drafts hub.
+
 ## 0.3
 
 - Settings ends with the app's version and when it was built.

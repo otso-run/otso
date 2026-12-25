@@ -145,6 +145,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Fixed
 
+- When you first turn on a drafts hub on the iPhone, iPad, Mac or Android, the drafts already there keep the time they last changed, instead of all showing as changed just now and moving to the top. [#183](https://github.com/otso-run/otso/pull/183)
 - With a drafts hub on, the line under your drafts on the iPhone, iPad and Mac app says when they last synced with it, or why that failed, instead of saying that drafts stay on the device. [#182](https://github.com/otso-run/otso/pull/182)
 - Articles in the iPhone, iPad and Mac app keep the note composer's margins: the body lines up with the title 20 points in whichever editor the article uses (Markdown, rich text, HTML source or code), the last line clears the formatting bar with room to spare, and on a wide window the text stays in a column about 700 points wide while the whole page still scrolls. [#170](https://github.com/otso-run/otso/pull/170)
 - In the iPhone, iPad and Mac app, Return at the end of a list item starts the next one, in notes, replies and Markdown articles: the same bullet, the next number, an empty `[ ]` after a task, or `>` in a quote, at the same indent. Return on an empty item ends the list. [#170](https://github.com/otso-run/otso/pull/170)

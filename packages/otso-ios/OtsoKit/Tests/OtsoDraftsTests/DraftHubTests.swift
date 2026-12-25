@@ -233,6 +233,31 @@ final class DraftHubTests: XCTestCase {
         XCTAssertEqual(hub.requests, ["GET /v1/drafts"])
     }
 
+    func testDraftsNewToTheHubKeepWhenTheyLastChanged() async throws {
+        let hub = FakeHub()
+        let phone = device(hub), tablet = device(hub)
+        let older = copy(full) { $0.modified = Date(timeIntervalSince1970: 1000); $0.position = nil }
+        let newer = copy(older) {
+            $0.id = UUID(uuidString: "0B1B2C3D-0000-4000-8000-000000000002")!
+            $0.modified = Date(timeIntervalSince1970: 2000)
+        }
+        let now = Date(timeIntervalSince1970: 9000)
+        _ = try await phone.sync([newer, older], now: now)
+        let arrived = try await tablet.sync([], now: now).saved
+        XCTAssertEqual(arrived.first { $0.id == older.id }?.modified, older.modified)
+        XCTAssertEqual(arrived.first { $0.id == newer.id }?.modified, newer.modified)
+        // In the person's own order, drafts never moved stay newest first.
+        XCTAssertEqual(DraftDocs.position(hub.docs[older.id]!), 1_000_000)
+        XCTAssertEqual(DraftDocs.position(hub.docs[newer.id]!), 2_000_000)
+
+        // An edit made afterwards counts from when it is made, and a time ahead of the clock doesn't.
+        _ = try await phone.sync([copy(older) { $0.content = "More" }, newer], now: now)
+        XCTAssertEqual(DraftDocs.modified(hub.docs[older.id]!), 9_000_000)
+        let ahead = copy(older) { $0.id = UUID(uuidString: "0C1B2C3D-0000-4000-8000-000000000003")!; $0.modified = Date(timeIntervalSince1970: 99_000) }
+        _ = try await phone.sync([ahead], now: now)
+        XCTAssertEqual(DraftDocs.modified(hub.docs[ahead.id]!), 9_000_000)
+    }
+
     func testDeletionsReachEveryDeviceUnlessChangedSince() async throws {
         let hub = FakeHub()
         let phone = device(hub), tablet = device(hub)
