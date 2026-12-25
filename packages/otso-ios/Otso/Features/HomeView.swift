@@ -193,10 +193,19 @@ struct HomeView: View {
         store.moveDraft(id, above: at > 0 ? ids[at - 1] : nil, below: at + 1 < ids.count ? ids[at + 1] : nil)
     }
 
-    /// Where drafts are backed up, under the Drafts.
+    /// Where drafts are synced or backed up, under the Drafts. The device's own GitHub sync rests while the hub is on.
     @ViewBuilder private var backup: some View {
+        let hub = store.hub
         let github = store.github
-        if github.isOn {
+        if hub.isOn {
+            Group {
+                if hub.syncing { Label("Syncing with your drafts hub…", systemImage: "arrow.triangle.2.circlepath") }
+                else if let problem = hub.problem { Label("Not synced: \(problem)", systemImage: "exclamationmark.icloud").foregroundStyle(.orange) }
+                else if let synced = hub.synced { Label("Synced with your drafts hub \(synced.formatted(.relative(presentation: .named)))", systemImage: "checkmark.icloud") }
+                else { Label("Not synced with your drafts hub yet", systemImage: "icloud") }
+            }
+            .accessibilityIdentifier("drafts.backup")
+        } else if github.isOn {
             Group {
                 if github.syncing { Label("Syncing with GitHub…", systemImage: "arrow.triangle.2.circlepath") }
                 else if let problem = github.problem { Label("Not synced: \(problem)", systemImage: "exclamationmark.icloud").foregroundStyle(.orange) }
