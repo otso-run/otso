@@ -7,7 +7,12 @@ final class AppStore {
     var account: Account? = SharedStorage.read(Account.self, key: "account")
     var preferences = SharedStorage.read(Preferences.self, key: "preferences") ?? Preferences()
     var config = ServerConfig()
+    /// Every draft, newest changes first. The list shows them in the order `draftSort` picks.
     var drafts: [Draft] = []
+    /// How this device lists drafts. The person's own order is part of the drafts, so it syncs.
+    var draftSort = SharedStorage.read(DraftSort.self, key: "draftSort") ?? .updated {
+        didSet { try? SharedStorage.write(draftSort, key: "draftSort") }
+    }
     var receipts: [Receipt] = SharedStorage.read([Receipt].self, key: "receipts") ?? []
     /// Posts from the site, kept on device for browsing, search and editing.
     var library = Library()
@@ -365,6 +370,8 @@ final class AppStore {
 
     func save(_ draft: Draft) throws {
         var draft = draft; draft.modified = Date()
+        // Without a hub to say where a draft goes in the person's own order, it stays where it first was.
+        if draft.position == nil, !hub.isOn { draft.position = drafts.first { $0.id == draft.id }?.place }
         // The composer saves its draft as it's typed: with a drafts hub its live session carries the change, so a
         // round over every draft waits until the composer closes.
         try SharedStorage.drafts.save(draft); reloadDrafts(sync: !(hub.isOn && draft.id == composer?.id))
@@ -372,6 +379,38 @@ final class AppStore {
 
     func remove(_ draft: Draft) {
         do { try SharedStorage.drafts.delete(draft.id); hub.deleted(draft.id); reloadDrafts() } catch { self.error = error.localizedDescription }
+    }
+
+    /// Moves a draft in the person's own order, right below `above`, or right above `below` when nothing is above it.
+    func moveDraft(_ id: UUID, above: UUID?, below: UUID?) {
+        place(DraftOrder.moving(id, above: above, below: below, in: DraftOrder.places(drafts)))
+    }
+
+    /// Moves a draft to the top of the person's own order, and shows that order.
+    func moveDraftToTop(_ id: UUID) {
+        place(DraftOrder.movingToTop(id, in: DraftOrder.places(drafts)))
+        draftSort = .custom
+    }
+
+    /// Keeps new positions. Moving a draft isn't an edit, so when it last changed stays as it was.
+    private func place(_ positions: [UUID: Double]) {
+        guard !positions.isEmpty else { return }
+        do {
+            for var draft in drafts {
+                // Without a hub, a draft from before positions were kept holds its place from now on, rather than
+                // moving up each time it is edited. With one, its place comes from the hub.
+                guard let position = positions[draft.id] ?? (!hub.isOn && draft.position == nil ? draft.place : nil) else { continue }
+                draft.position = position
+                try SharedStorage.drafts.save(draft)
+            }
+        } catch { self.error = error.localizedDescription }
+        reloadDrafts()
+    }
+
+    func setTags(_ id: UUID, _ tags: String) {
+        guard var draft = drafts.first(where: { $0.id == id }), Tags.list(draft.tags) != Tags.list(tags) else { return }
+        draft.tags = tags
+        do { try save(draft) } catch { self.error = error.localizedDescription }
     }
 
     func compose(_ kind: PostKind) {

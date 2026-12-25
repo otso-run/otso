@@ -4,6 +4,7 @@ import org.automerge.AmValue
 import org.automerge.Document
 import org.automerge.ObjectId
 import org.automerge.ObjectType
+import run.otso.core.DraftDocs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -24,6 +25,22 @@ class DraftTextTest {
         assertEquals(2_000, summary.modified)
         assertEquals("Hello", summary.heading)
         assertTrue(doc.get(ObjectId.ROOT, "meta").get() is AmValue.Map)
+    }
+
+    @Test
+    fun theListKnowsADraftsTagsAndPlace() {
+        val doc = Document()
+        DraftText.create(doc, id, now = 1_000)
+        assertEquals(emptyList(), DraftText.summary(doc, id)!!.tags)
+        DraftText.setMeta(doc, "tags", listOf("web", " slow travel "), now = 2_000)
+        assertEquals(listOf("web", "slow travel"), DraftText.summary(doc, id)!!.tags)
+        // A draft that was never moved sits where it was made, not where it last changed.
+        assertEquals(1_000.0, DraftText.summary(doc, id)!!.position)
+        assertFalse(DraftDocs.isPlaced(doc))
+        DraftDocs.place(doc, 5_000.5)
+        assertEquals(5_000.5, DraftText.summary(doc, id)!!.position)
+        assertEquals(2_000, DraftText.summary(doc, id)!!.modified)
+        assertTrue(DraftDocs.isPlaced(doc))
     }
 
     @Test

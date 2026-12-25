@@ -68,7 +68,7 @@ class DraftHubTest {
         legs = listOf(Leg(transitType = "train", operatorName = "Amtrak", number = "171", origin = "NYP", destination = "BOS")),
         attachments = listOf(Attachment(id = "ABCDEF12-0000-4000-8000-000000000000", data = byteArrayOf(1, 2, 3), filename = "a.jpg",
             mimeType = "image/jpeg", alt = "A view", remoteURL = "https://example.com/media/a.jpg")),
-        editURL = "https://example.com/posts/1", accountURL = "https://example.com/", modified = 1000,
+        editURL = "https://example.com/posts/1", accountURL = "https://example.com/", modified = 1000, position = 1000.0,
     )
 
     @Test fun draftRoundTripsThroughItsDocument() {

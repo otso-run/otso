@@ -14,10 +14,13 @@ object Tags {
     fun remove(tags: String, tag: String): String = Draft(kind = PostKind.NOTE, tags = tags).tagList.filter { it != tag }.joinToString(", ")
 
     /** Tags used on the site, most used first, from posts and drafts. Person tags, which are URLs, are left out. */
-    fun used(posts: List<Post>, drafts: List<Draft>): List<String> {
+    fun used(posts: List<Post>, drafts: List<Draft>): List<String> = ranked(posts.flatMap { it.categories } + drafts.flatMap { it.tags.split(',') })
+
+    /** Each of [all] once, in the case it first came in, most used first. */
+    fun ranked(all: List<String>): List<String> {
         val counts = mutableMapOf<String, Int>()
         val names = mutableMapOf<String, String>()
-        for (raw in posts.flatMap { it.categories } + drafts.flatMap { it.tags.split(',') }) {
+        for (raw in all) {
             val tag = raw.trim()
             if (tag.isEmpty() || tag.startsWith("http")) continue
             val key = tag.lowercase()
@@ -25,6 +28,18 @@ object Tags {
             names.putIfAbsent(key, tag)
         }
         return counts.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).mapNotNull { names[it.key] }
+    }
+
+    /** The tags picked in a drafts filter that some draft still has: a tag that is gone everywhere no longer hides anything. */
+    fun active(picked: Set<String>, all: List<String>): Set<String> {
+        val known = all.map { it.lowercase() }.toSet()
+        return picked.filter { it.lowercase() in known }.toSet()
+    }
+
+    /** Whether a draft with these [tags] has every one of the [picked] ones, in any case. */
+    fun matches(tags: List<String>, picked: Set<String>): Boolean {
+        val own = tags.map { it.lowercase() }
+        return picked.all { it.lowercase() in own }
     }
 
     /** Page tags first, then the site's own, filtered by what is being typed. */

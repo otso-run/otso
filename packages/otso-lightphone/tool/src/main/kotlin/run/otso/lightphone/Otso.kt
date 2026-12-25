@@ -16,6 +16,8 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import run.otso.core.DraftDocs
+import run.otso.core.DraftOrder
+import run.otso.core.Tags
 import run.otso.core.DraftHubSignIn
 import run.otso.core.Discovery
 import run.otso.core.HttpRequest
@@ -51,13 +53,15 @@ object Otso {
     val drafts: StateFlow<List<DraftSummary>> = _drafts
     private var all: List<DraftSummary> = emptyList()
 
-    /** How the list is ordered. Custom is this phone's own order, set by dragging drafts by their handles. */
+    /**
+     * How this phone orders the list. Custom is the person's own order, set by dragging drafts by their handles. The
+     * order is part of the drafts, so it is the same on every device ([DraftOrder]).
+     */
     enum class Sort(val label: String) { Updated("Newest changes first"), Alphabetical("By title, A to Z"), Custom("Your own order") }
     private val _sort = MutableStateFlow(Sort.Updated)
     val sort: StateFlow<Sort> = _sort
     private lateinit var sortFile: File
     private lateinit var orderFile: File
-    private var order: List<String> = emptyList()
     /** A line about syncing for the list, or null when all is well. */
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem
@@ -82,7 +86,6 @@ object Otso {
         settingsFile = File(filesDir, "settings.txt")
         loadSettings()
         _sort.value = runCatching { Sort.valueOf(sortFile.readText().trim()) }.getOrDefault(Sort.Updated)
-        order = runCatching { orderFile.readLines().filter { it.isNotBlank() } }.getOrDefault(emptyList())
         _signIn.value = signIns.load()
         importSignIn()
         refresh()
@@ -120,6 +123,10 @@ object Otso {
     fun refresh() {
         scope.launch {
             all = withContext(Dispatchers.IO) { store.drafts() }
+            // Without a hub there is nothing to wait for; with one, the order moves over after a sync ([sync]).
+            if (_signIn.value == null) adoptOrder()
+            // A tag no draft has any more stops hiding the others.
+            _filter.value = Tags.active(_filter.value, tags())
             arrange()
         }
     }
@@ -128,10 +135,9 @@ object Otso {
         _drafts.value = when (_sort.value) {
             Sort.Updated -> all
             Sort.Alphabetical -> all.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.heading })
-            // Drafts not placed yet (new ones) go first, newest first; the rest keep their place.
             Sort.Custom -> {
-                val at = order.withIndex().associate { (i, id) -> id to i }
-                all.filter { it.id !in at } + all.filter { it.id in at }.sortedBy { at[it.id] }
+                val byId = all.associateBy { it.id }
+                DraftOrder.sorted(places()).mapNotNull { byId[it.id] }
             }
         }
     }
@@ -145,27 +151,62 @@ object Otso {
         arrange()
     }
 
-    /**
-     * Moves a draft in the custom order ([by] places up or down, or to the top with [Int.MIN_VALUE]), starting from
-     * the order the list shows now, and switches the list to that order.
-     */
-    fun move(id: String, by: Int) {
-        val ids = _drafts.value.map { it.id }.toMutableList()
-        val from = ids.indexOf(id)
-        if (from < 0) return
-        ids.removeAt(from)
-        val to = if (by == Int.MIN_VALUE) 0 else (from + by).coerceIn(0, ids.size)
-        ids.add(to, id)
-        order = ids
-        runCatching { orderFile.writeText(ids.joinToString("\n")) }
+    private fun places() = all.map { DraftOrder.Place(it.id, it.position) }
+
+    /** Moves a draft in the person's own order: right below [above], or right above [below] when nothing is above it. */
+    fun move(id: String, above: String?, below: String?) = place { DraftOrder.moving(id, above, below, places()) }
+
+    /** Moves a draft to the top of the person's own order. */
+    fun moveToTop(id: String) = place { DraftOrder.movingToTop(id, places()) }
+
+    /** Writes new positions into the drafts, shows the list in that order, and sends them to the other devices. */
+    private fun place(positions: () -> Map<String, Double>) {
+        adoptOrder()
+        keep(positions())
         setSort(Sort.Custom)
+        schedule(0)
     }
 
-    /** Keeps [ids] as the custom order, after a draft was dragged to a new place. */
-    fun place(ids: List<String>) {
-        order = ids
-        runCatching { orderFile.writeText(ids.joinToString("\n")) }
-        setSort(Sort.Custom)
+    private fun keep(positions: Map<String, Double>) {
+        for ((id, position) in positions) store.change(id) { DraftDocs.place(it, position) }
+        // The list shows the new places at once, before storage is read again.
+        all = all.map { draft -> positions[draft.id]?.let { draft.copy(position = it) } ?: draft }
+    }
+
+    /**
+     * Until 0.9.0 the order was this phone's alone, in order.txt. It moves into the drafts once, unless they were put in
+     * an order on another device already.
+     */
+    private fun adoptOrder() {
+        if (!orderFile.exists() || all.isEmpty()) return
+        val placed = all.any { draft -> val doc = store.document(draft.id); synchronized(doc) { DraftDocs.isPlaced(doc) } }
+        if (!placed) keep(DraftOrder.adopting(runCatching { orderFile.readLines() }.getOrDefault(emptyList()), places()))
+        orderFile.delete()
+    }
+
+    // Tags: a draft's own, and the ones picked to filter the list by.
+
+    /** Every tag the drafts have, most used first. */
+    fun tags(): List<String> = Tags.ranked(all.flatMap { it.tags })
+
+    private val _filter = MutableStateFlow<Set<String>>(emptySet())
+    /** The list shows only drafts with all of these tags. */
+    val filter: StateFlow<Set<String>> = _filter
+
+    /** Adds [tag] to the filter, or takes it out. */
+    fun toggleFilter(tag: String) {
+        val on = _filter.value.filter { it.equals(tag, ignoreCase = true) }.toSet()
+        _filter.value = if (on.isEmpty()) _filter.value + tag else _filter.value - on
+    }
+
+    fun clearFilter() { _filter.value = emptySet() }
+
+    fun setTags(id: String, tags: List<String>) { setMeta(id, "tags", tags); refresh() }
+
+    /** Adds what was typed or picked, one tag or several with commas between. */
+    fun addTags(id: String, text: String) {
+        val tags = summary(id)?.tags.orEmpty().joinToString(", ")
+        setTags(id, Tags.add(tags, text).split(','))
     }
 
     /**
@@ -330,6 +371,11 @@ object Otso {
             val changed = withContext(Dispatchers.IO) { store.sync(signIn.hub()) }
             _problem.value = null
             if (changed) refresh()
+            if (orderFile.exists()) {
+                all = withContext(Dispatchers.IO) { store.drafts() }
+                adoptOrder()
+                again = !orderFile.exists()
+            }
         } catch (e: CancellationException) { throw e } catch (e: DraftHubSignIn) {
             _problem.value = "The hub didn’t accept the token. Sign in again."
         } catch (e: Exception) {

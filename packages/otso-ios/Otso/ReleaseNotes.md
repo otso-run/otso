@@ -6,3 +6,6 @@ The top version is the app's version: run `python3 scripts/generate_project.py` 
 
 - Settings ends with the app's version, its build number and when it was built.
 - After an update, this list of what's new opens once. To read it again, choose What's New at the bottom of Settings.
+- Drag drafts into your own order, the same on every device: pick Your Own Order beside Drafts.
+- Hold a draft and choose Tags to tag it without opening it.
+- Tap tags above your drafts to see only the drafts that have all of them.

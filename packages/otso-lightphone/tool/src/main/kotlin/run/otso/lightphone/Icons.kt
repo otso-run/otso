@@ -13,8 +13,8 @@ import androidx.compose.ui.unit.dp
 import com.thelightphone.sdk.ui.LightThemeTokens
 
 /**
- * Line icons LightOS doesn't have, drawn in the same thin style on a 24 unit grid: one per list order, and the handle
- * a draft is dragged by.
+ * Line icons LightOS doesn't have, drawn in the same thin style on a 24 unit grid: one per list order, the handle a
+ * draft is dragged by, and tags.
  */
 object Icons {
     /** A clock: newest changes first. */
@@ -39,6 +39,12 @@ object Icons {
         moveTo(4f, 17f); lineTo(20f, 17f)
     }
 
+    /** A luggage tag: pick the tags to list. */
+    val tag: PathBuilder.() -> Unit = {
+        moveTo(3.5f, 3.5f); lineTo(11.5f, 3.5f); lineTo(20.5f, 12.5f); lineTo(12.5f, 20.5f); lineTo(3.5f, 11.5f); close()
+        moveTo(8f, 6.75f); arcTo(1.25f, 1.25f, 0f, true, true, 8f, 9.25f); arcTo(1.25f, 1.25f, 0f, true, true, 8f, 6.75f)
+    }
+
     fun vector(name: String, color: Color, lines: PathBuilder.() -> Unit): ImageVector =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
             .path(
@@ -59,6 +65,12 @@ internal fun sortIcon(sort: Otso.Sort): ImageVector {
             Otso.Sort.Custom -> Icons.handle
         })
     }
+}
+
+@Composable
+internal fun tagIcon(): ImageVector {
+    val color = LightThemeTokens.colors.content
+    return remember(color) { Icons.vector("tag", color, Icons.tag) }
 }
 
 @Composable

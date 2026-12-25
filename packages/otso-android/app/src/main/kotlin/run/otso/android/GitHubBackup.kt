@@ -286,7 +286,7 @@ class GitHubBackup(
                 // What the post looked like when it was opened for editing, and the custom social text, aren't in the
                 // file, so this device's are kept.
                 val local = storage.drafts.load().firstOrNull { it.id == id }
-                val kept = draft.copy(original = local?.original, socialCopy = local?.socialCopy)
+                val kept = draft.copy(original = local?.original, socialCopy = local?.socialCopy, position = local?.position)
                 storage.drafts.save(kept)
                 mirror = mirror.read(kept, path, remote.getValue(path), files, media); store(mirror)
                 count++

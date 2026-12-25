@@ -45,6 +45,7 @@ import run.otso.core.SocialCopy
 import run.otso.core.SocialCounter
 import run.otso.core.SocialDestination
 import run.otso.core.SocialText
+import run.otso.core.Tags
 import run.otso.core.socialSource
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.SimpleLightScreen
@@ -74,7 +75,8 @@ internal fun Themed(content: @Composable () -> Unit) {
 
 /**
  * Every draft, in the order the sort icon picks (newest changes, A to Z, or your own). Tapping one opens it, holding one
- * shows what else it can do, and in your own order each has a handle to drag it to a new place. NEW starts one.
+ * shows what else it can do, and in your own order each has a handle to drag it to a new place. The tag icon picks tags to
+ * list. NEW starts one.
  */
 @InitialScreen
 class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(sealedActivity) {
@@ -96,7 +98,9 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
     override fun Content() {
         val news by Otso.news.collectAsState()
         if (news.isNotEmpty()) return WhatsNew(news) { Otso.newsRead() }
-        val drafts by Otso.drafts.collectAsState()
+        val all by Otso.drafts.collectAsState()
+        val filter by Otso.filter.collectAsState()
+        val drafts = remember(all, filter) { all.filter { Tags.matches(it.tags, filter) } }
         val problem by Otso.problem.collectAsState()
         val signIn by Otso.signIn.collectAsState()
         val crashed by CrashLog.shown.collectAsState()
@@ -128,7 +132,12 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
             sealedActivity.vibrator.click()
         }
         fun drop() {
-            moving?.let { if (it != current.map { d -> d.id }) Otso.place(it) }
+            val id = dragged
+            val ids = moving
+            if (id != null && ids != null && ids != current.map { it.id }) {
+                val at = ids.indexOf(id)
+                Otso.move(id, above = ids.getOrNull(at - 1), below = ids.getOrNull(at + 1))
+            }
             dragged = null; moving = null; shift = 0f
         }
         Themed {
@@ -148,9 +157,16 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
                             .padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp()),
                     )
                 }
+                if (filter.isNotEmpty()) {
+                    LightText(
+                        "Tagged ${filter.joinToString(" and ")}. Tap to show all.", LightTextVariant.Detail, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().lightClickable { Otso.clearFilter() }
+                            .padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp()),
+                    )
+                }
                 LightScrollView(Modifier.weight(1f).fillMaxWidth()) {
                     if (drafts.isEmpty()) {
-                        LightText("No drafts yet.", LightTextVariant.Copy, lighten = true,
+                        LightText(if (filter.isEmpty()) "No drafts yet." else "No drafts have all of these tags.", LightTextVariant.Copy, lighten = true,
                             modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp(), vertical = 1f.gridUnitsAsDp()))
                     }
                     val custom = sort == Otso.Sort.Custom
@@ -164,9 +180,8 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
                                 .background(LightThemeTokens.colors.background),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            LightText(
-                                draft.heading, LightTextVariant.Copy, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
+                            Column(
+                                Modifier.weight(1f)
                                     .pointerInput(draft.id) {
                                         detectTapGestures(
                                             onTap = { open(draft.id) },
@@ -174,7 +189,12 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
                                         )
                                     }
                                     .padding(start = 1f.gridUnitsAsDp(), end = if (custom) 0.dp else 1f.gridUnitsAsDp(), top = 0.75f.gridUnitsAsDp(), bottom = 0.75f.gridUnitsAsDp()),
-                            )
+                            ) {
+                                LightText(draft.heading, LightTextVariant.Copy, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                if (draft.tags.isNotEmpty()) {
+                                    LightText(draft.tags.joinToString(", "), LightTextVariant.Detail, lighten = true, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                             if (custom) {
                                 Image(
                                     rememberVectorPainter(handleIcon()), contentDescription = "Drag to move",
@@ -197,7 +217,7 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
                 LightBottomBar(listOf(
                     LightBarButton.Icon(rememberVectorPainter(sortIcon(sort)), onClick = { Otso.nextSort() }, contentDescription = sort.label),
                     LightBarButton.Text("NEW", onClick = { open(Otso.store.newId()) }),
-                    null,
+                    LightBarButton.Icon(rememberVectorPainter(tagIcon()), onClick = { navigateTo({ TagFilterScreen(it) }) }, contentDescription = "Filter by tags"),
                 ))
             }
         }
@@ -336,7 +356,7 @@ class SignInScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit
 }
 
 /**
- * What can be done to one draft besides editing it: its kind of post, its place in the custom order (from the list),
+ * What can be done to one draft besides editing it: its kind of post, its tags, its place in the custom order (from the list),
  * and deleting it. The result is true when the draft was deleted.
  */
 class DraftOptionsScreen(sealedActivity: SealedLightActivity, private val id: String, private val inEditor: Boolean) :
@@ -345,7 +365,8 @@ class DraftOptionsScreen(sealedActivity: SealedLightActivity, private val id: St
     override fun Content() {
         val drafts by Otso.drafts.collectAsState()
         // Read from the document itself: a draft just typed in the editor may not be in the list yet.
-        val draft = remember(drafts) { Otso.summary(id) }
+        val changed by Otso.changed.collectAsState()
+        val draft = remember(drafts, changed) { Otso.summary(id) }
         var confirming by remember { mutableStateOf(false) }
         var posting by remember { mutableStateOf(Posting.Idle) }
         var problem by remember { mutableStateOf<String?>(null) }
@@ -394,9 +415,10 @@ class DraftOptionsScreen(sealedActivity: SealedLightActivity, private val id: St
                         LightText(it, LightTextVariant.Detail, modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp()))
                     }
                     OptionRow("Type: ${kindLabel(draft?.kind ?: "note")}") { navigateTo({ TypeScreen(it, id) }) }
+                    OptionRow("Tags: ${draft.tags.joinToString(", ").ifEmpty { "None" }}") { navigateTo({ TagsScreen(it, id) }) }
                     OptionRow("Post settings") { navigateTo({ DetailsScreen(it, id) }) }
                     if (!inEditor) {
-                        OptionRow("Move to top") { Otso.move(id, Int.MIN_VALUE); goBack(false) }
+                        OptionRow("Move to top") { Otso.moveToTop(id); goBack(false) }
                     }
                     OptionRow(if (confirming) "Tap again to delete everywhere" else "Delete draft") {
                         if (!confirming) confirming = true
@@ -413,7 +435,7 @@ class TypeScreen(sealedActivity: SealedLightActivity, private val id: String) : 
     @Composable
     override fun Content() {
         val drafts by Otso.drafts.collectAsState()
-        val current = drafts.firstOrNull { it.id == id }?.kind ?: "note"
+        val current = remember(drafts) { Otso.summary(id)?.kind } ?: "note"
         Themed {
             Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
                 LightTopBar(
@@ -424,6 +446,75 @@ class TypeScreen(sealedActivity: SealedLightActivity, private val id: String) : 
                     for (kind in KINDS) {
                         OptionRow((if (kind == current) "• " else "") + kindLabel(kind)) { Otso.setType(id, kind); goBack() }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** A draft's tags: tap one to add it or take it off, or make a new one. The draft's own come first, then the others in use. */
+class TagsScreen(sealedActivity: SealedLightActivity, private val id: String) : SimpleLightScreen<Unit>(sealedActivity) {
+    @Composable
+    override fun Content() {
+        val changed by Otso.changed.collectAsState()
+        val drafts by Otso.drafts.collectAsState()
+        val tags = remember(changed, drafts) { Otso.summary(id)?.tags.orEmpty() }
+        // The rows keep their places while tags are ticked, so a second tap lands on the same one.
+        val first = remember { tags }
+        val known = remember(drafts) { Otso.tags() }
+        val rows = remember(tags, known) { (first + known + tags).distinctBy { it.lowercase() } }
+        fun has(tag: String) = tags.any { it.equals(tag, ignoreCase = true) }
+        Themed {
+            Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
+                LightTopBar(
+                    leftButton = LightBarButton.LightIcon(LightIcons.BACK, onClick = { goBack() }),
+                    center = LightTopBarCenter.Text("Tags"),
+                )
+                LightScrollView(Modifier.weight(1f).fillMaxWidth()) {
+                    OptionRow("New tag…") {
+                        editText(title = "New tag", text = "", singleLine = true, autoCapitalize = false, submitLabel = "ADD") { result ->
+                            if (result is LightTextEditResult.Submitted) Otso.addTags(id, result.text)
+                        }
+                    }
+                    for (tag in rows) key(tag.lowercase()) {
+                        CheckRow(tag, has(tag)) {
+                            if (has(tag)) Otso.setTags(id, tags.filterNot { it.equals(tag, ignoreCase = true) }) else Otso.addTags(id, tag)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Picks the tags to list drafts by. The list shows the drafts that have all of them. */
+class TagFilterScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(sealedActivity) {
+    @Composable
+    override fun Content() {
+        val drafts by Otso.drafts.collectAsState()
+        val filter by Otso.filter.collectAsState()
+        val tags = remember(drafts) { Otso.tags() }
+        val count = remember(drafts, filter) { drafts.count { Tags.matches(it.tags, filter) } }
+        Themed {
+            Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
+                LightTopBar(
+                    leftButton = LightBarButton.LightIcon(LightIcons.BACK, onClick = { goBack() }),
+                    center = LightTopBarCenter.Text("Filter by tags"),
+                )
+                LightScrollView(Modifier.weight(1f).fillMaxWidth()) {
+                    if (tags.isEmpty()) {
+                        LightText("No draft has a tag yet. Hold a draft in the list, then choose Tags.", LightTextVariant.Copy, lighten = true,
+                            modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp(), vertical = 1f.gridUnitsAsDp()))
+                    }
+                    for (tag in tags) key(tag.lowercase()) {
+                        CheckRow(tag, filter.any { it.equals(tag, ignoreCase = true) }) { Otso.toggleFilter(tag) }
+                    }
+                }
+                if (filter.isNotEmpty()) {
+                    LightBottomBar(listOf(
+                        LightBarButton.Text("CLEAR", onClick = { Otso.clearFilter(); goBack() }),
+                        LightBarButton.Text("SHOW $count", onClick = { goBack() }),
+                    ))
                 }
             }
         }
@@ -468,9 +559,7 @@ class DetailsScreen(sealedActivity: SealedLightActivity, private val id: String)
                             Otso.setFormat(id, formats[(formats.indexOf(draft.format) + 1) % formats.size])
                         }
                     }
-                    LightTextField("Tags", draft.tags, "None", onClick = {
-                        edit("Tags, with commas between", draft.tags) { Otso.setMeta(id, "tags", it.split(',')) }
-                    }, modifier = pad)
+                    LightTextField("Tags", draft.tags, "None", onClick = { navigateTo({ TagsScreen(it, id) }) }, modifier = pad)
                     LightTextField("Slug", draft.slug, "From the title", onClick = {
                         edit("Slug", draft.slug) { Otso.setMeta(id, "slug", it) }
                     }, modifier = pad)
@@ -651,6 +740,9 @@ private enum class Posting { Idle, Confirming, Sending }
 private val KINDS = listOf("note", "article", "photo", "reply", "bookmark", "like", "repost", "event", "review", "code")
 
 private fun kindLabel(kind: String) = kind.replaceFirstChar { it.uppercase() }
+
+@Composable
+private fun CheckRow(text: String, on: Boolean, onClick: () -> Unit) = OptionRow((if (on) "✓ " else "    ") + text, onClick)
 
 @Composable
 private fun OptionRow(text: String, onClick: () -> Unit) {
