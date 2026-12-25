@@ -274,7 +274,7 @@ export const FEATURES: FeatureGroup[] = [
 				has: posting(
 					['no', 'newest first'],
 					['no', 'newest first'],
-					['no', 'newest first'],
+					'yes',
 					['no', 'newest first'],
 					['yes', 'in the drafts Base'],
 					'yes',
@@ -282,7 +282,7 @@ export const FEATURES: FeatureGroup[] = [
 			},
 			{
 				name: 'Put drafts in your own order',
-				has: posting('no', 'no', 'no', 'no', 'no', ['yes', 'drag by the handle, or Move to top']),
+				has: posting('no', 'no', ['yes', 'drag by the handle, or Move to Top'], 'no', 'no', ['yes', 'drag by the handle, or Move to top']),
 			},
 			{
 				name: 'Change a draft’s type from the list',

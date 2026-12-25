@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import run.otso.core.Account
 import run.otso.core.Draft
+import run.otso.core.DraftOrder
 import run.otso.core.Form
 import run.otso.core.HttpRequest
 import run.otso.core.IndieAuthRequest
@@ -45,7 +46,10 @@ class AppStore(context: Context) {
         private set
     var config by mutableStateOf(ServerConfig())
         private set
+    /** Every draft, newest changes first. The list shows them in [draftOrder]. */
     var drafts by mutableStateOf(emptyList<Draft>())
+        private set
+    var draftOrder by mutableStateOf(storage.read(DraftOrder.serializer(), "draftOrder") ?: DraftOrder())
         private set
     var receipts by mutableStateOf(storage.read(ListSerializer(Receipt.serializer()), "receipts") ?: emptyList())
         private set
@@ -352,6 +356,11 @@ class AppStore(context: Context) {
         storage.drafts.delete(draft.id)
         hub.deleted(draft.id)
         reloadDrafts()
+    }
+
+    fun reorderDrafts(order: DraftOrder) {
+        draftOrder = order
+        storage.write(DraftOrder.serializer(), "draftOrder", order)
     }
 
     fun compose(kind: PostKind) {

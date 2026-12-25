@@ -5,7 +5,7 @@ The Android version of the Otso app, built to match the [iOS app](../otso-ios/RE
 - Sign in with your website through IndieAuth in the browser, or with an access token. Tokens are encrypted with an Android Keystore key.
 - Every post type the iOS app has: notes, photos, replies, articles (Markdown styled as you type, or rich HTML), bookmarks, likes, reposts, code, events, reviews, itineraries, weight and exercise.
 - Photos from the library or camera with descriptions, the media endpoint, location, tags, slug, date, visibility, channels, drafts on the server, syndication targets, and a view of the request body.
-- Drafts kept on the device. Posts sync to the device for browsing, search, editing and deleting.
+- Drafts kept on the device, listed newest first, by title, or in your own order. Posts sync to the device for browsing, search, editing and deleting.
 - Voice notes transcribed while you speak. Keeping the recording too needs Android 13 or later to transcribe at the same time.
 - Drafts on GitHub, with device-flow sign-in or a token.
 - A share sheet for links, text and images, launcher shortcuts for a new note, a voice note and recent drafts, and the same `otso://` links as iOS.
@@ -24,6 +24,8 @@ Open this folder in Android Studio, or from the command line with JDK 17 and the
 ./gradlew :app:assembleDebug  # app/build/outputs/apk/debug/
 ./gradlew :app:installDebug   # onto a connected device or emulator
 ```
+
+Raise `versionCode` in `app/build.gradle.kts` for each new build you install over an older one.
 
 CI runs both on every pull request that touches `packages/otso-android/` and uploads the debug APK.
 
