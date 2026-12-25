@@ -19,7 +19,12 @@ import run.otso.core.DraftDocs
 import run.otso.core.TextDiff
 
 /** A draft as the list shows it. */
-data class DraftSummary(val id: String, val title: String, val body: String, val kind: String, val modified: Long) {
+data class DraftSummary(
+    val id: String, val title: String, val body: String, val kind: String, val modified: Long,
+    val tags: List<String> = emptyList(),
+    /** Where the draft goes in the person's own order, the same on every device: the highest first. */
+    val position: Double = modified.toDouble(),
+) {
     /** The title, or else the first line of the text. */
     val heading: String get() = title.ifBlank { body.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty() }.ifBlank { "Empty draft" }
 }
@@ -64,7 +69,25 @@ object DraftText {
     fun summary(doc: Document, id: String): DraftSummary? {
         if (DraftDocs.isEmpty(doc) || DraftDocs.isDeleted(doc)) return null
         val kind = (doc.get(root, "type").orElse(null) as? AmValue.Str)?.value ?: "note"
-        return DraftSummary(id, title(doc), body(doc), kind, DraftDocs.modified(doc))
+        val modified = DraftDocs.modified(doc)
+        return DraftSummary(id, title(doc), body(doc), kind, modified, tags(doc), DraftDocs.position(doc) ?: modified.toDouble())
+    }
+
+    fun tags(doc: Read): List<String> {
+        val meta = (doc.get(root, "meta").orElse(null) as? AmValue.Map)?.id ?: return emptyList()
+        return when (val value = doc.get(meta, "tags").orElse(null)) {
+            is AmValue.List -> strings(doc, value.id)
+            is AmValue.Str -> value.value.split(',')
+            else -> emptyList()
+        }.map(String::trim).filter(String::isNotEmpty)
+    }
+
+    private fun strings(doc: Read, list: ObjectId): List<String> = (0L until doc.length(list)).mapNotNull { i ->
+        when (val item = doc.get(list, i).orElse(null)) {
+            is AmValue.Str -> item.value
+            is AmValue.Text -> doc.text(item.id).orElse("")
+            else -> null
+        }
     }
 
     /** The draft's kind of post (note, article, …), the one thing besides the text the phone changes. */
@@ -95,13 +118,7 @@ object DraftText {
             val current: Any? = when (existing) {
                 is AmValue.Str -> existing.value
                 is AmValue.Text -> tx.text(existing.id).orElse("")
-                is AmValue.List -> (0L until tx.length(existing.id)).mapNotNull { i ->
-                    when (val item = tx.get(existing.id, i).orElse(null)) {
-                        is AmValue.Str -> item.value
-                        is AmValue.Text -> tx.text(item.id).orElse("")
-                        else -> null
-                    }
-                }
+                is AmValue.List -> strings(tx, existing.id)
                 else -> null
             }
             if (current == wanted || (existing == null && wanted == null)) { tx.rollback(); return }

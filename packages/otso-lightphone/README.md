@@ -9,7 +9,10 @@ build service wouldn't take it, because it uses Automerge, which isn't on the SD
 
 ## What it does
 
-- **Drafts:** every draft on the hub, newest first. Tap one to open it, or **NEW** to start one.
+- **Drafts:** every draft on the hub, newest changes first, by title, or in your own order, where you drag drafts by
+  their handles. Your own order is the same on every device. Tap a draft to open it, or **NEW** to start one.
+- **Tags:** hold a draft and choose **Tags** to add tags, new ones included, or take them off. The tag icon under the
+  list picks tags to filter by, and the list shows the drafts that have all of them.
 - **Editing:** the draft's title sits in the top bar (tap it to edit) and its text below in reading size, typed on the
   Light keyboard. There is no save button: every keystroke is kept on the phone and sent to the hub. **DONE** or back
   returns to the list.
@@ -20,8 +23,7 @@ build service wouldn't take it, because it uses Automerge, which isn't on the SD
 - **Offline:** edits stay on the phone and merge when the hub can be reached again. The editor's heading says
   "offline" while it can't reach the hub.
 
-Only the title and the text are edited here. The rest of a draft (its type, tags, fields, pictures and social text)
-is left as the other apps wrote it, and published posts are made from the other apps.
+Each change writes only its own part of the draft, so its fields and pictures stay as the other apps wrote them.
 
 Typing uses the Light keyboard built into the SDK rather than the keyboard app, because only that one hands each
 keystroke to the tool as it is typed. Neither keyboard offers dictation to tools (LightOS keeps its own for its own
