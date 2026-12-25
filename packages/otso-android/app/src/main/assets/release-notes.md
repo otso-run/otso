@@ -2,6 +2,10 @@
 
 The top version is the app's version. Each `-` line shows in the app under What's New.
 
+## 0.6
+
+- See only your drafts: tap the title at the top of the list and choose Drafts Only. The app opens that way until you change it back.
+
 ## 0.5
 
 - Tagging a draft suggests your site's tags even when posts aren't kept on this device.

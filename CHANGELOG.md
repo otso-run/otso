@@ -27,6 +27,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Added
 
+- The Android app can list only your drafts: tap the title at the top of the list and choose Drafts Only. Drafts saved on your site stay, under On Your Site, and the app opens that way until you change it back. [#188](https://github.com/otso-run/otso/pull/188)
 - Right-click the drafts folder in Otso for Obsidian and choose **New post** to start a draft of any type there. [#186](https://github.com/otso-run/otso/pull/186)
 - Change a draft's post type from its menu in Otso for Obsidian: right-click it in the file list, on its tab, in the drafts Base or in its text and choose one under **Post type**. With several drafts selected in the file list, it changes them all. A reply, bookmark, like or repost gets a `target` property to fill in. **Publish with Otso** is now in the text's menu, too. [#186](https://github.com/otso-run/otso/pull/186)
 - `scripts/testflight.sh` in `packages/otso-ios` reads your App Store Connect key ID and issuer ID from `~/.appstoreconnect/otso-testflight.env`, so it runs without setting anything first. If Xcode signs with a certificate from another, locked keychain and the upload fails, set `OTSO_UPLOAD_KEYCHAIN` there to use only the keychain you name; your keychain search list is put back afterwards. [#184](https://github.com/otso-run/otso/pull/184)
