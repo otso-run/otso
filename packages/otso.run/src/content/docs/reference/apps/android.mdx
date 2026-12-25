@@ -13,7 +13,17 @@ banner:
 
 The Android app is a Kotlin and Compose port of the [iPhone app](/reference/apps/ios/), with the same post types, drafts, share target and shortcuts. Drafts on GitHub works both ways, as on the iPhone: drafts saved to your repository from any Otso app appear on the phone. Its Micropub and IndieAuth code is in a separate `core` module with its own tests. The code is in [`packages/otso-android`](https://github.com/otso-run/otso/tree/main/packages/otso-android).
 
-Build it with `./gradlew :app:assembleDebug` in that folder, or download the debug APK from the Android workflow's latest run.
+## Install and get updates
+
+Every change to the app is published as a signed build on GitHub, and [Obtainium](https://obtainium.imranr.dev/), a free app, installs new ones for you:
+
+1. On your phone or tablet, install [Obtainium](https://github.com/ImranR98/Obtainium/releases).
+2. Open [this link](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22run.otso.app%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fotso-run%2Fotso%22%2C%22author%22%3A%22otso-run%22%2C%22name%22%3A%22Otso%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22filterReleaseTitlesByRegEx%5C%22%3A%5C%22%5EOtso%20for%20Android%5C%22%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22%5Eotso-android-.%2A%5C%5C%5C%5C.apk%24%5C%22%2C%5C%22versionExtractionRegEx%5C%22%3A%5C%22%5Eandroid-v%28.%2B%29%24%5C%22%2C%5C%22matchGroupToUse%5C%22%3A%5C%22%241%5C%22%2C%5C%22versionDetection%5C%22%3Atrue%7D%22%7D) there. It adds Otso to Obtainium with its settings filled in.
+3. In Obtainium, open Otso and tap Install.
+
+After that Obtainium checks for new builds in the background. On Android 12 and later it can install them without asking, as long as Obtainium installed the copy you have. If you already have an Otso build signed with another key, such as a debug APK, Android refuses the new one until you uninstall it. That removes drafts that aren't synced to a drafts hub or GitHub.
+
+You can also build it yourself with `./gradlew :app:assembleDebug` in `packages/otso-android`.
 
 ## Your archive in the app
 
