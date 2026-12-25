@@ -110,6 +110,23 @@ export function normalise(key: string, value: unknown): JSONValue | undefined {
 	return json(value);
 }
 
+/** The kinds of post that respond to an address, kept in `target`. */
+export const TARGET_KINDS: ReadonlySet<string> = new Set(['reply', 'bookmark', 'like', 'repost']);
+
+/** A type as the note's front matter gives it, the way `readNote` reads it. */
+export function noteType(value: unknown): string { return slug(scalar(value)) || 'note'; }
+
+/**
+ * Changes the kind of post in a note's front matter, in place. A kind that responds to an address
+ * gets an empty `target` to fill in; a `target` left empty goes when the new kind has no use for
+ * it. Everything else stays, so changing the type back loses nothing.
+ */
+export function changeType(front: Record<string, unknown>, type: string): void {
+	front.type = type;
+	if (TARGET_KINDS.has(type)) front.target ??= '';
+	else if (!scalar(front.target).trim()) delete front.target;
+}
+
 /** Reads a note. A note without front matter is a note-type draft of its whole text. */
 export function readNote(text: string): NoteDraft {
 	const { body } = split(text);
@@ -125,7 +142,7 @@ export function readNote(text: string): NoteDraft {
 	const id = scalar(values[ID_KEY]).trim();
 	return {
 		...(id ? { id: id.toUpperCase() } : {}),
-		fields: { type: slug(scalar(values.type)) || 'note', title: scalar(values.title), body: trimBody(body), meta }
+		fields: { type: noteType(values.type), title: scalar(values.title), body: trimBody(body), meta }
 	};
 }
 

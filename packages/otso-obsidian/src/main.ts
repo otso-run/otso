@@ -6,7 +6,7 @@
 import type { EditorView } from '@codemirror/view';
 import {
 	App, FuzzySuggestModal, MarkdownView, Notice, Platform, Plugin, PluginSettingTab, Setting, TFile, TFolder,
-	normalizePath, requestUrl, type ObsidianProtocolData, type RequestUrlParam
+	normalizePath, requestUrl, type Menu, type MenuItem, type ObsidianProtocolData, type RequestUrlParam
 } from 'obsidian';
 import { draftsBase } from './base';
 import { cursorExtension, showCursors } from './cursors';
@@ -16,7 +16,7 @@ import {
 	discover, finishSignIn, KINDS, OtsoError, publish, startSignIn,
 	type Account, type Http as WebHttp, type PendingSignIn
 } from './micropub';
-import { ID_KEY, readNote, writeNote } from './note';
+import { changeType, ID_KEY, noteType, readNote, TARGET_KINDS, writeNote } from './note';
 
 interface Settings {
 	me: string;
@@ -108,10 +108,21 @@ export default class OtsoPlugin extends Plugin {
 		this.addCommand({ id: 'sync', name: 'Sync drafts now', callback: () => { void this.syncNow(true); } });
 		this.addCommand({ id: 'create-base', name: 'Create drafts Base', callback: () => { void this.createBase(); } });
 
-		// "Publish with Otso" in a draft's menu: the file explorer's, a tab's and a Base row's.
-		this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
-			if (!(file instanceof TFile) || !this.isDraft(file)) return;
+		// "Publish with Otso" and "Post type" in a draft's menu: the file explorer's, a tab's and a
+		// Base row's, and the one in the note's text. Several selected drafts change type together.
+		const draftMenu = (menu: Menu, file: TFile) => {
 			menu.addItem(item => item.setTitle('Publish with Otso').setIcon('send').onClick(() => { void this.publishFile(file); }));
+			this.addTypeMenu(menu, [file]);
+		};
+		this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
+			if (file instanceof TFile && this.isDraft(file)) draftMenu(menu, file);
+		}));
+		this.registerEvent(this.app.workspace.on('editor-menu', (menu, _editor, info) => {
+			if (info.file && this.isDraft(info.file)) draftMenu(menu, info.file);
+		}));
+		this.registerEvent(this.app.workspace.on('files-menu', (menu, files) => {
+			const drafts = files.filter((file): file is TFile => file instanceof TFile && this.isDraft(file));
+			if (drafts.length) this.addTypeMenu(menu, drafts);
 		}));
 
 		// Other devices' carets in the editor, and this device's sent as it moves.
@@ -383,12 +394,42 @@ export default class OtsoPlugin extends Plugin {
 		const meta: Record<string, never> = {};
 		let text = writeNote({ id, type: kind, title: '', body: '', meta });
 		// Empty properties to fill in, which Obsidian shows in the Properties panel.
-		const blanks = ['title', ...(['reply', 'bookmark', 'like', 'repost'].includes(kind) ? ['target'] : []), 'tags'];
+		const blanks = ['title', ...(TARGET_KINDS.has(kind) ? ['target'] : []), 'tags'];
 		text = text.replace(/\n---\n/, '\n' + blanks.map(key => `${key}: ${key === 'tags' ? '[]' : '""'}`).join('\n') + '\n---\n');
 		const path = normalizePath(`${this.folder()}/${kind}-${id.slice(0, 8).toLowerCase()}.md`);
 		if (!(this.app.vault.getAbstractFileByPath(this.folder()) instanceof TFolder)) await this.app.vault.createFolder(this.folder()).catch(() => {});
 		const file = await this.app.vault.create(path, text);
 		await this.app.workspace.getLeaf(false).openFile(file);
+	}
+
+	/** "Post type" with every kind of post, the drafts' own ticked when they share one. */
+	private addTypeMenu(menu: Menu, files: TFile[]): void {
+		const types = new Set(files.map(file => noteType(this.app.metadataCache.getFileCache(file)?.frontmatter?.type)));
+		const current = types.size === 1 ? [...types][0] : undefined;
+		menu.addItem(item => {
+			item.setTitle('Post type').setIcon('shapes');
+			// Submenus work in Obsidian but aren't in its published types; without them, ask in a list.
+			const submenu = (item as MenuItem & { setSubmenu?(): Menu }).setSubmenu?.();
+			if (!submenu) { item.onClick(() => new KindModal(this.app, kind => { void this.setType(files, kind); }).open()); return; }
+			for (const kind of KINDS) {
+				submenu.addItem(choice => choice.setTitle(kindName(kind)).setChecked(kind === current).onClick(() => { void this.setType(files, kind); }));
+			}
+		});
+	}
+
+	/** Changes drafts' type; the change syncs like any other edit to their properties. */
+	private async setType(files: TFile[], kind: string): Promise<void> {
+		for (const file of files) {
+			try {
+				// Typing Obsidian hasn't saved yet goes to the file first, since that is what changes.
+				const open = this.app.workspace.getLeavesOfType('markdown').map(leaf => leaf.view)
+					.find((view): view is MarkdownView => view instanceof MarkdownView && view.file?.path === file.path);
+				await open?.save();
+				await this.app.fileManager.processFrontMatter(file, (front: Record<string, unknown>) => changeType(front, kind));
+			} catch (error) {
+				new Notice(`Couldn’t change the type of “${file.basename}”. ${error instanceof Error ? error.message : String(error)}`, 10_000);
+			}
+		}
 	}
 
 	private async publishActive(): Promise<void> {
@@ -458,13 +499,15 @@ function mimeType(extension: string): string {
 	return types[extension.toLowerCase()] ?? 'application/octet-stream';
 }
 
+const kindName = (kind: string) => kind[0]!.toUpperCase() + kind.slice(1);
+
 class KindModal extends FuzzySuggestModal<string> {
 	constructor(app: App, private readonly choose: (kind: string) => void) {
 		super(app);
 		this.setPlaceholder('What kind of post?');
 	}
 	getItems(): string[] { return [...KINDS]; }
-	getItemText(item: string): string { return item[0]!.toUpperCase() + item.slice(1); }
+	getItemText(item: string): string { return kindName(item); }
 	onChooseItem(item: string): void { this.choose(item); }
 }
 

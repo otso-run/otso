@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as Automerge from '@automerge/automerge';
 import { applyFields, empty, readDoc } from '../src/doc';
-import { keepEdges, readNote, sameFields, updateNote, writeNote } from '../src/note';
+import { changeType, keepEdges, readNote, sameFields, updateNote, writeNote } from '../src/note';
 
 const ID = 'ABCDEF12-0000-4000-8000-000000000000';
 
@@ -44,6 +44,32 @@ describe('notes', () => {
 		expect(updated).toContain('title: "New"');
 		expect(updated).toContain('Due Date: 2026-12-20');
 		expect(readNote(updated).fields.title).toBe('New');
+	});
+});
+
+describe('changing the type', () => {
+	test('a kind that responds to an address gets a target to fill in, and keeps one it has', () => {
+		const front: Record<string, unknown> = { type: 'note', tags: ['a'], 'otso-id': ID };
+		changeType(front, 'reply');
+		expect(front).toEqual({ type: 'reply', target: '', tags: ['a'], 'otso-id': ID });
+		front.target = 'https://example.com/post';
+		changeType(front, 'bookmark');
+		expect(front.target).toBe('https://example.com/post');
+	});
+
+	test('an empty target goes with the type that needed it; a filled one stays', () => {
+		const empty: Record<string, unknown> = { type: 'reply', target: '' };
+		changeType(empty, 'note');
+		expect(empty).toEqual({ type: 'note' });
+		const filled: Record<string, unknown> = { type: 'reply', target: 'https://example.com/post' };
+		changeType(filled, 'note');
+		expect(filled).toEqual({ type: 'note', target: 'https://example.com/post' });
+	});
+
+	test('a note with no type yet gets one', () => {
+		const front: Record<string, unknown> = {};
+		changeType(front, 'article');
+		expect(front).toEqual({ type: 'article' });
 	});
 });
 

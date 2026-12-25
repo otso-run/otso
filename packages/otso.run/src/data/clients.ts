@@ -302,7 +302,7 @@ export const FEATURES: FeatureGroup[] = [
 			},
 			{
 				name: 'Change a draft’s type from the list',
-				has: posting('no', 'no', 'no', 'no', ['yes', 'drag it on the Base’s board'], ['yes', 'hold the draft']),
+				has: posting('no', 'no', 'no', 'no', ['yes', 'right-click the draft, or drag it on the Base’s board'], ['yes', 'hold the draft']),
 			},
 			{
 				name: 'Duplicate a draft',
