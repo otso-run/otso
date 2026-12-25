@@ -6,6 +6,7 @@ on:
     paths: ["packages/otso-android/**", ".github/workflows/android.yml"]
   pull_request:
     paths: ["packages/otso-android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
 
 jobs:
   build:
@@ -27,3 +28,58 @@ jobs:
           name: otso-android-debug
           path: packages/otso-android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+  # Every build of main becomes a GitHub release that Obtainium installs on Android devices (packages/otso-android/README.md).
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Holds the signing key, and only main can use it.
+    environment: android-release
+    permissions:
+      contents: write
+    env:
+      KEYSTORE_BASE64: ${{ secrets.OTSO_ANDROID_KEYSTORE_BASE64 }}
+    defaults:
+      run:
+        working-directory: packages/otso-android
+    steps:
+      - name: Check for the signing key
+        id: key
+        working-directory: .
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::OTSO_ANDROID_KEYSTORE_BASE64 isn't set, so this build isn't published."
+          fi
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.found
+      - uses: actions/setup-java@v4
+        if: steps.key.outputs.found
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.key.outputs.found
+      - name: Build the signed app
+        if: steps.key.outputs.found
+        env:
+          OTSO_ANDROID_KEYSTORE: ${{ runner.temp }}/otso-android.p12
+          OTSO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.OTSO_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$OTSO_ANDROID_KEYSTORE"
+          ./gradlew :app:assemblePreview -PotsoBuildNumber=${{ github.run_number }} --console=plain
+          rm "$OTSO_ANDROID_KEYSTORE"
+          version="$(jq -er '.elements[0].versionName' app/build/outputs/apk/preview/output-metadata.json)"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          mv app/build/outputs/apk/preview/app-preview.apk "$RUNNER_TEMP/otso-android-$version.apk"
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$RUNNER_TEMP/otso-android-$version.apk"
+      - name: Publish the release
+        if: steps.key.outputs.found
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "android-v$VERSION" "$RUNNER_TEMP/otso-android-$VERSION.apk" \
+            --target "$GITHUB_SHA" --title "Otso for Android $VERSION" --latest=false \
+            --notes "$(git log -1 --format=%s)"

@@ -5,6 +5,11 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// CI passes a rising build number, so each published build installs over the one before. Local builds stay at 2.
+val buildNumber = providers.gradleProperty("otsoBuildNumber").orNull?.toInt()
+// The key that signs published builds, a PKCS#12 file with the alias "otso". Without it, preview builds are unsigned.
+val previewKeystore = providers.environmentVariable("OTSO_ANDROID_KEYSTORE").orNull
+
 android {
     namespace = "run.otso.android"
     compileSdk = 36
@@ -13,18 +18,39 @@ android {
         applicationId = "run.otso.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = buildNumber ?: 2
+        versionName = if (buildNumber == null) "0.2" else "0.2.$buildNumber"
         // IndieAuth client ID: the page that describes the app, as on iOS.
         buildConfigField("String", "OTSO_CLIENT_ID", "\"${providers.gradleProperty("otsoClientId").getOrElse("https://www.otso.run/app/")}\"")
         // Otso's GitHub OAuth app for Drafts on GitHub (device flow, no secret). Pass -PotsoGitHubClientId= (empty) for token sign-in only.
         buildConfigField("String", "OTSO_GITHUB_CLIENT_ID", "\"${providers.gradleProperty("otsoGitHubClientId").getOrElse("Ov23liFMoaYNJoaP3dUF")}\"")
     }
 
+    signingConfigs {
+        if (previewKeystore != null) {
+            create("preview") {
+                storeFile = file(previewKeystore)
+                storeType = "PKCS12"
+                storePassword = providers.environmentVariable("OTSO_ANDROID_KEYSTORE_PASSWORD").get()
+                keyAlias = "otso"
+                keyPassword = storePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // What CI publishes from main for people to install: not debuggable, and not shrunk until R8 has been tried on a device.
+        create("preview") {
+            initWith(getByName("release"))
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("preview")
+            // Phones and tablets only, which leaves out a quarter of the download that is for emulators.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+            matchingFallbacks += "release"
         }
     }
 
