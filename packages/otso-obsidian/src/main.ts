@@ -116,6 +116,8 @@ export default class OtsoPlugin extends Plugin {
 		};
 		this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
 			if (file instanceof TFile && this.isDraft(file)) draftMenu(menu, file);
+			// "New post" on the drafts folder and the folders inside it.
+			if (file instanceof TFolder && this.holdsDrafts(file)) this.addKindMenu(menu, 'New post', 'square-pen', kind => { void this.newDraft(kind, file.path); });
 		}));
 		this.registerEvent(this.app.workspace.on('editor-menu', (menu, _editor, info) => {
 			if (info.file && this.isDraft(info.file)) draftMenu(menu, info.file);
@@ -197,6 +199,12 @@ export default class OtsoPlugin extends Plugin {
 
 	isDraft(file: TFile): boolean {
 		return this.engine ? this.engine.inFolder(file.path) : file.extension === 'md' && file.path.startsWith(this.folder() + '/');
+	}
+
+	/** The drafts folder, or a folder in it whose notes are drafts too (not the pictures' media folder). */
+	private holdsDrafts(folder: TFolder): boolean {
+		const root = this.folder();
+		return folder.path === root || (folder.path.startsWith(root + '/') && !folder.path.slice(root.length + 1).split('/').includes('media'));
 	}
 
 	private setStatus(text: string): void { this.status.setText(text ? `Otso: ${text}` : ''); }
@@ -389,15 +397,15 @@ export default class OtsoPlugin extends Plugin {
 
 	// Drafts and publishing
 
-	async newDraft(kind: string): Promise<void> {
+	async newDraft(kind: string, folder = this.folder()): Promise<void> {
 		const id = crypto.randomUUID().toUpperCase();
 		const meta: Record<string, never> = {};
 		let text = writeNote({ id, type: kind, title: '', body: '', meta });
 		// Empty properties to fill in, which Obsidian shows in the Properties panel.
 		const blanks = ['title', ...(TARGET_KINDS.has(kind) ? ['target'] : []), 'tags'];
 		text = text.replace(/\n---\n/, '\n' + blanks.map(key => `${key}: ${key === 'tags' ? '[]' : '""'}`).join('\n') + '\n---\n');
-		const path = normalizePath(`${this.folder()}/${kind}-${id.slice(0, 8).toLowerCase()}.md`);
-		if (!(this.app.vault.getAbstractFileByPath(this.folder()) instanceof TFolder)) await this.app.vault.createFolder(this.folder()).catch(() => {});
+		const path = normalizePath(`${folder}/${kind}-${id.slice(0, 8).toLowerCase()}.md`);
+		if (!(this.app.vault.getAbstractFileByPath(folder) instanceof TFolder)) await this.app.vault.createFolder(folder).catch(() => {});
 		const file = await this.app.vault.create(path, text);
 		await this.app.workspace.getLeaf(false).openFile(file);
 	}
@@ -406,13 +414,18 @@ export default class OtsoPlugin extends Plugin {
 	private addTypeMenu(menu: Menu, files: TFile[]): void {
 		const types = new Set(files.map(file => noteType(this.app.metadataCache.getFileCache(file)?.frontmatter?.type)));
 		const current = types.size === 1 ? [...types][0] : undefined;
+		this.addKindMenu(menu, 'Post type', 'shapes', kind => { void this.setType(files, kind); }, current);
+	}
+
+	/** A menu item that opens every kind of post, `current` ticked. */
+	private addKindMenu(menu: Menu, title: string, icon: string, choose: (kind: string) => void, current?: string): void {
 		menu.addItem(item => {
-			item.setTitle('Post type').setIcon('shapes');
+			item.setTitle(title).setIcon(icon);
 			// Submenus work in Obsidian but aren't in its published types; without them, ask in a list.
 			const submenu = (item as MenuItem & { setSubmenu?(): Menu }).setSubmenu?.();
-			if (!submenu) { item.onClick(() => new KindModal(this.app, kind => { void this.setType(files, kind); }).open()); return; }
+			if (!submenu) { item.onClick(() => new KindModal(this.app, choose).open()); return; }
 			for (const kind of KINDS) {
-				submenu.addItem(choice => choice.setTitle(kindName(kind)).setChecked(kind === current).onClick(() => { void this.setType(files, kind); }));
+				submenu.addItem(choice => choice.setTitle(kindName(kind)).setChecked(kind === current).onClick(() => choose(kind)));
 			}
 		});
 	}
