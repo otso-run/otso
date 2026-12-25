@@ -20,7 +20,8 @@ import org.automerge.Transaction
  *
  * The document holds `id`, `type`, `title` and `body` (both collaborative text, so two devices typing into the same
  * draft merge character by character), `meta` (every other front matter key, written as the Markdown file writes
- * them: `tags`, `syndicate-to`, `fields`, `legs`, `attachments` and so on), `created`, `modified` and `deleted`.
+ * them: `tags`, `syndicate-to`, `fields`, `legs`, `attachments` and so on), `created`, `modified`, `deleted` and, once
+ * the draft was moved in the person's own order, `position` ([DraftOrder]).
  * The edit baseline ([Draft.original]) and attachment bytes stay on the device.
  */
 object DraftDocs {
@@ -96,6 +97,8 @@ object DraftDocs {
             }
             if (tx.get(root, "created").orElse(null) == null) { tx.set(root, "created", NewValue.integer(now)); changed = true }
             if (changed) tx.set(root, "modified", NewValue.integer(now))
+            // Moving a draft in the list isn't an edit: when it last changed stays as it was.
+            draft.position?.let { if (it != position(tx)) { tx.set(root, "position", NewValue.f64(it)); changed = true } }
             if (changed) tx.commit() else tx.rollback()
         }
         return changed
@@ -141,6 +144,22 @@ object DraftDocs {
     fun modified(doc: Document): Long = number(doc.get(root, "modified").orElse(null)) ?: 0
     /** When the draft was first written to its document, in milliseconds since 1970, or 0. */
     fun created(doc: Document): Long = number(doc.get(root, "created").orElse(null)) ?: 0
+
+    /** Where the draft is in the person's own order ([DraftOrder]): where it was moved to, else when it was made. */
+    fun position(doc: org.automerge.Read): Double? = decimal(doc.get(root, "position").orElse(null))
+        ?: decimal(doc.get(root, "created").orElse(null))?.takeIf { it > 0 }
+
+    /** Whether the draft was ever moved: it has a position of its own, not just the time it was made. */
+    fun isPlaced(doc: org.automerge.Read): Boolean = decimal(doc.get(root, "position").orElse(null)) != null
+
+    /** Moves the draft in the person's own order. That isn't an edit, so when it last changed stays as it was. */
+    fun place(doc: Document, position: Double) {
+        if (isEmpty(doc) || position(doc) == position) return
+        doc.startTransaction().use { tx ->
+            tx.set(root, "position", NewValue.f64(position))
+            tx.commit()
+        }
+    }
 
     /** What a draft holds, apart from its id and when it was saved: two copies with the same fingerprint are the same draft. */
     fun fingerprint(draft: Draft): String {
@@ -200,6 +219,7 @@ object DraftDocs {
             original = local?.original,
             accountURL = value("site").ifEmpty { null },
             modified = modified(doc).takeIf { it > 0 } ?: local?.modified ?: System.currentTimeMillis(),
+            position = position(doc) ?: local?.position,
         )
         return draft
     }
@@ -366,6 +386,12 @@ object DraftDocs {
         is AmValue.Int -> value.value
         is AmValue.UInt -> value.value
         is AmValue.F64 -> value.value.toLong()
+        else -> null
+    }
+    private fun decimal(value: AmValue?): Double? = when (value) {
+        is AmValue.F64 -> value.value
+        is AmValue.Int -> value.value.toDouble()
+        is AmValue.UInt -> value.value.toDouble()
         else -> null
     }
     private fun text(value: JsonElement?): String? = (value as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content

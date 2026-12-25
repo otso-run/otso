@@ -126,7 +126,12 @@ data class Draft(
     val accountURL: String? = null,
     /** Milliseconds since 1970. */
     val modified: Long = System.currentTimeMillis(),
+    /** Where the draft is in the person's own order (see [DraftOrder]), or null until that is known. */
+    val position: Double? = null,
 ) {
+    /** The position to order by. A draft that never had one goes by when it last changed. */
+    val place: Double get() = position ?: modified.toDouble()
+
     fun field(name: String): String = fields[name].orEmpty()
     fun withField(name: String, value: String?): Draft = copy(fields = if (value == null) fields - name else fields + (name to value))
 

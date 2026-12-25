@@ -13,6 +13,9 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,10 +25,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
@@ -39,6 +46,7 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SortByAlpha
@@ -49,6 +57,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -76,6 +87,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -94,13 +106,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import run.otso.core.Draft
+import run.otso.core.DraftOrder
 import run.otso.core.DraftSort
 import run.otso.core.Post
+import run.otso.core.Tags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -123,8 +138,18 @@ fun HomeScreen(store: AppStore, openSettings: () -> Unit, openArchive: (() -> Un
     var dragged by remember { mutableStateOf<String?>(null) }
     var shift by remember { mutableFloatStateOf(0f) }
     var moving by remember { mutableStateOf<List<String>?>(null) }
+    // The tags picked to filter by; one that no draft has any more is let go.
+    var pickedTags by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val draftTags = remember(store.drafts) { Tags.used(emptyList(), store.drafts) }
+    val filter = remember(store.drafts, pickedTags) { Tags.active(pickedTags.toSet(), draftTags) }
+    var tagging by remember { mutableStateOf<Draft?>(null) }
+    val arranged = remember(store.drafts, store.draftSort) { DraftOrder.arrange(store.drafts, store.draftSort) }
+    val matching = arranged.filter { (search.isEmpty() || it.displayTitle.contains(search, ignoreCase = true)) && Tags.matches(it.tagList, filter) }
+    val drafts = moving?.let { ids -> val byId = store.drafts.associateBy { it.id }; ids.mapNotNull(byId::get) } ?: matching
+    // The gesture below outlives the row it began on, so it reads the list as it is now.
+    val shown by rememberUpdatedState(matching)
     fun lift(id: String) {
-        dragged = id; shift = 0f; moving = store.draftOrder.arrange(store.drafts).map { it.id }
+        dragged = id; shift = 0f; moving = shown.map { it.id }
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
     }
     // Past half of the next row, the dragged draft takes that row's place.
@@ -144,14 +169,15 @@ fun HomeScreen(store: AppStore, openSettings: () -> Unit, openArchive: (() -> Un
         moving = ids
     }
     fun drop() {
-        moving?.let { ids -> if (ids != store.draftOrder.arrange(store.drafts).map { it.id }) store.reorderDrafts(store.draftOrder.placing(ids)) }
+        val id = dragged
+        val ids = moving
+        if (id != null && ids != null && ids != shown.map { it.id }) {
+            val at = ids.indexOf(id)
+            store.moveDraft(id, above = ids.getOrNull(at - 1), below = ids.getOrNull(at + 1))
+        }
         dragged = null; moving = null; shift = 0f
     }
 
-    val arranged = remember(store.drafts, store.draftOrder, moving) {
-        moving?.let { ids -> val byId = store.drafts.associateBy { it.id }; ids.mapNotNull(byId::get) } ?: store.draftOrder.arrange(store.drafts)
-    }
-    val drafts = arranged.filter { search.isEmpty() || it.displayTitle.contains(search, ignoreCase = true) }
     val hidden = store.preferences.hiddenKinds.toSet()
     val posts = store.library.search(search).filter { it.kind !in hidden }
 
@@ -201,15 +227,20 @@ fun HomeScreen(store: AppStore, openSettings: () -> Unit, openArchive: (() -> Un
             modifier = Modifier.padding(padding).fillMaxSize(),
         ) {
             LazyColumn(Modifier.fillMaxSize(), state = list) {
-                if (drafts.isNotEmpty()) {
+                if (drafts.isNotEmpty() || filter.isNotEmpty()) {
                     item(key = "drafts-header") { DraftsHeader(store) }
+                    if (draftTags.isNotEmpty()) item(key = "drafts-tags") {
+                        TagFilter(draftTags, filter) { tag -> pickedTags = if (tag in filter) (filter - tag).toList() else (filter + tag).toList() }
+                    }
+                    if (drafts.isEmpty()) item(key = "drafts-none") {
+                        Text("No drafts match these tags.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+                    }
                     items(drafts, key = { "draft-" + it.id }) { draft ->
                         val lifted = dragged == draft.id
                         DraftRow(
                             draft, onOpen = { store.open(draft) }, onDelete = { store.remove(draft) },
-                            onMoveToTop = { store.reorderDrafts(store.draftOrder.movingToTop(draft.id, store.drafts)) },
-                            // A search shows only some drafts, so there is no whole order to drag within.
-                            handle = if (store.draftOrder.sort != DraftSort.CUSTOM || search.isNotEmpty()) null else Modifier.pointerInput(draft.id) {
+                            onMoveToTop = { store.moveDraftToTop(draft.id) }, onTags = { tagging = draft },
+                            handle = if (store.draftSort != DraftSort.CUSTOM) null else Modifier.pointerInput(draft.id) {
                                 detectDragGestures(
                                     onDragStart = { lift(draft.id) },
                                     onDrag = { change, amount -> change.consume(); drag(amount.y) },
@@ -235,7 +266,7 @@ fun HomeScreen(store: AppStore, openSettings: () -> Unit, openArchive: (() -> Un
                 }
                 item { Spacer(Modifier.height(96.dp)) }
             }
-            EmptyState(store, drafts.isEmpty() && posts.isEmpty(), search)
+            EmptyState(store, drafts.isEmpty() && filter.isEmpty() && posts.isEmpty(), search)
         }
     }
 
@@ -256,6 +287,12 @@ fun HomeScreen(store: AppStore, openSettings: () -> Unit, openArchive: (() -> Un
             confirmButton = { TextButton(onClick = { deleting = null; store.delete(post) }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
+    }
+    tagging?.let { draft ->
+        TagsDialog(draft, known = remember(store.drafts, store.library) { Tags.used(store.library.posts, store.drafts) }, onDismiss = { tagging = null }) { tags ->
+            tagging = null
+            store.setTags(draft.id, tags)
+        }
     }
     if (askingForUrl) UrlDialog("Edit Post", "Edit", onDismiss = { askingForUrl = false }) { askingForUrl = false; store.edit(it) }
 }
@@ -301,7 +338,7 @@ private val DraftSort.icon get() = when (this) {
 @Composable
 private fun DraftsHeader(store: AppStore) {
     var menu by remember { mutableStateOf(false) }
-    val current = store.draftOrder.sort
+    val current = store.draftSort
     Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         Box(Modifier.alignByBaseline()) { SectionHeader("Drafts") }
         Box(Modifier.alignByBaseline()) {
@@ -315,12 +352,59 @@ private fun DraftsHeader(store: AppStore) {
                     DropdownMenuItem(
                         text = { Text(sort.title) }, leadingIcon = { Icon(sort.icon, null) },
                         trailingIcon = if (sort == current) ({ Icon(Icons.Outlined.Check, "Selected") }) else null,
-                        onClick = { menu = false; store.reorderDrafts(store.draftOrder.copy(sort = sort)) },
+                        onClick = { menu = false; store.sortDrafts(sort) },
                     )
                 }
             }
         }
     }
+}
+
+/** The tags drafts have, most used first. Tap some to list only the drafts with all of them. */
+@Composable
+private fun TagFilter(tags: List<String>, picked: Set<String>, onTap: (String) -> Unit) {
+    LazyRow(Modifier.fillMaxWidth().testTag("filter-drafts"), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(tags, key = { it.lowercase() }) { tag ->
+            val on = picked.any { it.equals(tag, ignoreCase = true) }
+            FilterChip(selected = on, onClick = { onTap(picked.firstOrNull { it.equals(tag, ignoreCase = true) } ?: tag) }, label = { Text(tag) },
+                leadingIcon = if (on) ({ Icon(Icons.Outlined.Check, null, Modifier.size(18.dp)) }) else null)
+        }
+    }
+}
+
+/** A draft's tags: tap one to take it off, tap a suggestion or type to add one. [known] are the tags used elsewhere. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TagsDialog(draft: Draft, known: List<String>, onDismiss: () -> Unit, onDone: (String) -> Unit) {
+    var tags by remember { mutableStateOf(draft.tags) }
+    var input by remember { mutableStateOf("") }
+    val list = remember(tags) { draft.copy(tags = tags).tagList }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Tags") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(draft.displayTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (list.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (tag in list) InputChip(selected = true, onClick = { tags = Tags.remove(tags, tag) }, label = { Text(tag) },
+                        trailingIcon = { Icon(Icons.Outlined.Close, "Remove $tag", Modifier.size(16.dp)) })
+                }
+                OutlinedTextField(
+                    input, { value -> if (value.endsWith(",")) { tags = Tags.add(tags, value); input = "" } else input = value },
+                    singleLine = true, label = { Text("Add Tag") }, modifier = Modifier.fillMaxWidth().testTag("draft-tags"),
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { tags = Tags.add(tags, input); input = "" }),
+                )
+                val suggestions = Tags.suggestions(input, tags, emptyList(), known)
+                if (suggestions.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (tag in suggestions) SuggestionChip(onClick = { tags = Tags.add(tags, tag); input = "" }, label = { Text(tag) })
+                }
+            }
+        },
+        // A tag still in the field counts too.
+        confirmButton = { TextButton(onClick = { onDone(Tags.add(tags, input)) }) { Text("Done") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** Tap for the first post type. Touch and hold for every other kind of post. */
@@ -354,14 +438,14 @@ private fun ComposeButton(store: AppStore, onEditPost: () -> Unit) {
 /** [handle] takes the drags that move the draft, or is null when drafts aren't in the person's own order. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DraftRow(draft: Draft, onOpen: () -> Unit, onDelete: () -> Unit, onMoveToTop: () -> Unit, handle: Modifier?, modifier: Modifier = Modifier) {
+private fun DraftRow(draft: Draft, onOpen: () -> Unit, onDelete: () -> Unit, onMoveToTop: () -> Unit, onTags: () -> Unit, handle: Modifier?, modifier: Modifier = Modifier) {
     val dismiss = rememberSwipeToDismissBoxState(confirmValueChange = { if (it == SwipeToDismissBoxValue.EndToStart) { onDelete(); true } else false })
     var menu by remember { mutableStateOf(false) }
     SwipeToDismissBox(dismiss, enableDismissFromStartToEnd = false, backgroundContent = { DeleteBackground() }, modifier = modifier) {
         Box {
             Row(Modifier.background(MaterialTheme.colorScheme.surface), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    Row(draft.kind.icon, draft.displayTitle, relative(draft.modified), null,
+                    Row(draft.kind.icon, draft.displayTitle, (listOf(relative(draft.modified)) + draft.tagList.map { "#$it" }).joinToString(" "), null,
                         photo = draft.attachments.firstOrNull { !it.isAudio }?.let { Thumbnail.of(it) }, loading = false,
                         onClick = onOpen, onLongClick = { menu = true })
                 }
@@ -374,6 +458,7 @@ private fun DraftRow(draft: Draft, onOpen: () -> Unit, onDelete: () -> Unit, onM
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Move to Top") }, leadingIcon = { Icon(Icons.Outlined.VerticalAlignTop, null) }, onClick = { menu = false; onMoveToTop() })
+                DropdownMenuItem(text = { Text("Tags…") }, leadingIcon = { Icon(Icons.Outlined.Sell, null) }, onClick = { menu = false; onTags() })
                 DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(Icons.Outlined.Delete, null) }, onClick = { menu = false; onDelete() })
             }
         }
