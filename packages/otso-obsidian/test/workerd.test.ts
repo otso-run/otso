@@ -94,7 +94,7 @@ describe('against the hub in workerd', () => {
 
 		await b.engine.syncAll();
 		const path = b.state.paths[id]!;
-		expect(path).toBe(`Drafts/hello-${id.slice(0, 8).toLowerCase()}.md`);
+		expect(path).toBe(`Drafts/hello.md`);
 		expect(readNote(b.notes.files.get(path)!).fields.body).toBe('First words.');
 
 		await a.engine.openLive('Drafts/hello.md');
