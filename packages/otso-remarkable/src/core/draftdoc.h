@@ -69,10 +69,10 @@ private:
 namespace DraftDocs {
 // The front matter keys a draft writes besides type and title, as DraftExport::markdown writes them.
 QJsonObject meta(const Draft &d);
-// {"id", "type", "title", "body", "meta"}: what goes into the document.
+// {"id", "type", "title", "body", "meta"}, and "position" when it has one: what goes into the document.
 QJsonObject json(const Draft &d);
 // Two drafts that would write the same document.
 bool same(const Draft &a, const Draft &b);
-// What a draft holds, apart from its id: two copies with the same fingerprint are the same draft.
+// What a draft holds, apart from its id and its place in the list: two copies with the same fingerprint are the same draft.
 QJsonObject fingerprint(const Draft &d);
 }

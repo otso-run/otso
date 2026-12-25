@@ -45,7 +45,7 @@ Page {
     // Keyboard: Up and Down choose a row (marked with a bar at its left), Return opens it.
     property int selected: -1
     readonly property var rows: root.showingPosts ? postRows : draftRows
-    Connections { target: App; function onDraftsChanged() { if (root.selected >= draftRows.count) root.selected = draftRows.count - 1 } }
+    Connections { target: App; function onDraftsChanged() { root.dragging = -1; root.gap = -1; if (root.selected >= draftRows.count) root.selected = draftRows.count - 1 } }
     function select(i) {
         if (rows.count === 0) return
         root.selected = Math.max(0, Math.min(rows.count - 1, i))
@@ -73,6 +73,7 @@ Page {
     Keys.onReturnPressed: (e) => { e.accepted = root.openSelected() }
     Keys.onEnterPressed: (e) => { e.accepted = root.openSelected() }
 
+    Timer { id: edge; interval: 700 }   // between the list's steps while a draft is dragged past its edge
     Timer { id: marksLater; interval: 50; onTriggered: root.updateMarks() }
     Connections { target: App; function onLibraryChanged() { marksLater.restart() } function onDraftsChanged() { marksLater.restart() } }
     Component.onCompleted: marksLater.restart()
@@ -92,7 +93,32 @@ Page {
     }
     function searchFor(t) { root.searching = true; search.text = t; root.runSearch(t) }
     function closeSearch() { searchDelay.stop(); search.text = ""; App.query = ""; App.draftQuery = ""; root.searching = false }
-    onShowingPostsChanged: { actionsFor = ""; selected = -1; if (search.text !== "") runSearch(search.text); marksLater.restart() }
+    // How the drafts are ordered and which tags they must have: a panel under the tabs, opened by its icon.
+    property string panel: ""   // "", "sort" or "tags"
+    readonly property bool ownOrder: App.draftSort === "custom" && !root.showingPosts
+    // The draft being dragged by its handle, and the gap it would go in (0 is above the first row). Only the line
+    // that marks the gap is drawn while it moves, so the e-ink redraws a strip and not the list.
+    property int dragging: -1
+    property int gap: -1
+    function gapAt(y) {   // y in the rows' column
+        let n = 0
+        for (let i = 0; i < draftRows.count; i++) { const it = draftRows.itemAt(i); if (it && y > it.y + it.height / 2) n = i + 1 }
+        return n
+    }
+    // Moves the draft in row `from` to gap `to`, between the rows on either side of it as the list shows them.
+    function moveRow(from, to) {
+        if (from < 0 || to < 0 || to === from || to === from + 1 || to > App.drafts.length) return false
+        const list = App.drafts, above = to > 0 ? list[to - 1].id : "", below = to < list.length ? list[to].id : ""
+        App.moveDraft(list[from].id, above, below)
+        return true
+    }
+    function moveSelected(by) {
+        const i = root.selected
+        if (root.ownOrder && i >= 0 && root.moveRow(i, by < 0 ? i - 1 : i + 2)) root.select(i + by)
+    }
+    Shortcut { sequences: ["Ctrl+Up", "Alt+Up"]; onActivated: root.moveSelected(-1) }
+    Shortcut { sequences: ["Ctrl+Down", "Alt+Down"]; onActivated: root.moveSelected(1) }
+    onShowingPostsChanged: { panel = ""; actionsFor = ""; selected = -1; if (search.text !== "") runSearch(search.text); marksLater.restart() }
     Shortcut { sequences: ["Ctrl+F", "Alt+F"]; onActivated: root.openSearch() }
     Shortcut { sequences: ["Ctrl+R", "Alt+R"]; onActivated: App.sync() }
     Timer { id: searchDelay; interval: 350; property string text; onTriggered: root.runSearch(text) }
@@ -122,7 +148,7 @@ Page {
     }
 
     // Two views: drafts on the tablet (the default) and all posts on the site.
-    property string actionsFor: ""   // the draft whose Duplicate and Delete are showing (after a long press)
+    property string actionsFor: ""   // the draft whose actions are showing (after a long press)
     Shortcut { sequence: "Esc"; enabled: root.actionsFor !== ""; onActivated: root.actionsFor = "" }
     readonly property bool showingPosts: root.nav ? root.nav.homeView === "posts" : false
     Item {
@@ -153,7 +179,7 @@ Page {
             id: search
             visible: root.searching
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - 2 * Theme.tap - Theme.gap
+            width: parent.width - (root.showingPosts ? 2 : 4) * Theme.tap - Theme.gap
             placeholder: root.showingPosts ? Theme.keys("Search all posts") : "Search drafts"
             onAccepted: { searchDelay.stop(); root.runSearch(input.text) }
             // Search once typing pauses, not on every key.
@@ -169,39 +195,80 @@ Page {
                   name: App.hub.isOn ? "Sync drafts with the hub" : "Sync drafts with GitHub"
                   small: true; enabled: !(App.hub.isOn ? App.hub.busy : App.github.busy)
                   onClicked: App.hub.isOn ? App.hub.syncNow() : App.github.syncNow() }
+            Btn { visible: !root.showingPosts; icon: "sort"; name: "Sort drafts"; small: true
+                  onClicked: root.panel = root.panel === "sort" ? "" : "sort" }
+            Btn { visible: !root.showingPosts; icon: "tag"; name: "Filter drafts by tag"; small: true
+                  onClicked: root.panel = root.panel === "tags" ? "" : "tags" }
             Btn { icon: "search"; name: "Search"; small: true; onClicked: root.searching ? root.runSearch(search.text) : root.openSearch() }
         }
     }
     Shortcut { sequences: ["Ctrl+1", "Alt+1"]; onActivated: root.nav.homeView = "drafts" }
     Shortcut { sequences: ["Ctrl+2", "Alt+2"]; onActivated: root.nav.homeView = "posts" }
 
+    Choice {
+        visible: App.signedIn && !root.showingPosts && root.panel === "sort"
+        width: parent.width
+        spacing: 0
+        options: [{ key: "updated", title: "Newest first" }, { key: "alphabetical", title: "Title, A to Z" }, { key: "custom", title: "Your own order" }]
+        current: App.draftSort
+        onChosen: (key) => { root.selected = -1; App.draftSort = key }
+    }
+    Text {
+        visible: App.signedIn && root.ownOrder && root.panel === "sort"
+        width: parent.width; wrapMode: Text.Wrap
+        text: Theme.keys("Drag a draft by its handle, or choose one with the arrow keys and press Ctrl+↑ or ↓. The order is the same on all your devices.")
+        font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
+    }
+    // Drafts must have every tag picked here. While any is picked the tags stay in view.
+    Flow {
+        visible: App.signedIn && !root.showingPosts && (root.panel === "tags" || App.draftFilter.length > 0)
+        width: parent.width
+        spacing: 12
+        Text {
+            visible: App.draftTags.length === 0
+            text: "No tags yet. Hold a draft to add some."
+            font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
+        }
+        Repeater {
+            model: root.panel === "tags" ? App.draftTags : App.draftFilter
+            Btn { text: modelData; small: true; checked: App.draftFilter.indexOf(modelData) >= 0; onClicked: App.toggleDraftFilter(modelData) }
+        }
+        Btn { visible: App.draftFilter.length > 0; text: "✕ Clear"; name: "Clear the tag filter"; small: true; onClicked: App.clearDraftFilter() }
+    }
+
     // Drafts kept on the tablet, and posts waiting in the queue.
     Column {
+        id: draftList
         width: parent.width
         spacing: 10
         visible: App.signedIn && !root.showingPosts
         Text {
             visible: App.drafts.length === 0
-            text: App.draftQuery ? "No drafts match." : "No drafts. Anything you start and don't publish waits here."
+            text: App.draftQuery || App.draftFilter.length > 0 ? "No drafts match." : "No drafts. Anything you start and don't publish waits here."
             font.family: Theme.sans; font.pixelSize: Theme.body; color: Theme.faint
         }
         Repeater {
             id: draftRows
             model: App.drafts
-            Row {
+            Column {
                 readonly property string month: modelData.month
                 width: parent.width
-                spacing: Theme.gap
                 // Like a post row: the words, then a faint line with the type and time.
                 Item {
-                    width: parent.width - (acts.visible ? acts.width + Theme.gap : 0)
+                    width: parent.width
                     height: dcol.implicitHeight + 28
-                    Rectangle { visible: root.selected === index && !root.showingPosts; y: 10; width: 6; height: parent.height - 20; color: Theme.ink }
+                    // Where the dragged draft would go: a thick line in the gap above this row, or under the last one.
+                    Rectangle {
+                        visible: root.dragging >= 0 && (root.gap === index || (root.gap === index + 1 && index === draftRows.count - 1))
+                        y: root.gap === index ? -8 : parent.height + 2
+                        z: 2; width: parent.width; height: 6; color: Theme.ink
+                    }
+                    Rectangle { visible: (root.selected === index || root.dragging === index) && !root.showingPosts; y: 10; width: 6; height: parent.height - 20; color: Theme.ink }
                     Column {
                         id: dcol
                         y: 14
-                        x: root.selected === index ? 20 : 0
-                        width: parent.width - x
+                        x: root.selected === index || root.dragging === index ? 20 : 0
+                        width: parent.width - x - (handle.visible ? handle.width : 0)
                         spacing: 4
                         Text {
                             width: parent.width
@@ -222,11 +289,12 @@ Page {
                             width: parent.width
                             elide: Text.ElideRight
                             text: (modelData.editing ? "Editing a post" : modelData.kindTitle) + " · " + modelData.date
+                                  + (modelData.tags !== "" ? " · " + modelData.tags : "")
                             font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
                         }
                     }
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.parent.width; height: 1; color: Theme.rule }
-                    // A tap opens the draft; a long press shows Duplicate and Delete for it.
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.rule }
+                    // A tap opens the draft; a long press shows what else can be done with it.
                     MouseArea {
                         anchors.fill: parent
                         onClicked: {
@@ -235,12 +303,46 @@ Page {
                         }
                         onPressAndHold: root.actionsFor = modelData.id
                     }
+                    // In the person's own order, a handle to drag the draft by.
+                    Item {
+                        id: handle
+                        visible: root.ownOrder
+                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        width: Theme.tap; height: Math.min(parent.height, Theme.tap)
+                        Image { anchors.centerIn: parent; width: 44; height: 44; source: "qrc:/icons/grip.png"; sourceSize: Qt.size(96, 96); smooth: true; mipmap: true }
+                        MouseArea {
+                            anchors.fill: parent
+                            preventStealing: true
+                            onPressed: { root.actionsFor = ""; root.gap = index; root.dragging = index }
+                            onPositionChanged: (m) => {
+                                const at = mapToItem(draftList, 0, m.y).y
+                                root.gap = root.gapAt(at)
+                                // Near the top or bottom of the screen the list moves on, a third of a screen at a time.
+                                const f = root.flick, y = mapToItem(f, 0, m.y).y
+                                if (!edge.running && y < 60 && f.contentY > 0) { f.contentY = Math.max(0, f.contentY - f.height / 3); edge.start() }
+                                else if (!edge.running && y > f.height - 60 && f.contentY < f.contentHeight - f.height) {
+                                    f.contentY = Math.min(f.contentHeight - f.height, f.contentY + f.height / 3); edge.start()
+                                }
+                            }
+                            onReleased: { const from = root.dragging, to = root.gap; root.dragging = -1; root.gap = -1; root.moveRow(from, to) }
+                            onCanceled: { root.dragging = -1; root.gap = -1 }
+                        }
+                    }
                 }
-                Row {
+                Flow {
                     id: acts
                     visible: root.actionsFor === modelData.id
-                    spacing: 8
-                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width
+                    topPadding: 8
+                    spacing: 32
+                    Btn {
+                        icon: "tag"; text: "Tags"; small: true
+                        onClicked: { root.actionsFor = ""; root.nav.show("Tags", modelData.id) }
+                    }
+                    Btn {
+                        icon: "top"; text: "Move to top"; small: true
+                        onClicked: { root.actionsFor = ""; root.selected = -1; App.moveDraftToTop(modelData.id) }
+                    }
                     Btn {
                         icon: "copy"; text: "Duplicate"; small: true
                         onClicked: { App.duplicateDraft(modelData.id); root.actionsFor = "" }
