@@ -98,6 +98,11 @@ OTSO_DATA_DIR=/tmp/otso-demo OTSO_ALLOW_LOCAL_HTTP=1 build/otso
 
 Set `OTSO_SHOTS=<folder>` as well to save a screenshot of each screen and quit.
 
+## Versions and release notes
+
+The newest version in `release-notes.md` is the app's version, and its list opens once on the tablet after an update.
+A change people will notice starts a new version there, with a line saying what's new.
+
 ## Files on the tablet
 
 Everything lives in `~/.local/share/otso-remarkable` (`OTSO_DATA_DIR` overrides it): `account.json`

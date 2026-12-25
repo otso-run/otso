@@ -82,6 +82,7 @@ class AppController : public QObject {
     // Where the cursor is in the open draft's text, to put it back after a reload.
     Q_PROPERTY(int caret MEMBER m_caret)
     Q_PROPERTY(QString version READ version CONSTANT)
+    Q_PROPERTY(QString builtAt READ builtAt NOTIFY prefsChanged)
     Q_PROPERTY(bool onTablet READ onTablet CONSTANT)
 
 public:
@@ -144,6 +145,7 @@ public:
     int rotation() const;
     bool portrait() const;
     QString version() const;
+    QString builtAt() const;   // when this build was made, in the chosen time zone
     bool onTablet() const;
 
     // Sign-in
@@ -238,6 +240,9 @@ public:
     Q_INVOKABLE void typeKey(int key, const QString &text);
     static constexpr int kReloadCode = 75;
     // For screenshots on a computer: OTSO_SHOTS names a folder, and the interface walks through its screens.
+    // This version's release notes: `unseen`, only if they haven't been read yet (with any versions skipped since).
+    Q_INVOKABLE QVariantList releaseNotes(bool unseen) const;
+    Q_INVOKABLE void releaseNotesSeen();
     Q_INVOKABLE QString shotsDir() const { return qEnvironmentVariable("OTSO_SHOTS"); }
     // A typing benchmark on a computer (OTSO_TYPEBENCH=1): the composer opens with a long note and
     // main.cpp types into it, logging the same timings as on the tablet.

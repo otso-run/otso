@@ -24,6 +24,7 @@ Window {
             load()
         }
         function leave() { page.leave() }   // back to the reMarkable interface
+        function whatsNew() { whatsNew.open(App.releaseNotes(false)) }
         function home() { stack = ["Home"]; args = [null]; load() }
         function load() {
             // With full refresh on, the black frame is drawn first and the screen loads just after.
@@ -86,7 +87,9 @@ Window {
             ["wifi", function () { nav.home(); nav.show("Wifi") }],
             ["wifi-join", function () { loader.item.picked = "Cafe 42" }],
             ["settings", function () { nav.home(); nav.show("Settings") }],
-            ["signin", function () { nav.home(); nav.show("SignIn") }],
+            ["settings-end", function () { const f = loader.item.flick; f.contentY = f.contentHeight - f.height }],
+            ["whats-new", function () { nav.home(); nav.whatsNew() }],
+            ["signin", function () { whatsNew.close(); nav.home(); nav.show("SignIn") }],
             ["composer-focus", function () { nav.home(); App.newDraft("note"); App.setField("content", "Only the words, nothing else on the page."); nav.show("Composer"); Qt.callLater(function () { loader.item.toggleFocus() }) }],
             ["home-more", function () { nav.homeView = "drafts"; nav.home(); loader.item.choosing = true }],
             ["home-search", function () { nav.homeView = "posts"; nav.home(); loader.item.searchFor("quiet") }],
@@ -118,6 +121,8 @@ Window {
         else if (App.resumeDraft()) { nav.stack = ["Home", "Composer"]; nav.args = [null, null] }   // back where you were before a sleep
         if (App.tablet.coverClosed) stillClosed.start()
         nav.load()
+        // A new version's release notes, the first time it's opened.
+        if (App.shotsDir() === "" && !App.typeBench()) whatsNew.open(App.releaseNotes(true))
     }
     Connections {
         target: App
@@ -135,7 +140,7 @@ Window {
             id: loader
             anchors { top: parent.top; left: parent.left; right: parent.right; bottom: status.top }
             focus: true
-            onLoaded: item.forceActiveFocus()
+            onLoaded: if (!whatsNew.visible) item.forceActiveFocus()
         }
 
         // A refresh mode for everything else (Settings > Screen): "default" leaves reMarkable's own choice.
@@ -167,7 +172,7 @@ Window {
             Component.onCompleted: follow()
             Connections { target: win; function onActiveFocusItemChanged() { keyboard.follow() } }
             property bool dismissed: false
-            readonly property bool up: focused !== null && !dismissed && !App.tablet.keyboard && !shortcuts.visible
+            readonly property bool up: focused !== null && !dismissed && !App.tablet.keyboard && !shortcuts.visible && !whatsNew.visible
             editor: focused
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
             visible: up
@@ -300,6 +305,9 @@ Window {
             MouseArea { anchors.fill: parent; onClicked: shortcuts.toggle() }
         }
 
+        // The release notes: Esc, Return or OK closes them.
+        WhatsNew { id: whatsNew; anchors.fill: parent; z: 97; onClosed: { clearFlash.refresh(); if (loader.item) loader.item.forceActiveFocus() } }
+
         // Sleep and power off. The reMarkable interface is stopped while Otso is open, so Otso
         // answers the power button: one press sleeps, holding it for two seconds turns the tablet off.
         Rectangle {
@@ -371,6 +379,7 @@ Window {
     // Keyboard shortcuts that work everywhere. Ctrl+Q reloads and Ctrl+Shift+Q quits (handled in C++ so it works inside text fields too).
     Shortcut { sequences: ["Escape", "Ctrl+W", "Alt+W", "Ctrl+["]; onActivated: {
             if (shortcuts.visible) shortcuts.toggle()
+            else if (whatsNew.visible) whatsNew.close()
             else if (loader.item && loader.item.focusMode === true) loader.item.toggleFocus()   // Esc leaves focus mode first
             else nav.back()
         } }

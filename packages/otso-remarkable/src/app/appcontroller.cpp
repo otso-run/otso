@@ -1,4 +1,6 @@
 #include "appcontroller.h"
+#include "buildtime.h"
+#include "releasenotes.h"
 #include <sys/stat.h>
 #include <QFileSystemWatcher>
 #include "textboost.h"
@@ -156,6 +158,24 @@ void AppController::noteKeyboard() {
     m_store.writeJson("ui.json", ui);
 }
 QString AppController::version() const { return QStringLiteral(OTSO_VERSION " (" OTSO_BUILD ")"); }
+QString AppController::builtAt() const {
+    return QLocale().toString(QDateTime::fromSecsSinceEpoch(OTSO_BUILT_AT, m_zone), "MMM d, yyyy, h:mm ap");
+}
+QVariantList AppController::releaseNotes(bool unseen) const {
+    QFile f(":/release-notes.md");
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const QString seen = unseen ? m_store.readJson("ui.json")["notesSeen"].toString() : QString();
+    QVariantList out;
+    for (const ReleaseNotes &n : ReleaseNotes::unseen(ReleaseNotes::parse(QString::fromUtf8(f.readAll())), OTSO_VERSION, seen))
+        out << QVariantMap{{"version", n.version}, {"items", n.items}};
+    return out;
+}
+void AppController::releaseNotesSeen() {
+    QJsonObject ui = m_store.readJson("ui.json");
+    if (ui["notesSeen"].toString() == OTSO_VERSION) return;
+    ui["notesSeen"] = OTSO_VERSION;
+    m_store.writeJson("ui.json", ui);
+}
 bool AppController::onTablet() const { return QFile::exists("/usr/bin/xochitl") || qEnvironmentVariableIsSet("OTSO_TABLET"); }
 
 void AppController::log(const QString &line) {

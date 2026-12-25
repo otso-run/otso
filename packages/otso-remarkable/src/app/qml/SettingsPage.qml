@@ -195,5 +195,8 @@ Page {
         text: Theme.keys("Ctrl+N new note · Ctrl+Enter publish · Ctrl+S save draft · Ctrl+D details · Ctrl+P draw · Ctrl+F search · Ctrl+R refresh · Esc or Ctrl+W back · Ctrl+H home · Page Up/Down · Ctrl+Q reload · Ctrl+Shift+Q back to reMarkable")
         font.family: Theme.sans; font.pixelSize: Theme.small
     }
-    Text { text: "Otso for reMarkable " + App.version; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
+
+    Rectangle { width: parent.width; height: 1; color: Theme.rule }
+    Btn { small: true; text: "What's new"; onClicked: root.nav.whatsNew() }
+    Text { text: "Otso for reMarkable " + App.version + "\nBuilt " + App.builtAt; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
 }
