@@ -8,6 +8,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Changed
 
+- Drafts in Otso for Obsidian have readable file names, without the code at the end: a draft's file is named after its title, or its slug, or the first words of its text, and follows when they change. Drafts you already have are renamed the next time Obsidian opens; a file you named yourself keeps its name. [#187](https://github.com/otso-run/otso/pull/187)
 - Tagging a draft suggests the tags your site already uses on every device. Otso Drafts for the Light Phone III lists them for the first time, and the iPhone, iPad, Mac and Android apps now do too when posts aren't kept on the device. They're fetched once a day and kept for offline use: from the site's Micropub category list or its public `/tags.json`, or else from its posts. [#185](https://github.com/otso-run/otso/pull/185)
 - Compare the apps on otso.run lists every app, the Light Phone III included, and every feature down to small ones like ticking a checklist, moving a list item, putting drafts in your own order, other devices' cursors and search filters: about sixty rows in eight groups, up to date with Obsidian, the drafts hub and Android's social text. The Light Phone III has its own page. [#174](https://github.com/otso-run/otso/pull/174)
 - The iPhone, iPad and Mac app opens on Publish, with your drafts and posts, instead of the Vault. It still opens on the Vault when you've only paired with otso. [#170](https://github.com/otso-run/otso/pull/170)
