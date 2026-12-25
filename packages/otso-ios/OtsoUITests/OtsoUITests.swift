@@ -117,8 +117,9 @@ final class OtsoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Move to Top"].waitForExistence(timeout: 5)); app.buttons["Move to Top"].tap()
         sleep(1)
         XCTAssertLessThan(row(first, in: app).frame.minY, row(second, in: app).frame.minY)
-        // Dragged below the other one.
-        row(first, in: app).press(forDuration: 0.8, thenDragTo: row(second, in: app).firstMatch, withVelocity: .slow, thenHoldForDuration: 0.5)
+        // Dragged below the other one: past its middle, and after a hold too short to open the draft's menu.
+        let below = row(second, in: app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1.2))
+        row(first, in: app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.5, thenDragTo: below, withVelocity: .slow, thenHoldForDuration: 0.5)
         sleep(1)
         XCTAssertGreaterThan(row(first, in: app).frame.minY, row(second, in: app).frame.minY)
         capture(app, "drafts-own-order")
