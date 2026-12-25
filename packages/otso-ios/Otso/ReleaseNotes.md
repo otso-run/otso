@@ -2,6 +2,10 @@
 
 The top version is the app's version: run `python3 scripts/generate_project.py` after adding one. Each `-` line shows in the app under What's New.
 
+## 1.4
+
+- Tagging a draft suggests your site's tags even when posts aren't kept on this device.
+
 ## 1.3
 
 - Drafts already on this device keep their last-changed time when you first turn on a drafts hub.

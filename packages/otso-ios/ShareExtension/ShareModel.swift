@@ -135,14 +135,8 @@ final class ShareModel {
         guard let client else { return }
         if let config = try? await client.configuration() { self.config = config }
         configLoaded = true
-        // Micropub's category query lists the tags a site already uses.
-        if let data = try? await client.query("category"), let value = try? JSONDecoder().decode(JSONValue.self, from: data) {
-            let names = (value.object?["categories"]?.array ?? []).compactMap { $0.string ?? $0.object?["name"]?.string }
-            if !names.isEmpty {
-                SharedStorage.defaults.set(names, forKey: "categories")
-                merge(names)
-            }
-        }
+        guard let account, SharedStorage.siteTags.isDue(account.me) else { return }
+        if let names = try? await SharedStorage.siteTags.refresh(account.me, client: client) { merge(names) }
     }
 
     /// Tags already used on the site, most used first: from the app's copy of its posts, then drafts, then the site's own list.
@@ -153,7 +147,7 @@ final class ShareModel {
                 + ((try? SharedStorage.drafts.load()) ?? []).flatMap { Tags.list($0.tags) })
         }.value
         merge(used)
-        merge(SharedStorage.defaults.stringArray(forKey: "categories") ?? [])
+        merge(account.map { SharedStorage.siteTags.load($0.me) } ?? [])
     }
 
     private func merge(_ names: [String]) {

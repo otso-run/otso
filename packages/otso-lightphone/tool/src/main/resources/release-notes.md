@@ -2,6 +2,10 @@
 
 The top version is the tool's version, the same as versionName in lighttool.toml. Each `-` line shows in the tool under What's new.
 
+## 0.11.0
+
+- Tagging a draft also lists the tags on your site's posts. They're kept on the phone, so they're there offline.
+
 ## 0.10.0
 
 - Settings ends with the tool's version and when it was built.

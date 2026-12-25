@@ -578,7 +578,7 @@
 				"PRODUCT_BUNDLE_IDENTIFIER" = "run.otso.app";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks";
-				"MARKETING_VERSION" = "1.3";
+				"MARKETING_VERSION" = "1.4";
 				"CURRENT_PROJECT_VERSION" = "1";
 				"INFOPLIST_FILE" = "Config/App-Info.plist";
 				"CODE_SIGN_ENTITLEMENTS" = "Config/App.entitlements";
@@ -598,7 +598,7 @@
 				"PRODUCT_BUNDLE_IDENTIFIER" = "run.otso.app";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks";
-				"MARKETING_VERSION" = "1.3";
+				"MARKETING_VERSION" = "1.4";
 				"CURRENT_PROJECT_VERSION" = "1";
 				"INFOPLIST_FILE" = "Config/App-Info.plist";
 				"CODE_SIGN_ENTITLEMENTS" = "Config/App.entitlements";
@@ -728,7 +728,7 @@
 				"PRODUCT_BUNDLE_IDENTIFIER" = "run.otso.app.share";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				"MARKETING_VERSION" = "1.3";
+				"MARKETING_VERSION" = "1.4";
 				"CURRENT_PROJECT_VERSION" = "1";
 				"INFOPLIST_FILE" = "Config/Share-Info.plist";
 				"CODE_SIGN_ENTITLEMENTS" = "Config/Share.entitlements";
@@ -749,7 +749,7 @@
 				"PRODUCT_BUNDLE_IDENTIFIER" = "run.otso.app.share";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				"MARKETING_VERSION" = "1.3";
+				"MARKETING_VERSION" = "1.4";
 				"CURRENT_PROJECT_VERSION" = "1";
 				"INFOPLIST_FILE" = "Config/Share-Info.plist";
 				"CODE_SIGN_ENTITLEMENTS" = "Config/Share.entitlements";
@@ -844,7 +844,7 @@
 				"PRODUCT_BUNDLE_IDENTIFIER" = "run.otso.app.widget";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				"MARKETING_VERSION" = "1.3";
+				"MARKETING_VERSION" = "1.4";
 				"CURRENT_PROJECT_VERSION" = "1";
 				"INFOPLIST_FILE" = "Config/Widget-Info.plist";
 				"CODE_SIGN_ENTITLEMENTS" = "Config/Widget.entitlements";
@@ -865,7 +865,7 @@
 				"PRODUCT_BUNDLE_IDENTIFIER" = "run.otso.app.widget";
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				"MARKETING_VERSION" = "1.3";
+				"MARKETING_VERSION" = "1.4";
 				"CURRENT_PROJECT_VERSION" = "1";
 				"INFOPLIST_FILE" = "Config/Widget-Info.plist";
 				"CODE_SIGN_ENTITLEMENTS" = "Config/Widget.entitlements";
@@ -939,7 +939,7 @@
 				"PRODUCT_BUNDLE_IDENTIFIER" = "run.otso.app.uitests";
 				"GENERATE_INFOPLIST_FILE" = "YES";
 				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks";
-				"MARKETING_VERSION" = "1.3";
+				"MARKETING_VERSION" = "1.4";
 				"CURRENT_PROJECT_VERSION" = "1";
 				"TEST_TARGET_NAME" = "Otso";
 				"SWIFT_OPTIMIZATION_LEVEL" = "-Onone";
@@ -956,7 +956,7 @@
 				"PRODUCT_BUNDLE_IDENTIFIER" = "run.otso.app.uitests";
 				"GENERATE_INFOPLIST_FILE" = "YES";
 				"LD_RUNPATH_SEARCH_PATHS" = "$(inherited) @executable_path/Frameworks";
-				"MARKETING_VERSION" = "1.3";
+				"MARKETING_VERSION" = "1.4";
 				"CURRENT_PROJECT_VERSION" = "1";
 				"TEST_TARGET_NAME" = "Otso";
 				"SWIFT_OPTIMIZATION_LEVEL" = "-O";

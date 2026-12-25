@@ -62,3 +62,38 @@ public enum Tags {
         }.prefix(limit))
     }
 }
+
+/// The tags a site's posts use, kept in `file` so they can be suggested offline. See `MicropubClient.siteTags`.
+public struct SiteTags: Sendable {
+    /// How long the kept tags last before they are fetched again.
+    public static let day: TimeInterval = 24 * 60 * 60
+    private struct Saved: Codable { var site: URL; var fetched: Date; var tags: [String] }
+    private let file: URL
+    public init(file: URL) { self.file = file }
+
+    private func read(_ site: URL) -> Saved? {
+        guard let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(Saved.self, from: data), saved.site == site else { return nil }
+        return saved
+    }
+
+    /// The tags kept for `site`, most used first.
+    public func load(_ site: URL) -> [String] { read(site)?.tags ?? [] }
+
+    /// Whether the tags of `site` were never fetched, or longer ago than a day.
+    public func isDue(_ site: URL, now: Date = Date()) -> Bool {
+        guard let saved = read(site) else { return true }
+        let age = now.timeIntervalSince(saved.fetched)
+        return age < 0 || age > SiteTags.day
+    }
+
+    /// Fetches the tags again and keeps them. When it fails, the kept ones stay.
+    public func refresh(_ site: URL, client: MicropubClient, now: Date = Date(), web: @escaping LibrarySync.Fetch = Network.send) async throws -> [String] {
+        let tags = try await client.siteTags(me: site, web: web)
+        try Task.checkCancellation()
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(Saved(site: site, fetched: now, tags: tags)).write(to: file, options: .atomic)
+        return tags
+    }
+
+    public func clear() { try? FileManager.default.removeItem(at: file) }
+}

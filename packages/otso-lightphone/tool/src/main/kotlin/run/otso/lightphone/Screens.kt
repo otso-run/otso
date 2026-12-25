@@ -88,6 +88,7 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
         Otso.refresh()
         Otso.schedule(0)
         Otso.listen()
+        Otso.refreshSiteTags()
     }
 
     override fun willHide() { Otso.stopListening() }
@@ -452,8 +453,11 @@ class TypeScreen(sealedActivity: SealedLightActivity, private val id: String) : 
     }
 }
 
-/** A draft's tags: tap one to add it or take it off, or make a new one. The draft's own come first, then the others in use. */
+/** A draft's tags: tap one to add it or take it off, or make a new one. The draft's own come first, then the other
+ * drafts', then the ones on the site's posts. */
 class TagsScreen(sealedActivity: SealedLightActivity, private val id: String) : SimpleLightScreen<Unit>(sealedActivity) {
+    override fun willShow() { Otso.refreshSiteTags() }
+
     @Composable
     override fun Content() {
         val changed by Otso.changed.collectAsState()
@@ -461,8 +465,12 @@ class TagsScreen(sealedActivity: SealedLightActivity, private val id: String) : 
         val tags = remember(changed, drafts) { Otso.summary(id)?.tags.orEmpty() }
         // The rows keep their places while tags are ticked, so a second tap lands on the same one.
         val first = remember { tags }
-        val known = remember(drafts) { Otso.tags() }
-        val rows = remember(tags, known) { (first + known + tags).distinctBy { it.lowercase() } }
+        val site by Otso.siteTags.collectAsState()
+        // The list isn't lazy, so only the site's most used tags get a row. New tag… takes the spelling of any of them.
+        val known = remember(drafts, site) { Otso.tags() + site.take(200) }
+        // Tags that come in while the screen is open go below the ones already there.
+        val shown = remember { linkedMapOf<String, String>() }
+        val rows = remember(tags, known) { (first + known + tags).forEach { shown.putIfAbsent(it.lowercase(), it) }; shown.values.toList() }
         fun has(tag: String) = tags.any { it.equals(tag, ignoreCase = true) }
         Themed {
             Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
