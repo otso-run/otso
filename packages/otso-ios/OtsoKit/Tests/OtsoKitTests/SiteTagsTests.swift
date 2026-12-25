@@ -60,6 +60,18 @@ final class SiteTagsTests: XCTestCase {
         kept.clear()
         XCTAssertEqual(kept.load(me), [])
     }
+
+    func testAFeedReadToItsEndMayMissPosts() {
+        var library = Library()
+        XCTAssertFalse(library.hasEveryPost)
+        library.replace(with: [], source: .feed)
+        XCTAssertTrue(library.isComplete)
+        XCTAssertFalse(library.hasEveryPost)
+        library.replace(with: [], source: .micropub, complete: false)
+        XCTAssertFalse(library.hasEveryPost)
+        library.replace(with: [], source: .micropub)
+        XCTAssertTrue(library.hasEveryPost)
+    }
 }
 
 private func reply(_ url: URL, _ body: String, status: Int = 200) -> (Data, HTTPURLResponse) {

@@ -183,7 +183,7 @@ class AppStore(context: Context) {
     fun refreshTags() {
         val account = account ?: return
         val client = client ?: return
-        if (library.isComplete || tagsJob?.isActive == true || !storage.siteTags.due(account.me)) return
+        if (library.hasEveryPost || tagsJob?.isActive == true || !storage.siteTags.due(account.me)) return
         tagsJob = scope.launch {
             val had = siteTags
             try {

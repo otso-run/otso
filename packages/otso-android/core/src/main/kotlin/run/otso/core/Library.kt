@@ -290,6 +290,8 @@ data class Library(
 ) {
     /** Whether a refresh only needs posts newer than the ones on device. */
     val isComplete: Boolean get() = complete ?: (synced != null)
+    /** Whether the site's every post is here. A feed can end at the latest posts, so having all of it isn't enough. */
+    val hasEveryPost: Boolean get() = isComplete && source == LibrarySource.micropub
 
     /**
      * Newest first. Posts without a date keep the server's order at the end.

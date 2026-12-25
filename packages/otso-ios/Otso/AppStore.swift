@@ -124,7 +124,7 @@ final class AppStore {
 
     /// Fetches the site's tags once a day, unless all its posts are on this device and give them already.
     func refreshTags() async {
-        guard let account, let client, !library.isComplete, SharedStorage.siteTags.isDue(account.me) else { return }
+        guard let account, let client, !library.hasEveryPost, SharedStorage.siteTags.isDue(account.me) else { return }
         _ = try? await SharedStorage.siteTags.refresh(account.me, client: client)
         if self.account != account { SharedStorage.siteTags.clear() }
     }

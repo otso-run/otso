@@ -82,4 +82,13 @@ class SiteTagsTest {
         kept.clear()
         assertEquals(emptyList<String>(), kept.load(me))
     }
+
+    @Test fun aFeedReadToItsEndMayMissPosts() {
+        assertFalse(Library().hasEveryPost)
+        val feed = Library().replacing(emptyList(), LibrarySource.feed)
+        assertTrue(feed.isComplete)
+        assertFalse(feed.hasEveryPost)
+        assertFalse(Library().replacing(emptyList(), LibrarySource.micropub, complete = false).hasEveryPost)
+        assertTrue(Library().replacing(emptyList(), LibrarySource.micropub).hasEveryPost)
+    }
 }

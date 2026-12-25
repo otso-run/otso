@@ -145,7 +145,7 @@ final class ShareModel {
             let library = store?.load()
             let tags = Tags.ranked((library?.posts ?? []).flatMap(\.categories)
                 + ((try? SharedStorage.drafts.load()) ?? []).flatMap { Tags.list($0.tags) })
-            return (tags, library?.isComplete ?? false)
+            return (tags, library?.hasEveryPost ?? false)
         }.value
         merge(used)
         guard let account, let client else { return }
