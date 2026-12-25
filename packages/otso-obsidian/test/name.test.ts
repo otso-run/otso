@@ -21,6 +21,11 @@ describe('note names', () => {
 		expect(noteName(draft({ body: '<p>Café <em>time</em></p>', meta: { html: true } }))).toBe('cafe-time');
 	});
 
+	test('a name Windows keeps for a device gets another word', () => {
+		expect(noteName(draft({ title: 'Con' }))).toBe('con-post');
+		expect(noteName(draft({ title: 'Console' }))).toBe('console');
+	});
+
 	test('names in any script, cut between words', () => {
 		expect(noteName(draft({ title: '冬の光' }))).toBe('冬の光');
 		expect(noteName(draft({ title: 'A review of every e-ink device I have ever owned and loved' }))).toBe('a-review-of-every-e-ink-device-i-have-ever-owned');
@@ -51,6 +56,27 @@ describe('syncing named notes', () => {
 		await engine.syncAll();
 		expect([...notes.files.keys()].sort()).toEqual(['Drafts/same-2.md', 'Drafts/same.md']);
 		expect(new Set([state.names![a], state.names![b]])).toEqual(new Set(['same', 'same-2']));
+	});
+
+	test('a note renamed while sync was off keeps its draft; a deleted one still deletes it', async () => {
+		const hub = new FakeHub();
+		const { engine, notes, state } = device(hub);
+		const [kept, gone] = [nextId(), nextId()];
+		await appDraft(hub, kept, { title: 'Kept', body: 'Text' });
+		await appDraft(hub, gone, { title: 'Gone', body: 'Text' });
+		await engine.syncAll();
+		// No events reach the engine, as when sync is off or Obsidian is closed.
+		notes.files.set('Drafts/renamed.md', notes.files.get('Drafts/kept.md')!);
+		notes.files.delete('Drafts/kept.md');
+		notes.files.delete('Drafts/gone.md');
+		await engine.syncAll();
+		const list = await new HubClient('https://hub.example.com', () => 'good', hub.http, hub.socket).list();
+		expect(state.paths[kept]).toBe('Drafts/renamed.md');
+		// Not even for a moment: other devices would trash their note.
+		expect(hub.requests.filter(request => request.includes('DELETE')).map(request => request.includes(kept))).toEqual([false]);
+		expect(list.find(item => item.id === kept)?.deleted).toBeFalsy();
+		expect(list.find(item => item.id === gone)?.deleted ?? true).toBe(true);
+		expect([...notes.files.keys()]).toEqual(['Drafts/renamed.md']);
 	});
 
 	test('a note renamed while a full sync runs keeps its draft', async () => {

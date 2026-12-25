@@ -328,6 +328,22 @@ export class SyncEngine {
 		// Notes deleted while Obsidian was closed, and deletions this device couldn't send before.
 		// When most notes seem gone at once, the folder is more likely missing or not loaded yet
 		// than emptied by hand, so nothing is deleted.
+		// A note that moved within the folder while sync was off is found again by the id it carries.
+		if (Object.values(this.state.paths).some(path => path !== '' && !this.options.notes.exists(path))) {
+			const moved = new Map<string, string>();
+			for (const path of await this.options.notes.list()) {
+				if (!this.inFolder(path) || this.idForPath(path)) continue;
+				const text = await this.options.notes.read(path);
+				const id = text === null ? undefined : readNote(text).id;
+				if (id && !moved.has(id)) moved.set(id, path);
+			}
+			await this.remember(state => {
+				for (const [id, path] of Object.entries(state.paths)) {
+					const now = moved.get(id);
+					if (path !== '' && now && !this.options.notes.exists(path)) state.paths[id] = now;
+				}
+			});
+		}
 		const known = Object.entries(this.state.paths);
 		const gone = known.filter(([, path]) => path === '' || !this.options.notes.exists(path));
 		if (gone.length && (gone.length <= 3 || gone.length * 2 <= known.length)) {

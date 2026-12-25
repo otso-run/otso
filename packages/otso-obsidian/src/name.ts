@@ -41,8 +41,12 @@ export function givenName(draft: Named): string {
 	return words(draft.title) || (typeof draft.meta.slug === 'string' ? words(draft.meta.slug) : '');
 }
 
+/** Names Windows keeps for devices, which no file can have. */
+const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/;
+
 export function noteName(draft: Named): string {
-	return givenName(draft) || firstWords(draft.body) || words(draft.type) || 'draft';
+	const name = givenName(draft) || firstWords(draft.body) || words(draft.type) || 'draft';
+	return RESERVED.test(name) ? `${name}-post` : name;
 }
 
 /** `name`, or `name-2` and so on when a note in the folder has it. Case doesn't tell files apart on a Mac. */

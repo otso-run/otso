@@ -445,6 +445,8 @@ export default class OtsoPlugin extends Plugin {
 			if (!better) return;
 			const free = freeName(better, namesIn(folder, await notes.list()));
 			await this.app.fileManager.renameFile(file, normalizePath(`${folder}/${free}.md`));
+			// With sync off nothing else notes the move, and the next sync would take the old path for a deleted note.
+			if (this.data.state.paths[id]) this.data.state.paths[id] = file.path;
 			this.data.state.names = { ...this.data.state.names, [id]: free };
 			this.saveSoon();
 		};
