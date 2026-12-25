@@ -150,6 +150,13 @@ Page {
         current: root.pr.orientation
         onChosen: (key) => App.setPref("orientation", key)
     }
+    Choice {
+        width: parent.width
+        label: "Sleep when Otso isn't used for this many minutes (it stays awake on its charging cable)"
+        options: ["5", "10", "20", "60", { key: "0", title: "Never" }]
+        current: String(root.pr.sleepAfter)
+        onChosen: (key) => App.setPref("sleepAfter", Number(key))
+    }
     Toggle { text: "Sleep when the cover closes"; checked: root.pr.coverSleep; onToggled: (c) => App.setPref("coverSleep", c) }
     Choice {
         width: parent.width

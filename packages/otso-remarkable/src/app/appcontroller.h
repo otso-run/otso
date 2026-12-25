@@ -238,6 +238,9 @@ public:
     Q_INVOKABLE bool resumeDraft();
     // A key of the on-screen keyboard, delivered to the focused field as if a real one were pressed.
     Q_INVOKABLE void typeKey(int key, const QString &text);
+    // How long since a key, a finger or the pen was last used, for sleeping when nobody is. used() counts as use.
+    Q_INVOKABLE void used() { m_lastUsed.start(); }
+    Q_INVOKABLE double idleSeconds() const { return m_lastUsed.isValid() ? double(m_lastUsed.elapsed()) / 1000 : 0; }
     static constexpr int kReloadCode = 75;
     // For screenshots on a computer: OTSO_SHOTS names a folder, and the interface walks through its screens.
     // This version's release notes: `unseen`, only if they haven't been read yet (with any versions skipped since).
@@ -331,7 +334,7 @@ private:
     void watchInputs();
         // A held key: repeats that arrive while the last key's frame is still being drawn are held back
     // and applied together once it shows, so the screen catches up instead of lagging behind.
-    QElapsedTimer m_framePending, m_heldSince;
+    QElapsedTimer m_framePending, m_heldSince, m_lastUsed;
     std::unique_ptr<QKeyEvent> m_held;
     QPointer<QWindow> m_heldWindow;
     int m_heldCount = 0;

@@ -44,6 +44,11 @@ private slots:
         put(d, "sys/class/power_supply/max77818-charger/status", "Not charging");
         b = TabletInfo(d.path()).battery();
         QVERIFY(!b.charging);
+        QVERIFY(!b.plugged);
+        put(d, "sys/class/power_supply/max77818-charger/status", "Full");   // full, and still on its cable
+        b = TabletInfo(d.path()).battery();
+        QVERIFY(!b.charging);
+        QVERIFY(b.plugged);
     }
     void noBattery() {
         QTemporaryDir d;

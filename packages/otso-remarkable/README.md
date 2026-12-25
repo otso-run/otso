@@ -26,7 +26,8 @@ interface is stopped (only one app can draw on the screen); quitting brings it b
   starts with Markdown's characters. "hide" puts it away; a tap in the text brings it back. Attaching the Folio
   turns the page back to landscape. Settings > Screen can hold either orientation.
 - **Cover, power and battery:** closing the cover sleeps the tablet and opening it wakes it (Settings > Screen
-  turns this off), the power button works as usual, and the battery is at the right of the top bar. After a wake
+  turns this off), the power button works as usual, and the battery is at the right of the top bar.
+  Unused for 10 minutes, it sleeps by itself unless it's charging (Settings > Screen has other times). After a wake
   Otso reopens the draft you were in. "Switch to reMarkable", at the top of Settings, goes back to the tablet's own
   interface.
 - **Calm screen:** black on white, no animation, a steady cursor that never blinks, and paging instead of

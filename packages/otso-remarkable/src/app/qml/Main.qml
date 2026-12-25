@@ -334,6 +334,12 @@ Window {
         }
         // The sleep screen needs a moment to reach the e-ink before the tablet sleeps.
         Timer { id: sleepDelay; interval: 900; onTriggered: { App.tablet.prepareSleep(); power.suspend() } }
+        // The system can refuse to sleep; waking reloads Otso, so still being here a minute later means it did.
+        Timer {
+            interval: 60000; repeat: true
+            running: sleepScreen.state_ === "sleeping" && !sleepDelay.running
+            onTriggered: { App.log("sleep: still awake, trying again"); sleepDelay.restart() }
+        }
         function sleep(why) {
             if (sleepScreen.state_ !== "") return
             App.log("sleep: " + why)
@@ -356,6 +362,13 @@ Window {
         // Woken with the cover still closed (the power button, or a charger): back to sleep after a while,
         // unless someone is using it.
         Timer { id: stillClosed; interval: 30000; onTriggered: if (App.tablet.coverClosed && App.prefs.coverSleep !== false) page.sleep("cover still closed") }
+        // Left alone, it sleeps by itself, or an open Otso would run the battery down. On its cable it stays awake.
+        Timer {
+            interval: 15000; repeat: true
+            running: App.prefs.sleepAfter > 0 && !App.tablet.plugged && sleepScreen.state_ === ""
+            onRunningChanged: if (running) App.used()   // unplugged just now, or the time was just chosen: count from here
+            onTriggered: if (App.idleSeconds() >= App.prefs.sleepAfter * 60) page.sleep("not used for " + App.prefs.sleepAfter + " minutes")
+        }
         // Going back to reMarkable takes a few seconds, so say so before the screen stops answering.
         function leave() { App.flush(); sleepScreen.state_ = "leaving"; leaveDelay.start() }
         Timer { id: leaveDelay; interval: 600; onTriggered: App.quit() }

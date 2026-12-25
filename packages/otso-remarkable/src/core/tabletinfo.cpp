@@ -25,7 +25,9 @@ TabletInfo::Battery TabletInfo::battery() const {
     Battery out;
     const QString base = "sys/class/power_supply/";
     for (const QString &name : QDir(QDir(m_root).filePath(base)).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
-        if (read(base + name + "/status") == "Charging") out.charging = true;
+        const QString status = read(base + name + "/status");
+        if (status == "Charging") out.charging = true;
+        if (status == "Charging" || status == "Full") out.plugged = true;
         if (read(base + name + "/type") != "Battery" || out.percent >= 0) continue;
         bool ok = false;
         const int n = read(base + name + "/capacity").toInt(&ok);

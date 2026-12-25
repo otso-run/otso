@@ -269,6 +269,11 @@ bool AppController::grab(QObject *window, const QString &path) const {
 // on the tablet can be traced from otso.log.
 bool AppController::eventFilter(QObject *o, QEvent *e) {
     if (!qobject_cast<QWindow *>(o)) return QObject::eventFilter(o, e);
+    switch (e->type()) {
+    case QEvent::KeyPress: case QEvent::TouchBegin: case QEvent::TouchUpdate: case QEvent::TouchEnd:
+    case QEvent::MouseButtonPress: case QEvent::MouseMove: case QEvent::TabletPress: case QEvent::TabletMove: used(); break;
+    default: break;
+    }
     if (e->type() == QEvent::KeyPress) {
         auto *k = static_cast<QKeyEvent *>(e);
         if (k->spontaneous()) emit realKey();
@@ -1197,6 +1202,7 @@ QVariantMap AppController::prefs() const {
     // Off by default: a black flash on every screen change costs two full-screen refreshes (Alt+Shift+R still clears ghosting).
     m["orientation"] = ui["orientation"].toString("auto");
     m["coverSleep"] = ui["coverSleep"].toBool(true);
+    m["sleepAfter"] = ui["sleepAfter"].toDouble(10);   // minutes without use; 0 never
     m["fullRefresh"] = ui["fullRefresh"].toBool(false);
     m["timeZone"] = ui["timeZone"].toString();
     m["timeZoneName"] = QString::fromUtf8(m_zone.id());
@@ -1207,6 +1213,10 @@ void AppController::setPref(const QString &name, const QVariant &value) {
     if (name == "fullRefresh" || name == "coverSleep") {
         QJsonObject ui = m_store.readJson("ui.json");
         ui[name] = value.toBool();
+        m_store.writeJson("ui.json", ui);
+    } else if (name == "sleepAfter") {
+        QJsonObject ui = m_store.readJson("ui.json");
+        ui[name] = value.toDouble();
         m_store.writeJson("ui.json", ui);
     } else if (name == "typingMode" || name == "drawingMode" || name == "drawingStyle" || name == "scrollMode" || name == "uiMode" || name == "timeZone" || name == "orientation") {
         QJsonObject ui = m_store.readJson("ui.json");

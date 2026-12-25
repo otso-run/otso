@@ -9,7 +9,7 @@ class TabletInfo {
 public:
     explicit TabletInfo(const QString &root = "/") : m_root(root) {}
 
-    struct Battery { int percent = -1; bool charging = false; };   // percent is -1 when there is no battery
+    struct Battery { int percent = -1; bool charging = false, plugged = false; };   // percent is -1 when there is no battery
     Battery battery() const;
 
     // The Type Folio's connector, or without that file, any input device with letter keys. Nothing when

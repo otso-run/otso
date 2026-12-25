@@ -15,6 +15,7 @@ class Tablet : public QObject {
     QML_ANONYMOUS
     Q_PROPERTY(int battery READ battery NOTIFY batteryChanged)      // percent, or -1 when unknown
     Q_PROPERTY(bool charging READ charging NOTIFY batteryChanged)
+    Q_PROPERTY(bool plugged READ plugged NOTIFY batteryChanged)     // charging, or full and still on its cable
     Q_PROPERTY(bool keyboard READ keyboard NOTIFY keyboardChanged)
     Q_PROPERTY(bool coverClosed READ coverClosed NOTIFY coverChanged)
 public:
@@ -24,6 +25,7 @@ public:
     ~Tablet() override;
     int battery() const { return m_battery.percent; }
     bool charging() const { return m_battery.charging; }
+    bool plugged() const { return m_battery.plugged; }
     bool keyboard() const { return m_keyboard; }
     bool coverClosed() const { return m_coverClosed; }
     // Before sleeping: opening the cover should wake the tablet, and the keyboard dropping out as it

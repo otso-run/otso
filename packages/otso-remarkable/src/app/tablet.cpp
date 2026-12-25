@@ -10,7 +10,7 @@ Tablet::Tablet(bool onTablet, bool keyboardBefore, QObject *parent) : QObject(pa
     if (!onTablet) {
         m_keyboard = qEnvironmentVariable("OTSO_KEYBOARD") != "off";
         const QString b = qEnvironmentVariable("OTSO_BATTERY");
-        if (!b.isEmpty()) m_battery = {QString(b).remove('+').toInt(), b.endsWith('+')};
+        if (!b.isEmpty()) m_battery = {QString(b).remove('+').toInt(), b.endsWith('+'), b.endsWith('+')};
         return;
     }
     m_battery = m_info.battery();
@@ -37,7 +37,7 @@ Tablet::~Tablet() { if (m_coverFd >= 0) ::close(m_coverFd); }
 
 void Tablet::readBattery() {
     const auto b = m_info.battery();
-    if (b.percent == m_battery.percent && b.charging == m_battery.charging) return;
+    if (b.percent == m_battery.percent && b.charging == m_battery.charging && b.plugged == m_battery.plugged) return;
     m_battery = b;
     emit batteryChanged();
 }
