@@ -5,19 +5,46 @@
 #   - Config/Signing.local.xcconfig with your DEVELOPMENT_TEAM (see Signing.local.example.xcconfig)
 #   - an App Store Connect API key (App Store Connect → Users and Access → Integrations, App Manager role),
 #     saved as ~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8
-#   - ASC_KEY_ID and ASC_ISSUER_ID in the environment (ASC_KEY_PATH overrides where the key is read from)
+#   - ASC_KEY_ID and ASC_ISSUER_ID, in the environment or in ~/.appstoreconnect/otso-testflight.env, a file of
+#     NAME=value lines that is read when either isn't set (OTSO_TESTFLIGHT_ENV overrides its path, ASC_KEY_PATH
+#     where the key is read from)
 #   - an app record in App Store Connect for your bundle ID
 #
+# Optional: OTSO_UPLOAD_KEYCHAIN, in either place, is the one keychain to sign the upload with. Xcode can pick a
+# distribution certificate from another, locked keychain and fail; with this set, your keychain search list is only
+# this keychain while the upload runs, and is put back afterwards. Without it, the list is never touched.
+#
 # The build number is the current UTC date and time (YYYYMMDD.HHMM), so every upload is higher than the last.
-# Usage: ASC_KEY_ID=... ASC_ISSUER_ID=... scripts/testflight.sh [BUILD_NUMBER]
+# Usage: scripts/testflight.sh [BUILD_NUMBER]
 set -euo pipefail
 
 task_root="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+task_env="${OTSO_TESTFLIGHT_ENV:-$HOME/.appstoreconnect/otso-testflight.env}"
+if [[ -z "${ASC_KEY_ID:-}" || -z "${ASC_ISSUER_ID:-}" ]] && [[ -f "$task_env" ]]; then source "$task_env"; fi
 : "${ASC_KEY_ID:?Set ASC_KEY_ID to your App Store Connect API key ID}"
 : "${ASC_ISSUER_ID:?Set ASC_ISSUER_ID to your App Store Connect issuer ID}"
 task_key="${ASC_KEY_PATH:-$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8}"
 [[ -f "$task_key" ]] || { print -u2 "No API key at $task_key"; exit 1; }
 [[ -f "$task_root/Config/Signing.local.xcconfig" ]] || { print -u2 "Create Config/Signing.local.xcconfig with your DEVELOPMENT_TEAM first"; exit 1; }
+task_keychain="${OTSO_UPLOAD_KEYCHAIN:-}"
+[[ -z "$task_keychain" || -f "$task_keychain" ]] || { print -u2 "No keychain at $task_keychain (OTSO_UPLOAD_KEYCHAIN)"; exit 1; }
+
+# The user's keychain search list, one path per element: `security` prints each in quotes on its own line.
+keychain_list() {
+  task_listed=("${(@f)$(security list-keychains -d user)}")
+  task_listed=("${(@)task_listed##[[:space:]]#\"}")
+  task_listed=("${(@)task_listed%\"}")
+}
+task_saved=()
+restore_keychains() {
+  (( ${#task_saved} )) || return 0
+  if security list-keychains -d user -s "${task_saved[@]}"; then
+    task_saved=()
+    print "Put your keychain search list back"
+  else
+    print -u2 "Couldn't put your keychain search list back. Run: security list-keychains -d user -s ${(j: :)${(@q)task_saved}}"
+  fi
+}
 
 task_build="${1:-$(date -u +%Y%m%d.%H%M)}"
 task_dir="$(mktemp -d /private/tmp/otso-testflight.XXXXXX)"
@@ -40,6 +67,19 @@ cat > "$task_dir/ExportOptions.plist" <<PLIST
 <key>uploadSymbols</key><true/>
 </dict></plist>
 PLIST
+
+if [[ -n "$task_keychain" ]]; then
+  setopt extended_glob
+  keychain_list
+  # Nothing to change, or to put back, when it is the only one already.
+  if [[ "${(j:|:)task_listed}" != "$task_keychain" ]]; then
+    [[ -n "${task_listed[1]:-}" ]] || { print -u2 "Couldn't read your keychain search list, so nothing was uploaded"; exit 1; }
+    trap restore_keychains EXIT
+    trap 'exit 130' INT TERM HUP
+    task_saved=("${task_listed[@]}")
+    security list-keychains -d user -s "$task_keychain"
+  fi
+fi
 
 print "Uploading build $task_build to App Store Connect"
 xcodebuild -exportArchive -archivePath "$task_archive" -exportOptionsPlist "$task_dir/ExportOptions.plist" \
