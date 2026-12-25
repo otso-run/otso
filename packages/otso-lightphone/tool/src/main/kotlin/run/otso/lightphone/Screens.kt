@@ -92,13 +92,6 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
 
     private fun open(id: String) = navigateTo({ EditorScreen(it, id) })
 
-    /** Back closes the release notes first, then the tool. */
-    override fun onBackPressed(): Boolean {
-        if (Otso.news.value.isEmpty()) return false
-        Otso.newsRead()
-        return true
-    }
-
     @Composable
     override fun Content() {
         val news by Otso.news.collectAsState()
