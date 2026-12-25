@@ -136,9 +136,44 @@ private slots:
         QVERIFY(doc.write(d, 1000));
         QVERIFY(!doc.write(d, 2000));
         const Draft back = *doc.read(d.id);
+        QVERIFY(back.position == 1000.0);   // where it was made, until it is moved
+        d.position = back.position;
         QVERIFY(DraftDocs::same(back, d));
         QCOMPARE(back.tags, QString("travel, notes"));
         QCOMPARE(doc.modified(), qint64(1000));
+    }
+
+    // Moving a draft in the person's own order reaches the other devices, beside an edit made there meanwhile.
+    void aMoveOnOneDeviceReachesTheOther() {
+        FakeHub hub;
+        Device phone(hub), tablet(hub);
+        const Draft made = article("Day one");
+        phone.drafts[made.id] = made;
+        phone.round();
+        tablet.round();
+        QVERIFY(tablet.drafts[made.id].position);
+        const QDateTime before = tablet.drafts[made.id].modified;
+        tablet.drafts[made.id].position = 1796498008123.0626;
+        phone.drafts[made.id].content = "Day one\n\nDay two";
+        QThread::msleep(5);
+        phone.round();
+        tablet.round();
+        phone.round();
+        for (Device *d : {&phone, &tablet}) {
+            QVERIFY(d->drafts[made.id].position == 1796498008123.0626);
+            QCOMPARE(d->drafts[made.id].content, QString("Day one\n\nDay two"));
+        }
+        // A move alone doesn't make the draft newer.
+        const QDateTime edited = phone.drafts[made.id].modified;
+        QVERIFY(edited > before);
+        tablet.drafts[made.id].position = 5.5;
+        tablet.round();
+        phone.round();
+        QVERIFY(phone.drafts[made.id].position == 5.5);
+        QCOMPARE(phone.drafts[made.id].modified, edited);
+        // Nothing left to settle.
+        const auto again = tablet.round();
+        QVERIFY(again.saved.isEmpty() && again.removed.isEmpty());
     }
 
     // The tablet imported a GitHub file under an id of its own; the phone's copy of that file is already on the hub.

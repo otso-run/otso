@@ -1,6 +1,7 @@
 //! A draft as the drafts hub keeps it: one Automerge document, laid out as the Android app and the
 //! hub write it (`id` and `type` scalar strings, `title` and `body` text objects, every other front
-//! matter key under `meta`, and `created`, `modified` and `deleted`).
+//! matter key under `meta`, `created`, `modified`, `deleted` and, once the draft was moved in the
+//! person's own order, `position`).
 //!
 //! The tablet's C++ talks to it through a small C API in JSON, so it never handles Automerge
 //! objects itself. `include/otso_automerge.h` declares it.
@@ -14,7 +15,7 @@ use std::ffi::{c_char, CStr, CString};
 // ---------------------------------------------------------------------------------------------
 // The document
 
-/// Writes `draft` (`{id, type, title, body, meta}`) into `doc` with the smallest edits: text changes
+/// Writes `draft` (`{id, type, title, body, meta}`, and `position` when it has one) into `doc` with the smallest edits: text changes
 /// become splices and a meta key is only written when its value differs. A deleted draft only comes
 /// back when something changed. Returns whether anything changed.
 pub fn write(doc: &mut AutoCommit, draft: &Json, now: i64) -> Result<bool, automerge::AutomergeError> {
@@ -50,14 +51,23 @@ pub fn write(doc: &mut AutoCommit, draft: &Json, now: i64) -> Result<bool, autom
     }
     if changed {
         doc.put(ROOT, "modified", now)?;
+    }
+    // Moving a draft in the list isn't an edit: when it last changed stays as it was.
+    if let Some(wanted) = draft.get("position").and_then(Json::as_f64) {
+        if position(doc) != Some(wanted) {
+            doc.put(ROOT, "position", wanted)?;
+            changed = true;
+        }
+    }
+    if changed {
         // Each write is its own change, so a version written just before another stays in the history.
         doc.commit();
     }
     Ok(changed)
 }
 
-/// The draft the document holds, as `{id, type, title, body, meta, created, modified, deleted}`, or
-/// None when the document is empty.
+/// The draft the document holds, as `{id, type, title, body, meta, created, modified, deleted}`
+/// and `position` where it has one, or None when the document is empty.
 pub fn read(doc: &mut AutoCommit) -> Option<Json> {
     if doc.get_heads().is_empty() {
         return None;
@@ -86,6 +96,9 @@ pub fn read(doc: &mut AutoCommit) -> Option<Json> {
     out.insert("created".into(), Json::from(number(doc, "created")));
     out.insert("modified".into(), Json::from(number(doc, "modified")));
     out.insert("deleted".into(), Json::Bool(is_deleted(doc)));
+    if let Some(place) = position(doc) {
+        out.insert("position".into(), Json::from(place));
+    }
     Some(Json::Object(out))
 }
 
@@ -119,6 +132,11 @@ pub fn revive(doc: &mut AutoCommit, now: i64) -> Result<(), automerge::Automerge
 
 pub fn is_deleted(doc: &AutoCommit) -> bool {
     matches!(doc.get(ROOT, "deleted"), Ok(Some((Value::Scalar(s), _))) if matches!(s.as_ref(), ScalarValue::Boolean(true)))
+}
+
+/// Where the draft is in the person's own order (highest first): where it was moved to, else when it was made.
+pub fn position(doc: &AutoCommit) -> Option<f64> {
+    decimal(doc, "position").or_else(|| decimal(doc, "created").filter(|made| *made > 0.0))
 }
 
 /// Heads as sorted hex strings.
@@ -233,6 +251,18 @@ fn number(doc: &AutoCommit, key: &str) -> i64 {
             _ => 0,
         },
         _ => 0,
+    }
+}
+
+fn decimal(doc: &AutoCommit, key: &str) -> Option<f64> {
+    match doc.get(ROOT, key).ok().flatten() {
+        Some((Value::Scalar(s), _)) => match s.as_ref() {
+            ScalarValue::F64(n) => Some(*n).filter(|n| n.is_finite()),
+            ScalarValue::Int(n) | ScalarValue::Timestamp(n) => Some(*n as f64),
+            ScalarValue::Uint(n) => Some(*n as f64),
+            _ => None,
+        },
+        _ => None,
     }
 }
 

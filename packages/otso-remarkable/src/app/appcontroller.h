@@ -1,10 +1,12 @@
 #pragma once
+#include "draftorder.h"
 #include "net.h"
 #include "outbox.h"
 #include "githubsync.h"
 #include "drafthubapp.h"
 #include "setupserver.h"
 #include "store.h"
+#include <functional>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QObject>
@@ -53,6 +55,10 @@ class AppController : public QObject {
 
     Q_PROPERTY(QVariantList drafts READ drafts NOTIFY draftsChanged)
     Q_PROPERTY(QString draftQuery READ draftQuery WRITE setDraftQuery NOTIFY draftsChanged)
+    // How the drafts are ordered ("updated", "alphabetical" or "custom"), every tag they have, and the ones picked to filter by.
+    Q_PROPERTY(QString draftSort READ draftSort WRITE setDraftSort NOTIFY draftsChanged)
+    Q_PROPERTY(QStringList draftTags READ draftTags NOTIFY draftsChanged)
+    Q_PROPERTY(QStringList draftFilter READ draftFilter NOTIFY draftsChanged)
     Q_PROPERTY(QVariantList receipts READ receipts NOTIFY draftsChanged)
     Q_PROPERTY(QVariantList outbox READ outbox NOTIFY outboxChanged)
     Q_PROPERTY(int pendingCount READ pendingCount NOTIFY outboxChanged)
@@ -97,6 +103,10 @@ public:
     QString query() const { return m_query; }
     QString draftQuery() const { return m_draftQuery; }
     void setDraftQuery(const QString &q);
+    QString draftSort() const { return DraftOrder::key(m_draftSort); }
+    void setDraftSort(const QString &key);
+    QStringList draftTags() const;
+    QStringList draftFilter() const;
     QString monthOf(const QDateTime &t) const;
     void setQuery(const QString &q);
     QVariantList posts() const { return m_shown; }
@@ -187,6 +197,16 @@ public:
     Q_INVOKABLE void discardDraft();
     Q_INVOKABLE void deleteDraft(const QString &id);
     Q_INVOKABLE void duplicateDraft(const QString &id);
+    // Moves a draft in the person's own order, right below `above`, or right above `below` when nothing is above it.
+    Q_INVOKABLE void moveDraft(const QString &id, const QString &above, const QString &below);
+    // To the top of the person's own order, which the list then shows.
+    Q_INVOKABLE void moveDraftToTop(const QString &id);
+    Q_INVOKABLE void toggleDraftFilter(const QString &tag);
+    Q_INVOKABLE void clearDraftFilter();
+    // One draft's tags, and all the tags to offer for it: its own, then other drafts' and the site's, most used first.
+    Q_INVOKABLE QVariantMap draftTagging(const QString &id) const;
+    Q_INVOKABLE void addDraftTags(const QString &id, const QString &tags);
+    Q_INVOKABLE void removeDraftTag(const QString &id, const QString &tag);
     // A post's picture from the local cache, as a file URL; empty until it is cached. When the site can
     // be reached it starts the download (shrunk and kept in greyscale), and imagesRevision changes when done.
     Q_INVOKABLE QString cachedImage(const QString &url);
@@ -317,6 +337,11 @@ private:
     qint64 m_syncedTotal = 0, m_renderStartTotal = 0, m_syncedAt = -1, m_renderStartAt = -1;
     int m_keyCount = 0;
     int m_syncLoaded = 0, m_syncExpected = 0;
+    DraftOrder::Sort m_draftSort = DraftOrder::Sort::Updated;
+    QStringList m_draftFilter;
+    std::optional<double> newPosition() const;
+    void placeDrafts(const QMap<QString, double> &positions);
+    void setDraftTags(const QString &id, const std::function<QString(const QString &)> &change);
     QString m_query, m_draftQuery, m_notice, m_setupStatus;
     bool m_listFresh = false;
     bool m_syncing = false, m_loadingPost = false, m_online = true;

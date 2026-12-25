@@ -1,6 +1,6 @@
 // The drafts hub's Automerge document, through the C API of the otso_automerge Rust library.
-// Drafts go in and come out as JSON: {"id", "type", "title", "body", "meta": {...}}, and reads add
-// "created", "modified" (milliseconds) and "deleted". Free what a call returns with the matching
+// Drafts go in and come out as JSON: {"id", "type", "title", "body", "meta": {...}}, with "position"
+// when the draft has one, and reads add "created", "modified" (milliseconds) and "deleted". Free what a call returns with the matching
 // otso_*_free function.
 #pragma once
 #include <stddef.h>
