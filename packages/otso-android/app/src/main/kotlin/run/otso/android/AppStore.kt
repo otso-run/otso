@@ -54,6 +54,9 @@ class AppStore(context: Context) {
     /** How this device lists drafts. The person's own order is part of the drafts, so it syncs. */
     var draftSort by mutableStateOf(storage.read(DraftSort.serializer(), "draftSort") ?: DraftSort.UPDATED)
         private set
+    /** Whether the home screen lists only drafts, leaving posts out. Kept on this device, so the app opens the same way. */
+    var draftsOnly by mutableStateOf(storage.bool("draftsOnly") ?: false)
+        private set
     var receipts by mutableStateOf(storage.read(ListSerializer(Receipt.serializer()), "receipts") ?: emptyList())
         private set
     /** Posts from the site, kept on device for browsing, search and editing. */
@@ -392,6 +395,11 @@ class AppStore(context: Context) {
         storage.drafts.delete(draft.id)
         hub.deleted(draft.id)
         reloadDrafts()
+    }
+
+    fun showDraftsOnly(on: Boolean) {
+        draftsOnly = on
+        storage.setBool("draftsOnly", on)
     }
 
     fun sortDrafts(sort: DraftSort) {

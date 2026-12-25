@@ -8,6 +8,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +35,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Inventory2
@@ -179,11 +181,20 @@ fun HomeScreen(store: AppStore, openSettings: () -> Unit, openArchive: (() -> Un
     }
 
     val hidden = store.preferences.hiddenKinds.toSet()
-    val posts = store.library.search(search).filter { it.kind !in hidden }
+    // Drafts saved on the site come with its posts, and stay when only drafts are listed.
+    val posts = store.library.search(search).filter { it.kind !in hidden && (!store.draftsOnly || it.isDraft && Tags.matches(it.categories, filter)) }
+    // How far the posts have synced has no place among drafts.
+    val syncProgress = store.syncProgress.takeIf { !store.draftsOnly }
 
     fun openOnWeb(post: Post) = context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(post.url)))
     /** Editable posts open in the composer. Others open on the site. */
     fun open(post: Post) = if (post.kind.isEditable) store.edit(post) else openOnWeb(post)
+
+    fun show(draftsOnly: Boolean) {
+        if (draftsOnly == store.draftsOnly) return
+        store.showDraftsOnly(draftsOnly)
+        list.requestScrollToItem(0)
+    }
 
     LaunchedEffect(store.sent) { if (store.sent > 0) haptics.performHapticFeedback(HapticFeedbackType.Confirm) }
 
@@ -201,8 +212,8 @@ fun HomeScreen(store: AppStore, openSettings: () -> Unit, openArchive: (() -> Un
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         } else Column {
-                            Text(store.account?.host ?: "Posts", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            store.syncProgress?.let { Text(syncText(it), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            ViewTitle(store.account?.host ?: "Posts", store.draftsOnly, ::show)
+                            syncProgress?.let { Text(syncText(it), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                     },
                     actions = {
@@ -213,7 +224,7 @@ fun HomeScreen(store: AppStore, openSettings: () -> Unit, openArchive: (() -> Un
                     },
                     scrollBehavior = scroll,
                 )
-                store.syncProgress?.let { progress ->
+                syncProgress?.let { progress ->
                     if (progress.fraction != null) LinearProgressIndicator(progress = { progress.fraction.toFloat() }, modifier = Modifier.fillMaxWidth())
                     else if (progress.count > 0) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
@@ -223,7 +234,7 @@ fun HomeScreen(store: AppStore, openSettings: () -> Unit, openArchive: (() -> Un
     ) { padding ->
         PullToRefreshBox(
             isRefreshing = refreshing,
-            onRefresh = { scope.launch { refreshing = true; store.reloadDrafts(); store.refresh(asking = true); refreshing = false } },
+            onRefresh = { scope.launch { refreshing = true; store.reloadDrafts(); store.refresh(asking = !store.draftsOnly); refreshing = false } },
             modifier = Modifier.padding(padding).fillMaxSize(),
         ) {
             LazyColumn(Modifier.fillMaxSize(), state = list) {
@@ -255,7 +266,7 @@ fun HomeScreen(store: AppStore, openSettings: () -> Unit, openArchive: (() -> Un
                     }
                 }
                 if (posts.isNotEmpty()) {
-                    item(key = "posts-header") { SectionHeader("Posts") }
+                    item(key = "posts-header") { SectionHeader(if (store.draftsOnly) "On Your Site" else "Posts") }
                     items(posts, key = { "post-" + it.id }) { post ->
                         LaunchedEffect(post.id) { store.describe(post) }
                         PostRow(
@@ -309,6 +320,10 @@ private fun EmptyState(store: AppStore, empty: Boolean, search: String) {
     if (!empty) return
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
+            store.draftsOnly && store.drafts.isEmpty() && store.library.posts.none { it.isDraft } -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Outlined.EditNote, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("No Drafts", style = MaterialTheme.typography.titleLarge)
+            }
             store.drafts.isEmpty() && store.library.posts.isEmpty() && store.syncing -> CircularProgressIndicator()
             store.drafts.isEmpty() && store.library.posts.isEmpty() -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Outlined.EditNote, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -335,13 +350,35 @@ private val DraftSort.icon get() = when (this) {
     DraftSort.CUSTOM -> Icons.Outlined.DragHandle
 }
 
-/** The Drafts heading, with the order the drafts are in and a menu to change it. */
+/** The home screen's title, which opens a menu to list drafts and posts or only drafts. */
+@Composable
+private fun ViewTitle(site: String, draftsOnly: Boolean, onPick: (Boolean) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Choose What to List") { menu = true }.testTag("home-view"),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(if (draftsOnly) "Drafts" else site, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Icon(Icons.Outlined.ArrowDropDown, null)
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            for ((only, title) in listOf(false to "Drafts and Posts", true to "Drafts Only")) {
+                DropdownMenuItem(
+                    text = { Text(title) },
+                    trailingIcon = if (only == draftsOnly) ({ Icon(Icons.Outlined.Check, "Selected") }) else null,
+                    onClick = { menu = false; onPick(only) },
+                )
+            }
+        }
+    }
+}
+
+/** The Drafts heading, with the order the drafts are in and a menu to change it. When only drafts are listed, the title says so already. */
 @Composable
 private fun DraftsHeader(store: AppStore) {
     var menu by remember { mutableStateOf(false) }
     val current = store.draftSort
-    Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Box(Modifier.alignByBaseline()) { SectionHeader("Drafts") }
+    Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = if (store.draftsOnly) Arrangement.End else Arrangement.SpaceBetween) {
+        if (!store.draftsOnly) Box(Modifier.alignByBaseline()) { SectionHeader("Drafts") }
         Box(Modifier.alignByBaseline()) {
             TextButton(onClick = { menu = true }, modifier = Modifier.testTag("sort-drafts")) {
                 Icon(current.icon, "Sort Drafts", Modifier.size(18.dp))
