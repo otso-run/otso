@@ -3,6 +3,7 @@
 #include "outbox.h"
 #include "githubsync.h"
 #include "drafthubapp.h"
+#include "tablet.h"
 #include "setupserver.h"
 #include "store.h"
 #include <QElapsedTimer>
@@ -26,6 +27,7 @@ class AppController : public QObject {
 
     Q_PROPERTY(GitHubSync *github READ github CONSTANT)
     Q_PROPERTY(DraftHubApp *hub READ hub CONSTANT)
+    Q_PROPERTY(Tablet *tablet READ tablet CONSTANT)
     Q_PROPERTY(bool signedIn READ signedIn NOTIFY accountChanged)
     Q_PROPERTY(QString site READ site NOTIFY accountChanged)
     Q_PROPERTY(bool canDelete READ canDelete NOTIFY accountChanged)
@@ -73,7 +75,12 @@ class AppController : public QObject {
     Q_PROPERTY(QVariantMap prefs READ prefs NOTIFY prefsChanged)
 
     Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
-    Q_PROPERTY(int rotation READ rotation CONSTANT)
+    // How far the page is turned on the screen, whose own shape is portrait: landscape for the Type Folio,
+    // portrait without it (Settings > Screen can hold either).
+    Q_PROPERTY(int rotation READ rotation NOTIFY rotationChanged)
+    Q_PROPERTY(bool portrait READ portrait NOTIFY rotationChanged)
+    // Where the cursor is in the open draft's text, to put it back after a reload.
+    Q_PROPERTY(int caret MEMBER m_caret)
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(bool onTablet READ onTablet CONSTANT)
 
@@ -120,6 +127,7 @@ public:
     QVariantMap draft() const;
     GitHubSync *github() { return &m_github; }
     DraftHubApp *hub() { return &m_hub; }
+    Tablet *tablet() { return &m_tablet; }
     bool editing() const { return m_current && !m_current->editUrl.isEmpty(); }
     bool loadingPost() const { return m_loadingPost; }
 
@@ -134,6 +142,7 @@ public:
 
     QString notice() const { return m_notice; }
     int rotation() const;
+    bool portrait() const;
     QString version() const;
     bool onTablet() const;
 
@@ -223,6 +232,10 @@ public:
     Q_INVOKABLE void log(const QString &line);
     Q_INVOKABLE void quit();
     Q_INVOKABLE void reload();
+    // The draft that was open when Otso last reloaded (a wake from sleep does), opened again; false if none.
+    Q_INVOKABLE bool resumeDraft();
+    // A key of the on-screen keyboard, delivered to the focused field as if a real one were pressed.
+    Q_INVOKABLE void typeKey(int key, const QString &text);
     static constexpr int kReloadCode = 75;
     // For screenshots on a computer: OTSO_SHOTS names a folder, and the interface walks through its screens.
     Q_INVOKABLE QString shotsDir() const { return qEnvironmentVariable("OTSO_SHOTS"); }
@@ -244,6 +257,9 @@ public:
 signals:
     void imagesChanged();
     void typed();          // a key was pressed: the composer switches to the fast refresh
+    void realKey();        // ... on a real keyboard, not the on-screen one
+    void touched(qreal x, qreal y);   // a finger went down, in window coordinates
+    void rotationChanged();
     void accountChanged();
     void setupChanged();
     void libraryChanged();
@@ -281,6 +297,9 @@ private:
     Outbox m_outbox;
     GitHubSync m_github;
     DraftHubApp m_hub;
+    Tablet m_tablet;
+    int m_caret = -1;
+    void noteKeyboard();
     int m_ticks = 0;
     SetupServer m_setup;
     std::optional<Account> m_account;

@@ -201,7 +201,7 @@ Page {
     // Where you are writing goes to the other devices with this draft open (the drafts hub).
     Connections {
         target: content.edit
-        function onCursorPositionChanged() { if (content.edit.activeFocus) App.hub.caretMoved(content.edit.cursorPosition) }
+        function onCursorPositionChanged() { App.caret = content.edit.cursorPosition; if (content.edit.activeFocus) App.hub.caretMoved(content.edit.cursorPosition) }
         function onActiveFocusChanged() { if (content.edit.activeFocus) App.hub.caretMoved(content.edit.cursorPosition) }
     }
     Connections {
@@ -302,7 +302,7 @@ Page {
                 Row {
                     spacing: Theme.gap
                     Text { anchors.verticalCenter: parent.verticalCenter; text: "Leg " + (index + 1); font.family: Theme.sans; font.pixelSize: Theme.body; font.bold: true }
-                    Choice { width: 900; options: ["air", "train", "bus", "boat", "car"]; current: modelData.transitType || "air"
+                    Choice { width: root.flick.width - 420; options: ["air", "train", "bus", "boat", "car"]; current: modelData.transitType || "air"
                              onChosen: (key) => { App.setField("legs." + leg + ".transitType", key); current = key } }
                     Btn { small: true; text: "Remove"; visible: (d.legs || []).length > 1; onClicked: App.removeLeg(leg) }
                 }

@@ -21,6 +21,14 @@ interface is stopped (only one app can draw on the screen); quitting brings it b
 - **Offline:** drafts save as you type. Published posts, edits and deletions wait in a queue and retry with
   backoff. If the connection drops while sending, the post is held so it isn't published twice: you choose
   to send it again or move it back to drafts. A refusal from your site shows its reason.
+- **Without the Type Folio:** the page turns to portrait and a keyboard comes up on the screen when a text
+  field has the cursor. Two thumbs can overlap, holding a letter offers its accents, and the second page of keys
+  starts with Markdown's characters. "hide" puts it away; a tap in the text brings it back. Attaching the Folio
+  turns the page back to landscape. Settings > Screen can hold either orientation.
+- **Cover, power and battery:** closing the cover sleeps the tablet and opening it wakes it (Settings > Screen
+  turns this off), the power button works as usual, and the battery is at the right of the top bar. After a wake
+  Otso reopens the draft you were in. "Switch to reMarkable", at the top of Settings, goes back to the tablet's own
+  interface.
 - **Calm screen:** black on white, no animation, a steady cursor that never blinks, and paging instead of
   smooth scrolling.
 
@@ -99,10 +107,19 @@ offline), `library.json`, `drafts/`, `media/` (drawings until they're uploaded),
 
 ## Environment
 
-- `OTSO_ROTATION`: 0, 90, 180 or 270. The default on the tablet is 90, landscape for the Type Folio.
+- `OTSO_ROTATION`: 0, 90, 180 or 270, instead of following the Type Folio (90, landscape, with it; 0 without).
+- `OTSO_KEYBOARD=off` and `OTSO_BATTERY=62` (`62+` for charging): on a computer, stand in for a detached Folio and
+  for the battery.
 - `OTSO_DATA_DIR`: where the app keeps its files.
 
 ## Notes
+
+The battery, the Folio's connector (`/sys/pogo/status/pogo_connected`) and the cover's magnet switch (the input
+device with `SW_LID`) are read from the kernel in `src/core/tabletinfo.cpp`; `otso.log` records each change.
+
+The on-screen keyboard is Otso's own (`ScreenKeyboard.qml`). reMarkable's SDK doesn't include one, Qt Virtual
+Keyboard is GPL or commercial and would have to be built and shipped with the app, and the MIT-licensed ones for Qt
+that we looked at (OpenVirtualKeyboard, cutekeyboard) are written for Qt 5 or don't say they support Qt 6.
 
 The fast refresh uses `EPScreenModeItem`, an undocumented part of reMarkable's e-paper plugin, looked up
 at run time. If a future OS removes it, drawing still works with the normal refresh.

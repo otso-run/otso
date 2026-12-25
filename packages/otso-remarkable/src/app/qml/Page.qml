@@ -47,7 +47,7 @@ Item {
         }
         Row {
             id: actionRow
-            anchors.right: syncBtn.visible ? syncBtn.left : parent.right; anchors.rightMargin: syncBtn.visible ? 14 : Theme.pad
+            anchors.right: syncBtn.visible ? syncBtn.left : battery.visible ? battery.left : parent.right; anchors.rightMargin: syncBtn.visible || battery.visible ? 14 : Theme.pad
             anchors.verticalCenter: parent.verticalCenter
             spacing: 14
         }
@@ -56,10 +56,11 @@ Item {
             id: syncBtn
             visible: App.pendingCount > 0
             icon: App.online ? "upload" : "sync-off"; name: "Waiting to send"; small: true
-            anchors.right: parent.right; anchors.rightMargin: Theme.pad
+            anchors.right: battery.visible ? battery.left : parent.right; anchors.rightMargin: battery.visible ? 14 : Theme.pad
             anchors.verticalCenter: parent.verticalCenter
             onClicked: nav.show("Outbox")
         }
+        Battery { id: battery; anchors.right: parent.right; anchors.rightMargin: Theme.pad; anchors.verticalCenter: parent.verticalCenter }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.ink }
     }
 

@@ -3,8 +3,8 @@ import QtQuick.Window
 
 Window {
     id: win
-    width: App.onTablet ? Screen.width : 1872
-    height: App.onTablet ? Screen.height : 1404
+    width: App.onTablet ? Screen.width : App.portrait ? 1404 : 1872
+    height: App.onTablet ? Screen.height : App.portrait ? 1872 : 1404
     visible: true
     color: "white"
     title: "Otso"
@@ -23,6 +23,7 @@ Window {
             stack = stack.slice(0, -1); args = args.slice(0, -1)
             load()
         }
+        function leave() { page.leave() }   // back to the reMarkable interface
         function home() { stack = ["Home"]; args = [null]; load() }
         function load() {
             // With full refresh on, the black frame is drawn first and the screen loads just after.
@@ -95,7 +96,12 @@ Window {
             ["home-scrub", function () { loader.item.closeSearch(); nav.homeView = "posts"; nav.home(); loader.item.scrubFinger = 1100 }],
             ["home-scrub-old", function () { loader.item.scrubFinger = -1; loader.item.jumpToPost(350) }],
             ["shortcuts", function () { nav.home(); shortcuts.toggle() }],
-            ["sleep", function () { shortcuts.toggle(); sleepScreen.state_ = "sleeping" }]
+            ["keyboard-letters", function () { shortcuts.toggle(); App.newDraft("note"); App.setField("content", "A first line."); nav.show("Composer") }],
+            ["keyboard-symbols", function () { keyboard.symbols = true }],
+            ["keyboard-accents", function () { keyboard.symbols = false; keyboard.accentsOf = "e" }],
+            ["keyboard-hidden", function () { keyboard.accentsOf = ""; keyboard.dismissed = true }],
+            ["leaving", function () { sleepScreen.state_ = "leaving" }],
+            ["sleep", function () { sleepScreen.state_ = "sleeping" }]
         ]
         shooter.running = true
     }
@@ -109,6 +115,8 @@ Window {
         })
         App.log("window " + width + "x" + height + " rotation " + rot)
         if (!App.signedIn) { nav.stack = ["Home", "SignIn"]; nav.args = [null, null] }
+        else if (App.resumeDraft()) { nav.stack = ["Home", "Composer"]; nav.args = [null, null] }   // back where you were before a sleep
+        if (App.tablet.coverClosed) stillClosed.start()
         nav.load()
     }
     Connections {
@@ -147,10 +155,55 @@ Window {
         Timer { id: typingIdle; interval: 1000 }
         Connections { target: App; function onTyped() { if (nav.current === "Composer") typingIdle.restart() } }
 
+        // The on-screen keyboard: without the Type Folio, while a text field has the cursor. Everything above
+        // it gets shorter, so the formatting row sits on top of it. "hide" puts it away until the text is tapped.
+        ScreenKeyboard {
+            id: keyboard
+            property var focused: null
+            function follow() {
+                const i = win.activeFocusItem
+                focused = i && "cursorRectangle" in i && i.readOnly !== true ? i : null
+            }
+            Component.onCompleted: follow()
+            Connections { target: win; function onActiveFocusItemChanged() { keyboard.follow() } }
+            property bool dismissed: false
+            readonly property bool up: focused !== null && !dismissed && !App.tablet.keyboard && !shortcuts.visible
+            editor: focused
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            visible: up
+            onFocusedChanged: { dismissed = false; if (up) revealLater.restart() }
+            onUpChanged: revealLater.restart()
+            onHideTapped: dismissed = true
+            FastMode { anchors.fill: parent; mode: App.prefs.typingMode }
+        }
+        Timer { id: revealLater; interval: 30; onTriggered: if (keyboard.up) page.reveal(keyboard.focused) }
+        // Scrolls the page so the line being typed is in view above the keyboard.
+        function reveal(item) {
+            const f = loader.item ? loader.item.flick : undefined
+            if (!item || !f) return
+            const c = item.cursorRectangle
+            const at = item.mapToItem(f.contentItem, c.x, c.y)
+            if (at.y < f.contentY || at.y + c.height + 24 > f.contentY + f.height)
+                f.contentY = Math.max(0, Math.min(Math.max(0, f.contentHeight - f.height), at.y - f.height / 3))
+        }
+        Connections {
+            target: App
+            // A tap in the text brings the keyboard back; a real key means there is a keyboard after all.
+            function onTouched(x, y) {
+                stillClosed.stop()
+                const i = keyboard.focused
+                if (!keyboard.dismissed || !i) return
+                const p = i.mapFromItem(null, x, y)
+                if (i.contains(Qt.point(p.x, p.y))) keyboard.dismissed = false
+            }
+            function onRealKey() { stillClosed.stop(); if (keyboard.up) keyboard.dismissed = true }
+            function onRotationChanged() { App.log("rotation " + App.rotation + (App.portrait ? " portrait" : " landscape")); clearFlash.refresh(); revealLater.restart() }
+        }
+
         // The status line: what just happened, and whether the queue is waiting for a connection.
         Rectangle {
             id: status
-            anchors.bottom: parent.bottom
+            anchors.bottom: keyboard.up ? keyboard.top : parent.bottom
             width: parent.width
             // Quiet: no rule, and no space taken when there's nothing to say.
             height: (App.notice !== "" || queueText.text !== "") && !(loader.item && loader.item.focusMode === true) ? 56 : 0
@@ -251,7 +304,7 @@ Window {
         // answers the power button: one press sleeps, holding it for two seconds turns the tablet off.
         Rectangle {
             id: sleepScreen
-            property string state_: ""     // "", "sleeping" or "off"
+            property string state_: ""     // "", "sleeping", "off" or "leaving"
             anchors.fill: parent
             visible: state_ !== ""
             color: Theme.paper
@@ -262,25 +315,50 @@ Window {
                 Image { anchors.horizontalCenter: parent.horizontalCenter; source: "qrc:/images/logo.png"; width: 360; height: 360; smooth: false }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: sleepScreen.state_ === "off" ? "Turned off. Hold the power button to start the tablet." : "Sleeping. Press the power button to wake."
+                    text: sleepScreen.state_ === "off" ? "Turned off. Hold the power button to start the tablet."
+                        : sleepScreen.state_ === "leaving" ? "Opening reMarkable…"
+                        : App.tablet.coverClosed ? "Sleeping. Open the cover to wake."
+                        : "Sleeping. Press the power button to wake."
                     font.family: Theme.sans; font.pixelSize: Theme.body; color: Theme.faint
                 }
             }
             MouseArea { anchors.fill: parent; enabled: sleepScreen.state_ === "sleeping"; onClicked: sleepScreen.state_ = "" }
         }
         // The sleep screen needs a moment to reach the e-ink before the tablet sleeps.
-        Timer { id: sleepDelay; interval: 900; onTriggered: power.suspend() }
+        Timer { id: sleepDelay; interval: 900; onTriggered: { App.tablet.prepareSleep(); power.suspend() } }
+        function sleep(why) {
+            if (sleepScreen.state_ !== "") return
+            App.log("sleep: " + why)
+            App.flush()
+            sleepScreen.state_ = "sleeping"
+            sleepDelay.restart()
+        }
+        // The cover, as in the reMarkable interface: closing it sleeps, opening it wakes.
+        Connections {
+            target: App.tablet
+            function onCoverChanged() {
+                if (App.tablet.coverClosed) { if (App.prefs.coverSleep !== false) page.sleep("cover closed"); return }
+                stillClosed.stop()
+                if (sleepScreen.state_ !== "sleeping") return
+                // Opened again before the tablet slept: just carry on. After a sleep, onResumed reloads.
+                sleepDelay.stop()
+                sleepScreen.state_ = ""
+            }
+        }
+        // Woken with the cover still closed (the power button, or a charger): back to sleep after a while,
+        // unless someone is using it.
+        Timer { id: stillClosed; interval: 30000; onTriggered: if (App.tablet.coverClosed && App.prefs.coverSleep !== false) page.sleep("cover still closed") }
+        // Going back to reMarkable takes a few seconds, so say so before the screen stops answering.
+        function leave() { App.flush(); sleepScreen.state_ = "leaving"; leaveDelay.start() }
+        Timer { id: leaveDelay; interval: 600; onTriggered: App.quit() }
         Timer { id: offDelay; interval: 900; onTriggered: { App.flush(); power.powerOff() } }
         PowerKey {
             id: power
             property double wokeAt: 0
             onSleepRequested: {
                 // The press that wakes the tablet arrives as a press too: don't sleep again on it.
-                if (sleepScreen.state_ !== "" || Date.now() - wokeAt < 2500) return
-                App.log("power: sleep")
-                App.flush()
-                sleepScreen.state_ = "sleeping"
-                sleepDelay.restart()
+                if (Date.now() - wokeAt < 2500) return
+                page.sleep("power button")
             }
             onPressed: if (sleepScreen.state_ === "sleeping" && !sleepDelay.running) { wokeAt = Date.now(); sleepScreen.state_ = "" }
             // After a wake the keyboard comes back as a new device and the screen stops updating, and

@@ -31,12 +31,16 @@
 static QVariantMap mapOf(const QJsonObject &o) { return o.toVariantMap(); }
 
 AppController::AppController(QObject *parent)
-    : QObject(parent), m_store(qEnvironmentVariable("OTSO_DATA_DIR")), m_outbox(&m_store, &m_http), m_github(&m_store, &m_http), m_hub(&m_store, &m_http), m_setup(&m_http) {
+    : QObject(parent), m_store(qEnvironmentVariable("OTSO_DATA_DIR")), m_outbox(&m_store, &m_http), m_github(&m_store, &m_http), m_hub(&m_store, &m_http),
+      m_tablet(onTablet(), m_store.readJson("ui.json")["keyboard"].toBool(false)), m_setup(&m_http) {
     m_log.setFileName(m_store.root() + "/otso.log");
     if (m_log.open(QIODevice::Append | QIODevice::Text) && m_log.size() > 2 * 1024 * 1024) m_log.resize(0);
     loadZone();
     log(QString("start, version %1").arg(version()));
     if (onTablet()) watchInputs();
+    connect(&m_tablet, &Tablet::logged, this, &AppController::log);
+    connect(&m_tablet, &Tablet::keyboardChanged, this, [this] { noteKeyboard(); emit rotationChanged(); });
+    noteKeyboard();
 
     m_prefs = m_store.preferences();
     m_config = m_store.config();
@@ -136,7 +140,20 @@ AppController *AppController::create(QQmlEngine *, QJSEngine *) {
 int AppController::rotation() const {
     bool ok = false;
     const int r = qEnvironmentVariableIntValue("OTSO_ROTATION", &ok);
-    return ok ? r : (onTablet() ? 90 : 0);
+    return ok ? r : (onTablet() && !portrait() ? 90 : 0);
+}
+bool AppController::portrait() const {
+    if (onTablet() && qEnvironmentVariableIsSet("OTSO_ROTATION")) return rotation() % 180 == 0;
+    const QString o = m_store.readJson("ui.json")["orientation"].toString();
+    return o == "portrait" || (o != "landscape" && !m_tablet.keyboard());
+}
+// Remembered, so a wake from sleep (which reloads Otso) starts the right way up before the keyboard is back.
+void AppController::noteKeyboard() {
+    if (!onTablet()) return;
+    QJsonObject ui = m_store.readJson("ui.json");
+    if (ui.contains("keyboard") && ui["keyboard"].toBool() == m_tablet.keyboard()) return;
+    ui["keyboard"] = m_tablet.keyboard();
+    m_store.writeJson("ui.json", ui);
 }
 QString AppController::version() const { return QStringLiteral(OTSO_VERSION " (" OTSO_BUILD ")"); }
 bool AppController::onTablet() const { return QFile::exists("/usr/bin/xochitl") || qEnvironmentVariableIsSet("OTSO_TABLET"); }
@@ -198,7 +215,29 @@ void AppController::watchInputs() {
 void AppController::reload() {
     autosave();
     log("reload");
+    if (m_current && m_store.hasDraft(m_current->id)) m_store.writeJson("resume.json", {{"draft", m_current->id}, {"caret", m_caret}});
     QCoreApplication::exit(kReloadCode);   // run.sh starts Otso again on this code
+}
+
+bool AppController::resumeDraft() {
+    const QJsonObject o = m_store.readJson("resume.json");
+    if (o.isEmpty()) return false;
+    m_store.remove("resume.json");
+    const QString id = o["draft"].toString();
+    if (!m_store.hasDraft(id)) return false;
+    openDraft(id);
+    m_cursorHint = o["caret"].toInt(-1);
+    return m_current.has_value();
+}
+
+void AppController::typeKey(int key, const QString &text) {
+    QWindow *w = QGuiApplication::focusWindow();
+    if (!w) w = QGuiApplication::topLevelWindows().value(0);
+    if (!w) return;
+    QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier, text);
+    QCoreApplication::sendEvent(w, &press);
+    QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier, text);
+    QCoreApplication::sendEvent(w, &release);
 }
 
 bool AppController::grab(QObject *window, const QString &path) const {
@@ -212,6 +251,7 @@ bool AppController::eventFilter(QObject *o, QEvent *e) {
     if (!qobject_cast<QWindow *>(o)) return QObject::eventFilter(o, e);
     if (e->type() == QEvent::KeyPress) {
         auto *k = static_cast<QKeyEvent *>(e);
+        if (k->spontaneous()) emit realKey();
         // Alt+Q reloads Otso (a newly installed build starts); Alt+Shift+Q goes back to reMarkable.
         if ((k->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) && k->key() == Qt::Key_Q) {
             if (k->modifiers() & Qt::ShiftModifier) quit(); else reload();
@@ -242,8 +282,11 @@ bool AppController::eventFilter(QObject *o, QEvent *e) {
         return true;   // the release half of a held-back repeat
     } else if (e->type() == QEvent::TouchBegin) {
         auto *t = static_cast<QTouchEvent *>(e);
-        if (!t->points().isEmpty())
+        if (!t->points().isEmpty()) {
+            const QPointF at = t->points().first().scenePosition();
+            emit touched(at.x(), at.y());
             log(QString("tap %1,%2").arg(int(t->points().first().scenePosition().x())).arg(int(t->points().first().scenePosition().y())));
+        }
     }
     return QObject::eventFilter(o, e);
 }
@@ -1132,6 +1175,8 @@ QVariantMap AppController::prefs() const {
     m["scrollMode"] = ui["scrollMode"].toString("Animation");
     m["uiMode"] = ui["uiMode"].toString("default");
     // Off by default: a black flash on every screen change costs two full-screen refreshes (Alt+Shift+R still clears ghosting).
+    m["orientation"] = ui["orientation"].toString("auto");
+    m["coverSleep"] = ui["coverSleep"].toBool(true);
     m["fullRefresh"] = ui["fullRefresh"].toBool(false);
     m["timeZone"] = ui["timeZone"].toString();
     m["timeZoneName"] = QString::fromUtf8(m_zone.id());
@@ -1139,14 +1184,15 @@ QVariantMap AppController::prefs() const {
 }
 
 void AppController::setPref(const QString &name, const QVariant &value) {
-    if (name == "fullRefresh") {
+    if (name == "fullRefresh" || name == "coverSleep") {
         QJsonObject ui = m_store.readJson("ui.json");
         ui[name] = value.toBool();
         m_store.writeJson("ui.json", ui);
-    } else if (name == "typingMode" || name == "drawingMode" || name == "drawingStyle" || name == "scrollMode" || name == "uiMode" || name == "timeZone") {
+    } else if (name == "typingMode" || name == "drawingMode" || name == "drawingStyle" || name == "scrollMode" || name == "uiMode" || name == "timeZone" || name == "orientation") {
         QJsonObject ui = m_store.readJson("ui.json");
         ui[name] = value.toString();
         m_store.writeJson("ui.json", ui);
+        if (name == "orientation") emit rotationChanged();
         if (name == "timeZone") { loadZone(); rebuildList(); emit libraryChanged(); emit draftsChanged(); }
     } else {
         if (name == "slugField") m_prefs.slugField = value.toString();

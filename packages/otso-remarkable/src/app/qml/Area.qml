@@ -131,6 +131,7 @@ Column {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             flickDeceleration: 100000   // stop where the finger stops: no momentum on e-ink
+            onHeightChanged: if (edit.activeFocus) ensureVisible(edit.cursorRectangle)   // the on-screen keyboard came up
             // When the cursor leaves the view, jump so it sits a third of the way in, instead of
             // scrolling one line at a time: each scroll redraws the whole box, the slowest thing on e-ink.
             function ensureVisible(r) {

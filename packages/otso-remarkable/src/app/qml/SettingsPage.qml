@@ -9,6 +9,7 @@ Page {
     property bool confirmSignOut: false
     title: "Settings"
     onBackTapped: nav.back()
+    actions: [ Btn { text: "Switch to reMarkable"; outlined: true; small: true; onClicked: root.nav.leave() } ]
 
     Text { text: "Account"; font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true }
     Text { text: App.signedIn ? "Signed in to " + App.site : "Not signed in"; font.family: Theme.sans; font.pixelSize: Theme.body }
@@ -108,7 +109,7 @@ Page {
         Row {
             spacing: Theme.gap
             Toggle { width: 360; text: modelData.title; checked: !modelData.hidden; onToggled: (c) => App.setKindHidden(modelData.key, !c) }
-            Choice { width: 900; visible: modelData.formats.length > 1; options: modelData.formats; current: modelData.format
+            Choice { width: root.flick.width - 360 - 2 * Theme.gap; visible: modelData.formats.length > 1; options: modelData.formats; current: modelData.format
                      onChosen: (key) => App.setKindFormat(modelData.key, key) }
         }
     }
@@ -142,6 +143,14 @@ Page {
 
     Rectangle { width: parent.width; height: 1; color: Theme.rule }
     Text { text: "Screen"; font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true }
+    Choice {
+        width: parent.width
+        label: "Orientation (automatic is landscape with the Type Folio, and portrait with an on-screen keyboard without it)"
+        options: [{ key: "auto", title: "Automatic" }, { key: "portrait", title: "Portrait" }, { key: "landscape", title: "Landscape" }]
+        current: root.pr.orientation
+        onChosen: (key) => App.setPref("orientation", key)
+    }
+    Toggle { text: "Sleep when the cover closes"; checked: root.pr.coverSleep; onToggled: (c) => App.setPref("coverSleep", c) }
     Choice {
         width: parent.width
         label: "Refresh while drawing (Pen is fastest)"
@@ -187,7 +196,4 @@ Page {
         font.family: Theme.sans; font.pixelSize: Theme.small
     }
     Text { text: "Otso for reMarkable " + App.version; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
-
-    Rectangle { width: parent.width; height: 1; color: Theme.rule }
-    Btn { text: "Quit Otso and return to reMarkable"; outlined: true; onClicked: App.quit() }
 }
