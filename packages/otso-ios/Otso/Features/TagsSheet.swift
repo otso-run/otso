@@ -69,8 +69,12 @@ struct TagsSheet: View {
         .presentationDetents([.medium, .large])
         .onAppear {
             tags = draft.tags
-            known = Tags.ranked(store.library.posts.flatMap(\.categories) + store.drafts.flatMap { Tags.list($0.tags) })
+            known = store.knownTags()
             focused = true
+        }
+        .task {
+            await store.refreshTags()
+            withAnimation(.snappy) { known = store.knownTags() }
         }
     }
 

@@ -126,6 +126,31 @@ public struct MicropubClient {
         if config.channels.isEmpty, let data = try? await query("channels"), let more = try? JSONDecoder().decode(ServerConfig.self, from: data) { config.channels = more.channels }
         return config
     }
+    /// Every tag on the site's posts, most used first: from the category query or the site's public tags.json, which are
+    /// one request, else from the posts it lists or its feed.
+    public func siteTags(me: URL, web: @escaping LibrarySync.Fetch = Network.send) async throws -> [String] {
+        var listed: [String] = []
+        do {
+            let data = try await query("category")
+            listed = MicropubClient.names((try? JSONDecoder().decode(JSONValue.self, from: data))?.object?["categories"])
+        } catch let error as OtsoError where error.status != nil {
+            // This server has no category query, or the token may not use it.
+        }
+        if listed.isEmpty, let url = URL(string: "/tags.json", relativeTo: me)?.absoluteURL {
+            let (data, response) = try await web(URLRequest(url: url))
+            if (200..<300).contains(response.statusCode) { listed = MicropubClient.names(try? JSONDecoder().decode(JSONValue.self, from: data)) }
+        }
+        if !listed.isEmpty { return listed }
+        // Only the tags are asked for, not the posts' text. A site that ignores that sends whole posts, which works too.
+        return Tags.ranked(try await LibrarySync.fetch(client: self, me: me, fetch: web, only: "category").posts.flatMap(\.categories))
+    }
+    /// A list of names, or of objects with a name: each once, without person tags, which are URLs.
+    private static func names(_ value: JSONValue?) -> [String] {
+        var seen = Set<String>()
+        return (value?.array ?? []).compactMap { $0.string ?? $0.object?["name"]?.string }
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("http") && seen.insert($0.lowercased()).inserted }
+    }
     public func latestMedia(at mediaEndpoint: URL, now: Date = Date()) async throws -> MediaItem? {
         var c = URLComponents(url:mediaEndpoint,resolvingAgainstBaseURL:false)!
         c.queryItems = (c.queryItems ?? []) + [URLQueryItem(name:"q",value:"source"),URLQueryItem(name:"limit",value:"1")]

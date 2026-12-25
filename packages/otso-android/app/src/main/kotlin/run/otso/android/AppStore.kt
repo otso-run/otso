@@ -23,6 +23,7 @@ import run.otso.core.Preferences
 import run.otso.core.OtsoException
 import run.otso.core.Receipt
 import run.otso.core.ServerConfig
+import run.otso.core.Tags
 import run.otso.core.SignInDiscovery
 import run.otso.core.TokenSignIn
 import run.otso.core.WebUrl
@@ -85,6 +86,11 @@ class AppStore(context: Context) {
     val hub = DraftHubState(storage, scope, account = { account }, openDraft = { composer?.id }, drafts = { drafts }, pulled = { reloadDrafts(sync = false) })
     /** The Otso server on the person's Mac, when paired with `otso pair`. */
     val otso = OtsoServerState(storage)
+
+    /** The tags the site's posts use, most used first, as last fetched. */
+    var siteTags by mutableStateOf(account?.let { storage.siteTags.load(it.me) }.orEmpty())
+        private set
+    private var tagsJob: Job? = null
 
     private var syncJob: Job? = null
     private var pendingAuth: IndieAuthRequest? = null
@@ -158,6 +164,8 @@ class AppStore(context: Context) {
         storage.secrets.save(token, account.me)
         storage.write(Account.serializer(), "account", account)
         this.account = account
+        tagsJob?.cancel(); tagsJob = null
+        siteTags = storage.siteTags.load(account.me)
         loadLibrary()
         refresh(asking = true)
     }
@@ -166,6 +174,28 @@ class AppStore(context: Context) {
     suspend fun loadConfig() {
         val client = client ?: return
         runCatching { client.configuration() }.getOrNull()?.let { config = it }
+    }
+
+    /** Tags to suggest: from the posts on this device and the drafts, most used first, then the rest of the site's. */
+    fun knownTags(): List<String> = (Tags.used(library.posts, drafts) + siteTags).distinctBy { it.lowercase() }
+
+    /** Fetches the site's tags once a day, unless all its posts are on this device and give them already. */
+    fun refreshTags() {
+        val account = account ?: return
+        val client = client ?: return
+        if (library.hasEveryPost || tagsJob?.isActive == true || !storage.siteTags.due(account.me)) return
+        tagsJob = scope.launch {
+            val had = siteTags
+            try {
+                val tags = withContext(Dispatchers.IO) {
+                    storage.siteTags.refresh(account.me, client) { found ->
+                        // The first time, they show as they come in.
+                        if (had.isEmpty()) withContext(Dispatchers.Main) { if (this@AppStore.account == account) siteTags = found }
+                    }
+                }
+                if (this@AppStore.account == account) siteTags = tags else storage.siteTags.clear()
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { /* The kept tags stay, and the next time asks again. */ }
+        }
     }
 
     /** Reloads the server's settings and fetches new posts. `asking` offers to sync when it is off. */
@@ -328,6 +358,8 @@ class AppStore(context: Context) {
         val account = account ?: return
         val token = storage.secrets.token(account.me)
         syncJob?.cancel(); syncJob = null
+        tagsJob?.cancel(); tagsJob = null
+        storage.siteTags.clear(); siteTags = emptyList()
         libraryStore()?.delete(); library = Library()
         // The next site signed in to is asked again.
         syncEnabled = null; storage.setBool("syncEnabled", null)

@@ -201,10 +201,9 @@ private fun ShareSheet(store: AppStore, initial: Draft?, onFinish: () -> Unit) {
 
     LaunchedEffect(Unit) {
         store.loadConfig()
-        val local = withContext(Dispatchers.Default) { Tags.used(store.library.posts, store.drafts) }
-        val site = runCatching { store.client?.categories() }.getOrNull().orEmpty()
-        known = (local + site).distinctBy { it.lowercase() }
+        store.refreshTags()
     }
+    LaunchedEffect(store.library, store.siteTags) { known = withContext(Dispatchers.Default) { store.knownTags() } }
     LaunchedEffect(draft?.target, draft?.kind) {
         val d = draft ?: return@LaunchedEffect
         val url = if (d.kind.hasTarget) WebUrl.parseOrNull(d.target) else null

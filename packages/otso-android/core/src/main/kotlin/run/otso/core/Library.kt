@@ -290,6 +290,8 @@ data class Library(
 ) {
     /** Whether a refresh only needs posts newer than the ones on device. */
     val isComplete: Boolean get() = complete ?: (synced != null)
+    /** Whether the site's every post is here. A feed can end at the latest posts, so having all of it isn't enough. */
+    val hasEveryPost: Boolean get() = isComplete && source == LibrarySource.micropub
 
     /**
      * Newest first. Posts without a date keep the server's order at the end.
@@ -343,14 +345,15 @@ object LibrarySync {
     /**
      * Every post from Micropub when the server lists them, otherwise recent posts from the site's feed.
      * `progress` receives each page as it arrives, so a list can fill in while the rest downloads.
+     * `only` asks Micropub for one property of each post.
      */
     suspend fun fetch(
         client: MicropubClient, me: String, maxPages: Int = 200, known: Set<String> = emptySet(),
-        transport: Transport = Network.transport, progress: suspend (List<Post>) -> Unit = {},
+        transport: Transport = Network.transport, only: String? = null, progress: suspend (List<Post>) -> Unit = {},
     ): Result {
         // Pages run newest first, so a page with a post already on device means the rest are too.
         fun reachesKnown(page: List<Post>) = known.isNotEmpty() && page.any { it.id in known }
-        val firstPage = client.posts()
+        val firstPage = client.posts(only = only)
         if (firstPage != null) {
             var page: PostPage = firstPage
             val posts = page.posts.toMutableList()
@@ -362,7 +365,7 @@ object LibrarySync {
                 for (i in 1 until maxPages) {
                     val after = page.after
                     if (after == null || !cursors.add(after) || page.posts.isEmpty()) { finished = true; break }
-                    val next = client.posts(after = after)
+                    val next = client.posts(after = after, only = only)
                     if (next == null) { finished = true; break }
                     page = next; posts += next.posts
                     progress(next.posts)

@@ -115,6 +115,20 @@ final class AppStore {
         await refresh(asking: true)
     }
 
+    /// Tags to suggest: from the posts on this device and the drafts, most used first, then the rest of the site's.
+    func knownTags() -> [String] {
+        var seen = Set<String>()
+        return (Tags.ranked(library.posts.flatMap(\.categories) + drafts.flatMap { Tags.list($0.tags) })
+            + (account.map { SharedStorage.siteTags.load($0.me) } ?? [])).filter { seen.insert($0.lowercased()).inserted }
+    }
+
+    /// Fetches the site's tags once a day, unless all its posts are on this device and give them already.
+    func refreshTags() async {
+        guard let account, let client, !library.hasEveryPost, SharedStorage.siteTags.isDue(account.me) else { return }
+        _ = try? await SharedStorage.siteTags.refresh(account.me, client: client)
+        if self.account != account { SharedStorage.siteTags.clear() }
+    }
+
     /// Reloads the server's settings and fetches new posts. `asking` offers to sync when it is off,
     /// as after signing in or pulling to refresh.
     func refresh(asking: Bool = false) async {
@@ -341,6 +355,7 @@ final class AppStore {
         // The events socket signed in as this site; the next site's sign-in opens its own.
         hub.stopListening()
         libraryStore?.delete(); library = Library()
+        SharedStorage.siteTags.clear()
         // The next site signed in to is asked again.
         syncEnabled = nil; SharedStorage.defaults.removeObject(forKey: "syncEnabled")
         try? Keychain.delete(account.me.absoluteString)

@@ -2,6 +2,10 @@
 
 The top version is the app's version. Each `-` line shows in the app under What's New.
 
+## 0.5
+
+- Tagging a draft suggests your site's tags even when posts aren't kept on this device.
+
 ## 0.4
 
 - Drafts already on this device keep their last-changed time when you first turn on a drafts hub.

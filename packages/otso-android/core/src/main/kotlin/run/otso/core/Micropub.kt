@@ -53,6 +53,11 @@ data class ServerConfig(
 data class MediaItem(val url: String, val published: String?, val location: String?)
 
 class MicropubClient(val endpoint: String, private val token: String, private val transport: Transport = Network.transport) {
+    private companion object {
+        /** What servers answer to a query they don't have. */
+        val UNSUPPORTED = setOf(400, 404, 405, 422, 501)
+    }
+
     private fun request(url: String, method: String = "GET", contentType: String? = null, body: ByteArray? = null): HttpRequest {
         val headers = mutableMapOf("Authorization" to "Bearer $token", "Accept" to "application/json")
         contentType?.let { headers["Content-Type"] = it }
@@ -86,6 +91,32 @@ class MicropubClient(val endpoint: String, private val token: String, private va
         val value = parseJson(query("category")) ?: return emptyList()
         return value.obj?.get("categories").arr.orEmpty().mapNotNull { it.str ?: it.obj?.get("name").str }
     }
+
+    /**
+     * Every tag on the site's posts, most used first: from the category query or the site's public tags.json, which are
+     * one request, else from the posts it lists or its feed. [progress] gets the tags found so far as posts come in.
+     */
+    suspend fun siteTags(me: String, web: Transport = Network.transport, progress: suspend (List<String>) -> Unit = {}): List<String> {
+        val listed = try { categories() } catch (e: OtsoException) { if (e.status == null) throw e else emptyList() }
+        clean(listed).ifEmpty { clean(publicTags(me, web)) }.takeIf { it.isNotEmpty() }?.let { return it }
+        val used = mutableListOf<String>()
+        // Only the tags are asked for, not the posts' text. A site that ignores that sends whole posts, which works too.
+        LibrarySync.fetch(this, me, transport = web, only = "category") { page ->
+            for (post in page) used += post.categories
+            progress(Tags.ranked(used))
+        }
+        return Tags.ranked(used)
+    }
+
+    /** `/tags.json` on the site: a list of names, or of objects with a name. */
+    private suspend fun publicTags(me: String, web: Transport): List<String> {
+        val response = web.send(HttpRequest(WebUrl.resolve(me, "/tags.json") ?: return emptyList()))
+        if (response.status !in 200..299) return emptyList()
+        return parseJson(response.text).arr.orEmpty().mapNotNull { it.str ?: it.obj?.get("name").str }
+    }
+
+    /** Each tag once, without person tags, which are URLs. */
+    private fun clean(tags: List<String>) = tags.map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("http") }.distinctBy { it.lowercase() }
 
     suspend fun latestMedia(mediaEndpoint: String, now: Instant = Instant.now()): MediaItem? {
         val response = transport.send(request(withQuery(mediaEndpoint, listOf("q" to "source", "limit" to "1"))))
@@ -170,15 +201,17 @@ class MicropubClient(val endpoint: String, private val token: String, private va
     }
 
     /** One page of the Micropub `q=source` list. Returns null when the server doesn't offer listing. */
-    suspend fun posts(limit: Int = 100, after: String? = null): PostPage? {
+    suspend fun posts(limit: Int = 100, after: String? = null, only: String? = null): PostPage? {
         val parameters = linkedMapOf("limit" to limit.toString())
+        if (only != null) parameters["properties[]"] = only
         if (after != null) parameters["after"] = after
         val text = try { query("source", parameters) } catch (e: OtsoException) {
-            if (e.status in setOf(400, 404, 405, 422, 501)) return null else throw e
+            // A token that may only post can't list posts either; for their tags alone, the feed does.
+            if (e.status in UNSUPPORTED || (only != null && e.status == 403)) return null else throw e
         }
         val value = parseJson(text).obj ?: return null
         val items = value["items"].arr ?: return null
         val next = value["paging"].obj?.get("after").str
-        return PostPage(items.mapNotNull { Post.fromMf2(it) }, next?.takeIf { it.isNotEmpty() })
+        return PostPage(items.mapNotNull { Post.fromMf2(it, if (only != null) endpoint else null) }, next?.takeIf { it.isNotEmpty() })
     }
 }

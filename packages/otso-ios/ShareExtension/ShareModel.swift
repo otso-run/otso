@@ -116,7 +116,7 @@ final class ShareModel {
         loading = false
 
         serverTask = Task { await loadServer() }
-        Task { await loadLocalTags() }
+        Task { await loadTags() }
         await lookUp()
     }
 
@@ -135,25 +135,24 @@ final class ShareModel {
         guard let client else { return }
         if let config = try? await client.configuration() { self.config = config }
         configLoaded = true
-        // Micropub's category query lists the tags a site already uses.
-        if let data = try? await client.query("category"), let value = try? JSONDecoder().decode(JSONValue.self, from: data) {
-            let names = (value.object?["categories"]?.array ?? []).compactMap { $0.string ?? $0.object?["name"]?.string }
-            if !names.isEmpty {
-                SharedStorage.defaults.set(names, forKey: "categories")
-                merge(names)
-            }
-        }
     }
 
     /// Tags already used on the site, most used first: from the app's copy of its posts, then drafts, then the site's own list.
-    private func loadLocalTags() async {
+    /// Publishing waits for `loadServer`, never for this: a site without a tag list has its posts read instead, which can be slow.
+    private func loadTags() async {
         let store = account.flatMap { SharedStorage.library(for: $0.me) }
-        let used = await Task.detached(priority: .userInitiated) { () -> [String] in
-            Tags.ranked((store?.load().posts ?? []).flatMap(\.categories)
+        let (used, complete) = await Task.detached(priority: .userInitiated) { () -> ([String], Bool) in
+            let library = store?.load()
+            let tags = Tags.ranked((library?.posts ?? []).flatMap(\.categories)
                 + ((try? SharedStorage.drafts.load()) ?? []).flatMap { Tags.list($0.tags) })
+            return (tags, library?.hasEveryPost ?? false)
         }.value
         merge(used)
-        merge(SharedStorage.defaults.stringArray(forKey: "categories") ?? [])
+        guard let account, let client else { return }
+        merge(SharedStorage.siteTags.load(account.me))
+        // With every post on this device, their tags are all here already.
+        guard !complete, SharedStorage.siteTags.isDue(account.me) else { return }
+        if let names = try? await SharedStorage.siteTags.refresh(account.me, client: client) { merge(names) }
     }
 
     private func merge(_ names: [String]) {

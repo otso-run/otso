@@ -200,15 +200,18 @@ public struct PostPage: Sendable {
 
 public extension MicropubClient {
     /// One page of the Micropub `q=source` list. Returns nil when the server doesn't offer listing.
-    func posts(limit: Int = 100, after: String? = nil) async throws -> PostPage? {
+    func posts(limit: Int = 100, after: String? = nil, only: String? = nil) async throws -> PostPage? {
         var parameters = ["limit": String(limit)]
         if let after { parameters["after"] = after }
+        if let only { parameters["properties[]"] = only }
+        // A token that may only post can't list posts either; for their tags alone, the feed does.
+        let unlisted = [400, 404, 405, 422, 501] + (only == nil ? [] : [403])
         let data: Data
         do { data = try await query("source", parameters: parameters) }
-        catch let error as OtsoError where error.status.map({ [400, 404, 405, 422, 501].contains($0) }) ?? false { return nil }
+        catch let error as OtsoError where error.status.map({ unlisted.contains($0) }) ?? false { return nil }
         guard let value = try? JSONDecoder().decode(JSONValue.self, from: data), let items = value.object?["items"]?.array else { return nil }
         let after = value.object?["paging"]?.object?["after"]?.string
-        return PostPage(posts: items.compactMap { Post(mf2: $0) }, after: after?.isEmpty == false ? after : nil)
+        return PostPage(posts: items.compactMap { Post(mf2: $0, url: only == nil ? nil : endpoint) }, after: after?.isEmpty == false ? after : nil)
     }
 }
 
@@ -340,6 +343,8 @@ public struct Library: Codable, Equatable, Sendable {
 
     /// Whether a refresh only needs posts newer than the ones on device.
     public var isComplete: Bool { complete ?? (synced != nil) }
+    /// Whether the site's every post is here. A feed can end at the latest posts, so having all of it isn't enough.
+    public var hasEveryPost: Bool { isComplete && source == .micropub }
 
     /// Newest first. Posts without a date keep the server's order at the end.
     /// `keeping` holds on to posts the fetch did not include, for a feed or a refresh that stopped at known posts.
@@ -391,10 +396,11 @@ public enum LibrarySync {
 
     /// Every post from Micropub when the server lists them, otherwise recent posts from the site's feed.
     /// `progress` receives each page as it arrives, so a list can fill in while the rest downloads.
-    public static func fetch(client: MicropubClient, me: URL, maxPages: Int = 200, known: Set<String> = [], fetch: @escaping Fetch = Network.send, progress: @escaping @Sendable ([Post]) async -> Void = { _ in }) async throws -> (posts: [Post], source: LibrarySource, finished: Bool) {
+    /// `only` asks Micropub for one property of each post.
+    public static func fetch(client: MicropubClient, me: URL, maxPages: Int = 200, known: Set<String> = [], fetch: @escaping Fetch = Network.send, only: String? = nil, progress: @escaping @Sendable ([Post]) async -> Void = { _ in }) async throws -> (posts: [Post], source: LibrarySource, finished: Bool) {
         /// Pages run newest first, so a page with a post already on device means the rest are too.
         func reachesKnown(_ page: [Post]) -> Bool { !known.isEmpty && page.contains { known.contains($0.id) } }
-        if var page = try await client.posts() {
+        if var page = try await client.posts(only: only) {
             var posts = page.posts
             await progress(page.posts)
             var cursors = Set<String>()
@@ -403,7 +409,7 @@ public enum LibrarySync {
                 finished = false
                 for _ in 1..<maxPages {
                     guard let after = page.after, cursors.insert(after).inserted, !page.posts.isEmpty else { finished = true; break }
-                    guard let next = try await client.posts(after: after) else { finished = true; break }
+                    guard let next = try await client.posts(after: after, only: only) else { finished = true; break }
                     page = next; posts += next.posts
                     await progress(next.posts)
                     if reachesKnown(next.posts) { finished = true; break }

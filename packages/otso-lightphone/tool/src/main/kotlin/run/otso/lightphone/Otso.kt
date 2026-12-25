@@ -17,6 +17,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import run.otso.core.DraftDocs
 import run.otso.core.DraftOrder
+import run.otso.core.SiteTags
 import run.otso.core.Tags
 import run.otso.core.DraftHubSignIn
 import run.otso.core.Discovery
@@ -87,6 +88,8 @@ object Otso {
         loadSettings()
         _sort.value = runCatching { Sort.valueOf(sortFile.readText().trim()) }.getOrDefault(Sort.Updated)
         _signIn.value = signIns.load()
+        siteTagsFile = SiteTags(File(filesDir, "site-tags.json"))
+        _siteTags.value = _signIn.value?.let { siteTagsFile.load(it.siteURL()) }.orEmpty()
         importSignIn()
         refresh()
         _signIn.value?.let { signIn -> scope.launch(Dispatchers.IO) { CrashLog.send(signIn) } }
@@ -115,6 +118,10 @@ object Otso {
         _signIn.value = signIn
         _config.value = null
         _problem.value = null
+        tagsJob?.cancel()
+        tagsJob = null
+        if (signIn == null) siteTagsFile.clear()
+        _siteTags.value = signIn?.let { siteTagsFile.load(it.siteURL()) }.orEmpty()
         stopListening()
         if (signIn != null) { schedule(0); listen() }
     }
@@ -189,6 +196,31 @@ object Otso {
     /** Every tag the drafts have, most used first. */
     fun tags(): List<String> = Tags.ranked(all.flatMap { it.tags })
 
+    // The tags the site's posts use, kept on the phone so they can be picked offline too.
+
+    private lateinit var siteTagsFile: SiteTags
+    private var tagsJob: Job? = null
+    private val _siteTags = MutableStateFlow<List<String>>(emptyList())
+    /** The tags on the site's posts, most used first, as last fetched. */
+    val siteTags: StateFlow<List<String>> = _siteTags
+
+    /** Fetches the site's tags, at most once a day. Until that works, the ones kept from last time stay. */
+    fun refreshSiteTags() {
+        val signIn = _signIn.value ?: return
+        val site = signIn.siteURL()
+        if (tagsJob?.isActive == true || !siteTagsFile.due(site)) return
+        tagsJob = scope.launch {
+            val had = _siteTags.value
+            try {
+                _siteTags.value = withContext(Dispatchers.IO) {
+                    // The first time, they show as they come in.
+                    siteTagsFile.refresh(site, micropub(site, signIn.token)) { if (had.isEmpty()) withContext(Dispatchers.Main) { _siteTags.value = it } }
+                }
+                CrashLog.step("fetched the site's tags")
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.step("couldn't fetch the site's tags") }
+        }
+    }
+
     private val _filter = MutableStateFlow<Set<String>>(emptySet())
     /** The list shows only drafts with all of these tags. */
     val filter: StateFlow<Set<String>> = _filter
@@ -206,7 +238,10 @@ object Otso {
     /** Adds what was typed or picked, one tag or several with commas between. */
     fun addTags(id: String, text: String) {
         val tags = summary(id)?.tags.orEmpty().joinToString(", ")
-        setTags(id, Tags.add(tags, text).split(','))
+        // A tag typed here takes the spelling it already has on the site or in another draft.
+        val known = (tags() + _siteTags.value).associateBy { it.lowercase() }
+        val typed = text.split(',').joinToString(",") { part -> part.trim().replace("#", "").let { known[it.lowercase()] ?: it } }
+        setTags(id, Tags.add(tags, typed).split(','))
     }
 
     /**

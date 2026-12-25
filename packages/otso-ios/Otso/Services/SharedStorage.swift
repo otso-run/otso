@@ -14,6 +14,8 @@ enum SharedStorage {
         let name = host + (me.path == "/" ? "" : me.path.replacingOccurrences(of: "/", with: "_"))
         return LibraryStore(file: root.appendingPathComponent("Library").appendingPathComponent(name + ".json"))
     }
+    /// The tags the site's posts use, for suggestions when posts aren't kept on this device.
+    static var siteTags: SiteTags { SiteTags(file: root.appendingPathComponent("site-tags.json")) }
     /// What the app last saw from the Otso server, for offline use and the On This Day widget.
     static var archive: OtsoArchiveCache { OtsoArchiveCache(directory: root.appendingPathComponent("Archive")) }
     static var defaults: UserDefaults { UserDefaults(suiteName: group) ?? .standard }

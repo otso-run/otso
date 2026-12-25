@@ -1,5 +1,8 @@
 package run.otso.core
 
+import kotlinx.serialization.Serializable
+import java.io.File
+
 /** Tag lists as the composer and share sheet edit them. */
 object Tags {
     fun add(tags: String, value: String): String {
@@ -52,4 +55,42 @@ object Tags {
             key !in used && seen.add(key) && (query.isEmpty() || key.startsWith(query) || key.contains(" $query"))
         }.take(limit)
     }
+}
+
+/**
+ * The tags a site's posts use, kept in [file] so they can be suggested offline. See
+ * [MicropubClient.siteTags] for where they come from.
+ */
+class SiteTags(private val file: File) {
+    @Serializable
+    private data class Saved(val site: String, val fetched: Long, val tags: List<String>)
+
+    private fun read(site: String): Saved? =
+        runCatching { OtsoJson.decodeFromString(Saved.serializer(), file.readText()) }.getOrNull()?.takeIf { it.site == site }
+
+    /** The tags kept for [site], most used first. */
+    fun load(site: String): List<String> = read(site)?.tags.orEmpty()
+
+    /** Whether [site]'s tags were never fetched, or longer ago than [DAY]. */
+    fun due(site: String, now: Long = System.currentTimeMillis()): Boolean {
+        val age = now - (read(site)?.fetched ?: return true)
+        return age < 0 || age > DAY
+    }
+
+    /** Fetches the tags again and keeps them. [progress] gets the ones found so far. When it fails, the kept ones stay. */
+    suspend fun refresh(
+        site: String, client: MicropubClient, now: Long = System.currentTimeMillis(),
+        transport: Transport = Network.transport, progress: suspend (List<String>) -> Unit = {},
+    ): List<String> {
+        val tags = client.siteTags(site, transport, progress)
+        file.parentFile?.mkdirs()
+        val temp = File(file.parentFile, file.name + ".tmp")
+        temp.writeText(OtsoJson.encodeToString(Saved.serializer(), Saved(site, now, tags)))
+        if (!temp.renameTo(file)) { file.delete(); temp.renameTo(file) }
+        return tags
+    }
+
+    fun clear() { file.delete() }
+
+    companion object { const val DAY = 24 * 60 * 60 * 1000L }
 }

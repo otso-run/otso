@@ -10,6 +10,7 @@ import run.otso.core.FileDraftDocStore
 import run.otso.core.LibraryStore
 import run.otso.core.OtsoArchiveCache
 import run.otso.core.OtsoJson
+import run.otso.core.SiteTags
 import kotlinx.serialization.KSerializer
 import java.io.File
 import java.security.KeyStore
@@ -25,6 +26,8 @@ class Storage(context: Context) {
     val drafts = DraftStore(File(app.filesDir, "drafts"))
     /** Each draft's Automerge document, for the drafts hub. */
     val draftDocs = FileDraftDocStore(File(app.filesDir, "automerge"))
+    /** The tags the site's posts use, for suggestions when posts aren't kept on this device. */
+    val siteTags = SiteTags(File(app.filesDir, "site-tags.json"))
     val secrets = Secrets(app.getSharedPreferences("otso-secrets", Context.MODE_PRIVATE))
     /** What the app last saw from the Otso server, for offline use and the On This Day widget. */
     val archive = OtsoArchiveCache(File(app.filesDir, "archive"))

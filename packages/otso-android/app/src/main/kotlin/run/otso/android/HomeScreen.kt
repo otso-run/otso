@@ -289,7 +289,8 @@ fun HomeScreen(store: AppStore, openSettings: () -> Unit, openArchive: (() -> Un
         )
     }
     tagging?.let { draft ->
-        TagsDialog(draft, known = remember(store.drafts, store.library) { Tags.used(store.library.posts, store.drafts) }, onDismiss = { tagging = null }) { tags ->
+        LaunchedEffect(Unit) { store.refreshTags() }
+        TagsDialog(draft, known = remember(store.drafts, store.library, store.siteTags) { store.knownTags() }, onDismiss = { tagging = null }) { tags ->
             tagging = null
             store.setTags(draft.id, tags)
         }
