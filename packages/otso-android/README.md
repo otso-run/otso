@@ -27,6 +27,14 @@ Open this folder in Android Studio, or from the command line with JDK 17 and the
 
 CI runs both on every pull request that touches `packages/otso-android/` and uploads the debug APK.
 
+## Published builds
+
+Every change to this folder on `main` is also published as a signed build, a [GitHub release](https://github.com/otso-run/otso/releases) named "Otso for Android 0.2.*n*", where *n* is the workflow's run number and the `versionCode`. [Obtainium](https://obtainium.imranr.dev/) installs those and keeps them up to date: [the Android page](https://www.otso.run/reference/apps/android/#install-and-get-updates) has the steps. To publish `main` again without a change, run the Android workflow by hand.
+
+The workflow signs with two repository secrets, `OTSO_ANDROID_KEYSTORE_BASE64` (a PKCS#12 file whose key has the alias `otso`) and `OTSO_ANDROID_KEYSTORE_PASSWORD`, and publishes nothing when they aren't set, as in a fork. Android only updates an app with a build signed by the same key, so keep a copy of the key: if it's lost, everyone has to uninstall first. A debug APK from a pull request has a different key each time, so it doesn't install over a published build.
+
+To make the same build here, set `OTSO_ANDROID_KEYSTORE` (the path) and `OTSO_ANDROID_KEYSTORE_PASSWORD` and run `./gradlew :app:assemblePreview -PotsoBuildNumber=3`.
+
 The IndieAuth client ID defaults to the same page as iOS, and the GitHub OAuth client ID defaults to Otso's own app. Override them with `-PotsoClientId=…` and `-PotsoGitHubClientId=…` (an empty GitHub ID leaves token sign-in only).
 
 ## Differences from iOS
