@@ -20,7 +20,8 @@ Rectangle {
     implicitWidth: Math.max(implicitHeight, (icon !== "" ? glyph + (text !== "" ? 14 : 0) : 0) + label.implicitWidth
                             + 2 * (primary || outlined || icon !== "" ? (text !== "" ? Theme.pad - 6 : 0) : 14))
     radius: 8
-    color: !enabled ? Theme.paper : dark ? Theme.ink : Theme.paper
+    // A plain text button has no background to draw: Settings has a hundred of them, redrawn at every step of a scroll.
+    color: enabled && dark ? Theme.ink : outlined ? Theme.paper : "transparent"
     border.width: (primary || outlined || (icon !== "" && area.pressed)) && enabled ? Theme.border : 0
     border.color: Theme.ink
     Image {

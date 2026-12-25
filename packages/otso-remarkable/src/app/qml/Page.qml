@@ -73,6 +73,17 @@ Item {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         flickDeceleration: 100000
+        // A slow drag follows the finger. A quick swipe turns a page from where it began, in one redraw: the finger's
+        // own distance would take many swipes down a long page, each a run of slow e-ink frames.
+        property real swipeFrom: 0
+        property double swipeAt: 0
+        onMovementStarted: { swipeFrom = contentY; swipeAt = Date.now() }
+        onFlickStarted: {
+            cancelFlick()
+            const moved = contentY - swipeFrom
+            if (moved === 0 || Date.now() - swipeAt > 400) return
+            contentY = Math.max(0, Math.min(contentHeight - height, swipeFrom + (moved > 0 ? 1 : -1) * (height - 120)))
+        }
         function page(dir) {
             contentY = Math.max(0, Math.min(contentHeight - height, contentY + dir * (height - 120)))
         }

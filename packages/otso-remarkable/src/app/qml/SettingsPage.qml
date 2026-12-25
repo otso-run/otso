@@ -9,7 +9,6 @@ Page {
     property bool confirmSignOut: false
     title: "Settings"
     onBackTapped: nav.back()
-    actions: [ Btn { text: "Switch to reMarkable"; outlined: true; small: true; onClicked: root.nav.leave() } ]
 
     Text { text: "Account"; font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true }
     Text { text: App.signedIn ? "Signed in to " + App.site : "Not signed in"; font.family: Theme.sans; font.pixelSize: Theme.body }
@@ -204,6 +203,7 @@ Page {
     }
 
     Rectangle { width: parent.width; height: 1; color: Theme.rule }
+    Btn { text: "Switch to reMarkable"; outlined: true; small: true; onClicked: root.nav.leave() }
     Btn { small: true; text: "What's new"; onClicked: root.nav.whatsNew() }
     Text { text: "Otso for reMarkable " + App.version + "\nBuilt " + App.builtAt; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
 }
