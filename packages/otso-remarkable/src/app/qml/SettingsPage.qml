@@ -157,7 +157,7 @@ Page {
         current: String(root.pr.sleepAfter)
         onChosen: (key) => App.setPref("sleepAfter", Number(key))
     }
-    Toggle { text: "Sleep when the cover closes"; checked: root.pr.coverSleep; onToggled: (c) => App.setPref("coverSleep", c) }
+    Toggle { visible: App.tablet.hasCover; text: "Sleep when the cover closes"; checked: root.pr.coverSleep; onToggled: (c) => App.setPref("coverSleep", c) }
     Choice {
         width: parent.width
         label: "Refresh while drawing (Pen is fastest)"

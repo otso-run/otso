@@ -29,8 +29,7 @@ interface is stopped (only one app can draw on the screen); quitting brings it b
   field has the cursor. Two thumbs can overlap, holding a letter offers its accents, and the second page of keys
   starts with Markdown's characters. "hide" puts it away; a tap in the text brings it back. Attaching the Folio
   turns the page back to landscape. Settings > Screen can hold either orientation.
-- **Cover, power and battery:** closing the cover sleeps the tablet and opening it wakes it (Settings > Screen
-  turns this off), the power button works as usual, and the battery is at the right of the top bar.
+- **Power and battery:** the power button works as usual, and the battery is at the right of the top bar.
   Unused for 10 minutes, it sleeps by itself unless it's charging (Settings > Screen has other times). After a wake
   Otso reopens the draft you were in. "Switch to reMarkable", at the top of Settings, goes back to the tablet's own
   interface.
@@ -124,8 +123,10 @@ offline), `library.json`, `drafts/`, `media/` (drawings until they're uploaded),
 
 ## Notes
 
-The battery, the Folio's connector (`/sys/pogo/status/pogo_connected`) and the cover's magnet switch (the input
-device with `SW_LID`) are read from the kernel in `src/core/tabletinfo.cpp`; `otso.log` records each change.
+The battery and the Folio's connector (`/sys/pogo/status/pogo_connected`) are read from the kernel in
+`src/core/tabletinfo.cpp`. So is a cover switch (an input device with `SW_LID`), but a reMarkable 2 on OS 3.30 has
+none: two recordings of its inputs, pins and interrupts showed nothing when the cover closed, and its own interface
+didn't sleep either. Where there is one, closing the cover sleeps. `otso.log` records each change.
 
 The on-screen keyboard is Otso's own (`ScreenKeyboard.qml`). reMarkable's SDK doesn't include one, Qt Virtual
 Keyboard is GPL or commercial and would have to be built and shipped with the app, and the MIT-licensed ones for Qt

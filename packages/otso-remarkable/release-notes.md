@@ -5,7 +5,6 @@ The top version is the app's version. Each `-` line shows in the app under What'
 ## 0.2.0
 
 - The battery level shows at the top of the screen.
-- Closing the cover sleeps the tablet and opening it wakes it.
 - Left unused for 10 minutes, Otso sleeps by itself to save the battery, unless it's charging. Settings > Screen has other times.
 - Without the Type Folio, Otso turns to portrait and has its own on-screen keyboard.
 - Settings has a button back to reMarkable, and ends with the app's version and when it was built.

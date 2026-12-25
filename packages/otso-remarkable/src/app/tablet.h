@@ -17,6 +17,7 @@ class Tablet : public QObject {
     Q_PROPERTY(bool charging READ charging NOTIFY batteryChanged)
     Q_PROPERTY(bool plugged READ plugged NOTIFY batteryChanged)     // charging, or full and still on its cable
     Q_PROPERTY(bool keyboard READ keyboard NOTIFY keyboardChanged)
+    Q_PROPERTY(bool hasCover READ hasCover CONSTANT)   // whether it can tell: a reMarkable 2 with OS 3.30 has no cover switch
     Q_PROPERTY(bool coverClosed READ coverClosed NOTIFY coverChanged)
 public:
     // `keyboardBefore`: whether the keyboard was attached when Otso last ran. After a sleep it takes a
@@ -27,6 +28,7 @@ public:
     bool charging() const { return m_battery.charging; }
     bool plugged() const { return m_battery.plugged; }
     bool keyboard() const { return m_keyboard; }
+    bool hasCover() const { return m_coverFd >= 0; }
     bool coverClosed() const { return m_coverClosed; }
     // Before sleeping: opening the cover should wake the tablet, and the keyboard dropping out as it
     // goes to sleep doesn't count as detached.
