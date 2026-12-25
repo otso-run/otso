@@ -79,6 +79,53 @@ final class OtsoUITests: XCTestCase {
         XCTAssertEqual(resumed.value as? String, text)
     }
 
+    /// Tags from a draft's menu, the tag chips, and Move to Top. Screenshots are test attachments.
+    func testDraftsAreTaggedFilteredAndMoved() {
+        func capture(_ app: XCUIApplication, _ name: String) {
+            sleep(1)
+            let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
+        }
+        let stamp = Int(Date().timeIntervalSince1970)
+        let first = "Seeds to order \(stamp)", second = "Notes on the garden beds \(stamp)"
+        for text in [first, second] {
+            let app = launch(route("note", ["text": text]))
+            XCTAssertTrue(app.buttons["close"].waitForExistence(timeout: 5)); app.buttons["close"].tap()
+            XCTAssertTrue(row(text, in: app).waitForExistence(timeout: 5)); app.terminate()
+        }
+        let app = launch()
+        XCTAssertTrue(row(first, in: app).waitForExistence(timeout: 5))
+        row(first, in: app).press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Tags"].waitForExistence(timeout: 5)); capture(app, "draft-menu")
+        app.buttons["Tags"].tap()
+        XCTAssertTrue(app.buttons["Edit Tags…"].waitForExistence(timeout: 5)); app.buttons["Edit Tags…"].tap()
+        let field = app.textFields["tags.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap(); field.typeText("garden\(stamp),spring"); capture(app, "draft-tags")
+        app.buttons["tags.done"].tap()
+        let chip = app.buttons["drafts.tag.garden\(stamp)"]
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        chip.tap()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: row(second, in: app))
+        waitForExpectations(timeout: 5)
+        XCTAssertTrue(row(first, in: app).exists); capture(app, "drafts-filtered")
+        chip.tap()
+        XCTAssertTrue(row(second, in: app).waitForExistence(timeout: 5))
+        // The second becomes the first in the person's own order.
+        row(second, in: app).press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Move to Top"].waitForExistence(timeout: 5)); app.buttons["Move to Top"].tap()
+        row(first, in: app).press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Move to Top"].waitForExistence(timeout: 5)); app.buttons["Move to Top"].tap()
+        sleep(1)
+        XCTAssertLessThan(row(first, in: app).frame.minY, row(second, in: app).frame.minY)
+        // Dragged below the other one: past its middle, and after a hold too short to open the draft's menu.
+        let below = row(second, in: app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1.2))
+        row(first, in: app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.5, thenDragTo: below, withVelocity: .slow, thenHoldForDuration: 0.5)
+        sleep(1)
+        XCTAssertGreaterThan(row(first, in: app).frame.minY, row(second, in: app).frame.minY)
+        capture(app, "drafts-own-order")
+        app.buttons["drafts.sort"].tap(); capture(app, "drafts-sort-menu")
+    }
+
     func testBlankNoteCannotPostAndLeavesNoDraft() {
         let app = launch()
         XCTAssertTrue(app.buttons["compose"].waitForExistence(timeout: 5))

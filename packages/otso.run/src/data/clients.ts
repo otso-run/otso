@@ -272,9 +272,9 @@ export const FEATURES: FeatureGroup[] = [
 			{
 				name: 'Sort drafts by last change or title',
 				has: posting(
-					['no', 'newest first'],
-					['no', 'newest first'],
-					['no', 'newest first'],
+					'yes',
+					'yes',
+					'yes',
 					['no', 'newest first'],
 					['yes', 'in the drafts Base'],
 					'yes',
@@ -282,7 +282,23 @@ export const FEATURES: FeatureGroup[] = [
 			},
 			{
 				name: 'Put drafts in your own order',
-				has: posting('no', 'no', 'no', 'no', 'no', ['yes', 'drag by the handle, or Move to top']),
+				note: 'The same order on every device, through the drafts hub',
+				has: posting(
+					['yes', 'hold and drag, or Move to Top'],
+					['yes', 'drag, or Move to Top'],
+					['yes', 'drag by the handle, or Move to Top'],
+					'no',
+					'no',
+					['yes', 'drag by the handle, or Move to top'],
+				),
+			},
+			{
+				name: 'Tag a draft from the list',
+				has: posting(['yes', 'hold the draft'], ['yes', 'right-click the draft'], ['yes', 'hold the draft'], 'no', ['yes', 'in the drafts Base'], ['yes', 'hold the draft']),
+			},
+			{
+				name: 'Filter drafts by tags',
+				has: posting('yes', 'yes', 'yes', 'no', ['yes', 'in the drafts Base'], 'yes'),
 			},
 			{
 				name: 'Change a draft’s type from the list',

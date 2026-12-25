@@ -84,7 +84,7 @@ final class DraftHubTests: XCTestCase {
         var social = SocialCopy(); social.shared = ["First post", "Second"]; social.linkBack = false
         d.socialCopy = social
         d.editURL = URL(string: "https://example.com/posts/1"); d.accountURL = URL(string: "https://example.com/")
-        d.modified = Date(timeIntervalSince1970: 1)
+        d.modified = Date(timeIntervalSince1970: 1); d.position = 1000
         return d
     }()
 
@@ -95,6 +95,25 @@ final class DraftHubTests: XCTestCase {
         XCTAssertTrue(try DraftDocs.write(doc, full, now: Date(timeIntervalSince1970: 1)))
         XCTAssertEqual(DraftDocs.read(doc, id: full.id, local: full), full)
         XCTAssertFalse(try DraftDocs.write(doc, full, now: Date(timeIntervalSince1970: 2)), "writing the same draft again changes nothing")
+    }
+
+    func testMovingADraftIsNotAnEditAndMergesWithTyping() throws {
+        let a = Document()
+        var draft = Draft(kind: .note); draft.content = "One"
+        try DraftDocs.write(a, draft, now: Date(timeIntervalSince1970: 1))
+        XCTAssertEqual(DraftDocs.read(a, id: draft.id)?.position, 1000, "a draft that was never moved goes where it was made")
+        let b = a.fork()
+        let moved = copy(try XCTUnwrap(DraftDocs.read(b, id: draft.id))) { $0.position = 9000.5 }
+        XCTAssertTrue(try DraftDocs.write(b, moved, now: Date(timeIntervalSince1970: 3)))
+        XCTAssertEqual(DraftDocs.modified(b), 1000)
+        // Another device types meanwhile.
+        try DraftDocs.write(a, copy(draft) { $0.content = "One two" }, now: Date(timeIntervalSince1970: 2))
+        try a.merge(other: b)
+        let read = try XCTUnwrap(DraftDocs.read(a, id: draft.id))
+        XCTAssertEqual(read.content, "One two")
+        XCTAssertEqual(read.position, 9000.5)
+        // A copy from before positions were kept doesn't clear it.
+        XCTAssertFalse(try DraftDocs.write(a, copy(draft) { $0.content = "One two" }))
     }
 
     func testMetaUsesTheMarkdownFileKeys() {

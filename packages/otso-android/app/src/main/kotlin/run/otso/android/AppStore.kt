@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import run.otso.core.Account
 import run.otso.core.Draft
+import run.otso.core.DraftOrder
+import run.otso.core.DraftSort
 import run.otso.core.Form
 import run.otso.core.HttpRequest
 import run.otso.core.IndieAuthRequest
@@ -45,7 +47,11 @@ class AppStore(context: Context) {
         private set
     var config by mutableStateOf(ServerConfig())
         private set
+    /** Every draft, newest changes first. The list shows them in the order [draftSort] picks. */
     var drafts by mutableStateOf(emptyList<Draft>())
+        private set
+    /** How this device lists drafts. The person's own order is part of the drafts, so it syncs. */
+    var draftSort by mutableStateOf(storage.read(DraftSort.serializer(), "draftSort") ?: DraftSort.UPDATED)
         private set
     var receipts by mutableStateOf(storage.read(ListSerializer(Receipt.serializer()), "receipts") ?: emptyList())
         private set
@@ -342,7 +348,9 @@ class AppStore(context: Context) {
     }
 
     fun save(draft: Draft) {
-        storage.drafts.save(draft.copy(modified = System.currentTimeMillis()))
+        // Without a hub to say where a draft goes in the person's own order, it stays where it first was.
+        val position = draft.position ?: if (hub.isOn) null else drafts.firstOrNull { it.id == draft.id }?.place
+        storage.drafts.save(draft.copy(modified = System.currentTimeMillis(), position = position))
         // The composer saves its draft as it's typed: with a drafts hub its live session carries the change, so a
         // round over every draft waits until the composer closes.
         reloadDrafts(sync = !(hub.isOn && draft.id == composer?.id))
@@ -352,6 +360,37 @@ class AppStore(context: Context) {
         storage.drafts.delete(draft.id)
         hub.deleted(draft.id)
         reloadDrafts()
+    }
+
+    fun sortDrafts(sort: DraftSort) {
+        draftSort = sort
+        storage.write(DraftSort.serializer(), "draftSort", sort)
+    }
+
+    /** Moves a draft in the person's own order, right below [above], or right above [below] when nothing is above it. */
+    fun moveDraft(id: String, above: String?, below: String?) = place(DraftOrder.moving(id, above, below, DraftOrder.places(drafts)))
+
+    /** Moves a draft to the top of the person's own order, and shows that order. */
+    fun moveDraftToTop(id: String) {
+        place(DraftOrder.movingToTop(id, DraftOrder.places(drafts)))
+        sortDrafts(DraftSort.CUSTOM)
+    }
+
+    /** Keeps new positions. Moving a draft isn't an edit, so when it last changed stays as it was. */
+    private fun place(positions: Map<String, Double>) {
+        if (positions.isEmpty()) return
+        for (draft in drafts) {
+            // Without a hub, a draft from before positions were kept holds its place from now on, rather than
+            // moving up each time it is edited. With one, its place comes from the hub.
+            val position = positions[draft.id] ?: draft.place.takeIf { !hub.isOn && draft.position == null } ?: continue
+            storage.drafts.save(draft.copy(position = position))
+        }
+        reloadDrafts()
+    }
+
+    fun setTags(id: String, tags: String) {
+        val draft = drafts.firstOrNull { it.id == id } ?: return
+        if (draft.tagList != draft.copy(tags = tags).tagList) save(draft.copy(tags = tags))
     }
 
     fun compose(kind: PostKind) {

@@ -70,7 +70,7 @@ final class ShareModel {
     }
 
     var tags: [String] {
-        draft.tags.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        Tags.list(draft.tags)
     }
 
     // MARK: Loading
@@ -149,16 +149,8 @@ final class ShareModel {
     private func loadLocalTags() async {
         let store = account.flatMap { SharedStorage.library(for: $0.me) }
         let used = await Task.detached(priority: .userInitiated) { () -> [String] in
-            var counts: [String: Int] = [:], names: [String: String] = [:]
-            let tags = (store?.load().posts ?? []).flatMap(\.categories)
-                + ((try? SharedStorage.drafts.load()) ?? []).flatMap { $0.tags.split(separator: ",").map(String.init) }
-            for raw in tags {
-                let tag = raw.trimmingCharacters(in: .whitespaces)
-                guard !tag.isEmpty, !tag.hasPrefix("http") else { continue } // Person tags are URLs.
-                counts[tag.lowercased(), default: 0] += 1
-                names[tag.lowercased()] = names[tag.lowercased()] ?? tag
-            }
-            return counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.compactMap { names[$0.key] }
+            Tags.ranked((store?.load().posts ?? []).flatMap(\.categories)
+                + ((try? SharedStorage.drafts.load()) ?? []).flatMap { Tags.list($0.tags) })
         }.value
         merge(used)
         merge(SharedStorage.defaults.stringArray(forKey: "categories") ?? [])
@@ -170,14 +162,7 @@ final class ShareModel {
 
     /// Page tags first, then the site's own, filtered by what is being typed.
     func suggestions(for input: String) -> [String] {
-        let query = input.trimmingCharacters(in: .whitespaces).lowercased()
-        let used = Set(tags.map { $0.lowercased() })
-        var seen = Set<String>()
-        return ((link?.tags ?? []) + knownTags).filter { tag in
-            let key = tag.lowercased()
-            guard !used.contains(key), seen.insert(key).inserted else { return false }
-            return query.isEmpty || key.hasPrefix(query) || key.contains(" " + query)
-        }.prefix(12).map { $0 }
+        Tags.suggestions(for: input, current: draft.tags, page: link?.tags ?? [], known: knownTags)
     }
 
     // MARK: Editing
@@ -205,16 +190,11 @@ final class ShareModel {
     }
 
     func addTag(_ value: String) {
-        var list = tags
-        for part in value.split(separator: ",") {
-            let tag = part.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
-            if !tag.isEmpty, !list.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) { list.append(tag) }
-        }
-        draft.tags = list.joined(separator: ", ")
+        draft.tags = Tags.add(value, to: draft.tags)
     }
 
     func removeTag(_ tag: String) {
-        draft.tags = tags.filter { $0 != tag }.joined(separator: ", ")
+        draft.tags = Tags.remove(tag, from: draft.tags)
     }
 
     func addPhoto(_ data: Data) {

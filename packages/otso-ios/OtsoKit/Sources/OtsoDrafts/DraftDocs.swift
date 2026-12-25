@@ -7,7 +7,7 @@ import OtsoKit
 /// The document holds `id`, `type`, `title` and `body` (both collaborative text, so two devices typing into the same
 /// draft merge character by character), `meta` (every other front matter key, written as the Markdown file writes
 /// them: `tags`, `syndicate-to`, `fields`, `legs`, `attachments`, `social-copy` and so on), `created`, `modified` and
-/// `deleted`. The edit baseline (`Draft.original`) and attachment bytes stay on the device.
+/// `deleted`, and once the draft was moved in the person's own order, `position` (`DraftOrder`). The edit baseline (`Draft.original`) and attachment bytes stay on the device.
 ///
 /// The same layout as the Android app's `DraftDocs.kt` and the reMarkable's `draftdoc.cpp`.
 public enum DraftDocs {
@@ -99,9 +99,16 @@ public enum DraftDocs {
         if try doc.get(obj: root, key: "created") == nil { try doc.put(obj: root, key: "created", value: .Int(millis(now))); changed = true }
         if changed {
             try doc.put(obj: root, key: "modified", value: .Int(millis(now)))
-            doc.commitWith(timestamp: now)
         }
+        // Moving a draft isn't an edit, so when it last changed stays as it was.
+        if let wanted = draft.position, wanted != position(doc) { try doc.put(obj: root, key: "position", value: .F64(wanted)); changed = true }
+        if changed { doc.commitWith(timestamp: now) }
         return changed
+    }
+
+    /// Where the draft goes in the person's own order: its own position once it was moved, and until then when it was made.
+    public static func position(_ doc: Document) -> Double? {
+        decimal(get(doc, "position")) ?? decimal(get(doc, "created")).flatMap { $0 > 0 ? $0 : nil }
     }
 
     /// Brings a deleted draft back exactly as the document holds it, other devices' last edits included. Not a posted one.
@@ -230,6 +237,7 @@ public enum DraftDocs {
         draft.accountURL = value("site").isEmpty ? nil : URL(string: value("site"))
         let changed = modified(doc)
         draft.modified = changed > 0 ? Date(timeIntervalSince1970: Double(changed) / 1000) : (local?.modified ?? Date())
+        draft.position = position(doc) ?? local?.position
         return draft
     }
 
@@ -419,6 +427,11 @@ public enum DraftDocs {
         case .Scalar(.Timestamp(let date))?: return Int64(date.timeIntervalSince1970 * 1000)
         default: return nil
         }
+    }
+
+    private static func decimal(_ value: Value?) -> Double? {
+        if case .Scalar(.F64(let d))? = value { return d }
+        return number(value).map(Double.init)
     }
 
     private static func text(_ value: JSONValue?) -> String? {

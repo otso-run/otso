@@ -12,6 +12,7 @@ Enter your domain and tap **Sign In**. The app finds your site’s IndieAuth and
 
 - Tap the compose button for a note. Touch and hold it for another post type, or change the type from the title of an open post.
 - Closing a post keeps it as a draft. Closing an empty one leaves nothing behind.
+- The menu beside **Drafts** lists them newest first, by title, or in your own order: hold a draft and drag it. The order syncs through the drafts hub. Hold a draft for **Tags** and **Move to Top**, and tap tags above the list to filter by them.
 - The bar above the keyboard adds photos and location and opens Details: tags, slug, date, visibility, and the exact Micropub request.
 - **Posts** lists everything on your site, downloaded with Micropub `q=source` and kept on the device for search. Sites without listing fall back to their feed, which usually holds only recent posts.
 - Tap a post to edit it. Swipe for **See on Web**, **Edit** and **Delete**. Updates send only what changed. Events, reviews and other structured posts open on the web.

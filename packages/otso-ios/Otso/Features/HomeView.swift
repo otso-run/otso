@@ -11,10 +11,19 @@ struct HomeView: View {
     @State private var syndicating: Post?
     /// One kind of post, picked from the chips above the list.
     @State private var kind: PostKind?
+    /// The tags picked to list drafts by. One that no draft has any more is let go (`Tags.active`).
+    @State private var pickedTags: Set<String> = []
+    @State private var tagging: Draft?
 
     private var drafts: [Draft] {
-        store.drafts.filter { (search.isEmpty || $0.displayTitle.localizedCaseInsensitiveContains(search)) && (kind == nil || $0.kind == kind) }
+        let tags = activeTags
+        return DraftOrder.arrange(store.drafts, by: store.draftSort).filter {
+            (search.isEmpty || $0.displayTitle.localizedCaseInsensitiveContains(search)) && (kind == nil || $0.kind == kind) && Tags.matches($0.tags, tags)
+        }
     }
+    /// Every tag the drafts have, most used first.
+    private var draftTags: [String] { Tags.ranked(store.drafts.flatMap { Tags.list($0.tags) }) }
+    private var activeTags: Set<String> { pickedTags.isEmpty ? [] : Tags.active(pickedTags, in: draftTags) }
     private var allPosts: [Post] {
         let hidden = Set(store.preferences.hiddenKinds)
         return store.library.search(search).filter { !hidden.contains($0.kind) }
@@ -28,6 +37,7 @@ struct HomeView: View {
     }
 
     var body: some View {
+        let drafts = self.drafts, draftTags = self.draftTags, activeTags = self.activeTags
         List {
             // Kept while a kind is picked, so a search that narrows the kinds can't hide the way back to All.
             if kinds.count > 1 || kind != nil {
@@ -35,17 +45,35 @@ struct HomeView: View {
                     KindChips(kinds: kinds, total: allPosts.count, selected: $kind)
                 }
             }
-            if !drafts.isEmpty {
+            if !drafts.isEmpty || !activeTags.isEmpty {
                 Section {
+                    if !draftTags.isEmpty {
+                        TagChips(tags: draftTags, picked: activeTags) { tag in
+                            pickedTags = Tags.contains(activeTags, tag) ? activeTags.filter { $0.caseInsensitiveCompare(tag) != .orderedSame } : activeTags.union([tag])
+                        }
+                    }
+                    if drafts.isEmpty { Text("No drafts match.").foregroundStyle(.secondary) }
                     ForEach(drafts) { draft in
                         Button { store.open(draft) } label: {
-                            PostRow(symbol: draft.kind.symbol, title: draft.displayTitle, date: draft.modified, photo: draft.attachments.first { !$0.isAudio }.map { Thumbnail.local($0.data) })
+                            PostRow(symbol: draft.kind.symbol, title: draft.displayTitle, date: draft.modified, tags: Tags.list(draft.tags), photo: draft.attachments.first { !$0.isAudio }.map { Thumbnail.local($0.data) })
                         }
                         .zoomSource(draft.id.uuidString, in: zoom)
                         .swipeActions {
                             Button(role: .destructive) { store.remove(draft) } label: { Label("Delete", systemImage: "trash") }
                         }
                         .contextMenu {
+                            Button { store.moveDraftToTop(draft.id) } label: { Label("Move to Top", systemImage: "arrow.up.to.line") }
+                            Menu {
+                                Button { tagging = draft } label: { Label("Edit Tags…", systemImage: "square.and.pencil") }
+                                Divider()
+                                ForEach(draftTags.prefix(12), id: \.self) { tag in
+                                    Toggle(tag, isOn: Binding(
+                                        get: { Tags.contains(Tags.list(draft.tags), tag) },
+                                        set: { store.setTags(draft.id, $0 ? Tags.add(tag, to: draft.tags) : Tags.remove(tag, from: draft.tags)) }
+                                    ))
+                                }
+                            } label: { Label("Tags", systemImage: "tag") }
+                            Divider()
                             if let url = store.github.webURL(for: draft) {
                                 Button { openURL(url) } label: { Label("Open on GitHub", systemImage: "arrow.up.right.square") }
                                 Divider()
@@ -53,8 +81,14 @@ struct HomeView: View {
                             Button(role: .destructive) { store.remove(draft) } label: { Label("Delete", systemImage: "trash") }
                         }
                     }
+                    // Hold a draft and drag it. Only the person's own order can be changed by hand.
+                    .onMove(perform: store.draftSort == .custom ? { move(drafts, from: $0, to: $1) } : nil)
                 } header: {
-                    Text("Drafts")
+                    HStack {
+                        Text("Drafts")
+                        Spacer()
+                        sortMenu
+                    }
                 } footer: {
                     backup
                 }
@@ -94,7 +128,7 @@ struct HomeView: View {
                 }
             }
         }
-        .animation(.snappy, value: store.drafts.map(\.id))
+        .animation(.snappy, value: drafts.map(\.id))
         .animation(.snappy, value: store.library.posts.map(\.id))
         .overlay {
             if store.drafts.isEmpty && store.library.posts.isEmpty {
@@ -109,7 +143,7 @@ struct HomeView: View {
                         Button("Sync Posts") { store.setSync(true) }.prominentAction()
                     }
                 }
-            } else if drafts.isEmpty && posts.isEmpty {
+            } else if drafts.isEmpty && activeTags.isEmpty && posts.isEmpty {
                 ContentUnavailableView.search(text: search)
             }
         }
@@ -133,6 +167,30 @@ struct HomeView: View {
         .sensoryFeedback(.success, trigger: store.receipts.count) { old, new in new > old }
         .sensoryFeedback(.success, trigger: store.syndicated)
         .sheet(item: $syndicating) { post in SyndicateSheet(post: post) }
+        .sheet(item: $tagging) { draft in TagsSheet(draft: draft) }
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            Picker("Sort Drafts", selection: Binding(get: { store.draftSort }, set: { store.draftSort = $0 })) {
+                ForEach(DraftSort.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
+            }
+        } label: {
+            Label("Sort Drafts", systemImage: store.draftSort.symbol).labelStyle(.iconOnly).font(.body)
+        }
+        .textCase(nil)
+        .accessibilityValue(store.draftSort.title)
+        .accessibilityIdentifier("drafts.sort")
+    }
+
+    /// A draft was dragged to a new place among the `shown` ones, which a search or tags may have narrowed.
+    private func move(_ shown: [Draft], from: IndexSet, to: Int) {
+        guard let first = from.first, shown.indices.contains(first) else { return }
+        let id = shown[first].id
+        var ids = shown.map(\.id)
+        ids.move(fromOffsets: from, toOffset: to)
+        guard ids != shown.map(\.id), let at = ids.firstIndex(of: id) else { return }
+        store.moveDraft(id, above: at > 0 ? ids[at - 1] : nil, below: at + 1 < ids.count ? ids[at + 1] : nil)
     }
 
     /// Where drafts are backed up, under the Drafts.
@@ -278,6 +336,45 @@ private struct KindChips: View {
     }
 }
 
+/// The tags drafts have, most used first. Tap some to list only the drafts with all of them.
+private struct TagChips: View {
+    let tags: [String]
+    let picked: Set<String>
+    let tap: (String) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(tags, id: \.self) { tag in
+                    if Tags.contains(picked, tag) {
+                        Button { tap(tag) } label: { Label(tag, systemImage: "checkmark") }.buttonStyle(.borderedProminent)
+                            .accessibilityAddTraits(.isSelected)
+                            .accessibilityIdentifier("drafts.tag.\(tag)")
+                    } else {
+                        Button { tap(tag) } label: { Label(tag, systemImage: "number") }.buttonStyle(.bordered).tint(.secondary)
+                            .accessibilityIdentifier("drafts.tag.\(tag)")
+                    }
+                }
+            }
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
+            .padding(.vertical, 2)
+        }
+        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+        .sensoryFeedback(.selection, trigger: picked)
+    }
+}
+
+private extension DraftSort {
+    var symbol: String {
+        switch self {
+        case .updated: "clock"
+        case .alphabetical: "textformat"
+        case .custom: "line.3.horizontal"
+        }
+    }
+}
+
 enum Thumbnail {
     case local(Data)
     case remote(URL)
@@ -288,6 +385,7 @@ private struct PostRow: View {
     let title: String
     let date: Date?
     var status: String?
+    var tags: [String] = []
     var photo: Thumbnail?
     var loading = false
 
@@ -305,6 +403,7 @@ private struct PostRow: View {
                     if let status { Text(status) }
                     if status != nil && date != nil { Text("·") }
                     if let date { Text(date, format: .relative(presentation: .named)) }
+                    if !tags.isEmpty { Text(tags.map { "#" + $0 }.joined(separator: " ")).lineLimit(1) }
                 }
                 .font(.footnote)
                 .foregroundStyle(Color.secondary)
