@@ -27,6 +27,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Added
 
+- Otso Drafts for the Light Phone III lists the posts on your site: tap POSTS above your drafts to search and read them, offline too. EDIT on a post makes a draft of it on all your devices, and Update the post sends only what you changed; leave without changing anything and no draft stays behind. Hold a post, or tap COPY LINK, to copy its address into another draft. The phone's token now needs the `update` scope as well as `create`. [#194](https://github.com/otso-run/otso/pull/194)
 - Link to your own posts on Android the way a wiki does: type `[[` and part of a post's name, and pick the post from the list above the keyboard. It becomes an ordinary Markdown link, or the post's address in a plain-text post, so your site needs nothing new. Closing the brackets on a post's exact name links it, too, and `[[name|other words]]` sets the link's text. [#191](https://github.com/otso-run/otso/pull/191)
 - Type `@` in a post or its social text on Android to pick someone you follow on Bluesky or Mastodon. The people you follow are read from the networks' public APIs once a day and kept for offline use. [#191](https://github.com/otso-run/otso/pull/191)
 - Tags in a post's Details on Android are pills you tap to remove, with your site's tags suggested as you type. [#191](https://github.com/otso-run/otso/pull/191)
@@ -154,6 +155,8 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Fixed
 
+- Changing the caption or tags of a photo post on Android updates the post, instead of asking for a photo it already has. [#194](https://github.com/otso-run/otso/pull/194)
+- Posting from a draft's options on the Light Phone while the keyboard was up shows that it was posted, instead of only closing the keyboard. [#194](https://github.com/otso-run/otso/pull/194)
 - A draft deleted on your phone no longer comes back when Otso for Obsidian syncs the same drafts. The plugin mistook its own untouched note for an edit made since, and an edit brings a deleted draft back. A draft you really changed in Obsidian after deleting it elsewhere still does. [#190](https://github.com/otso-run/otso/pull/190)
 - When you first turn on a drafts hub on the iPhone, iPad, Mac or Android, the drafts already there keep the time they last changed, instead of all showing as changed just now and moving to the top. [#183](https://github.com/otso-run/otso/pull/183)
 - With a drafts hub on, the line under your drafts on the iPhone, iPad and Mac app says when they last synced with it, or why that failed, instead of saying that drafts stay on the device. [#182](https://github.com/otso-run/otso/pull/182)

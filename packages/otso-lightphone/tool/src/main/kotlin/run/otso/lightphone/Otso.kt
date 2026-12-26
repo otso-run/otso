@@ -22,13 +22,16 @@ import run.otso.core.Tags
 import run.otso.core.DraftHubSignIn
 import run.otso.core.Discovery
 import run.otso.core.HttpRequest
+import run.otso.core.HttpResponse
 import run.otso.core.MicropubClient
 import run.otso.core.Network
 import run.otso.core.OtsoException
 import run.otso.core.Payload
+import run.otso.core.Post
 import run.otso.core.Draft
 import run.otso.core.ServerConfig
 import run.otso.core.SocialCopy
+import run.otso.core.WebUrl
 import run.otso.core.Preferences
 import run.otso.core.ContentFormat
 import run.otso.core.PostKind
@@ -90,8 +93,11 @@ object Otso {
         _signIn.value = signIns.load()
         siteTagsFile = SiteTags(File(filesDir, "site-tags.json"))
         _siteTags.value = _signIn.value?.let { siteTagsFile.load(it.siteURL()) }.orEmpty()
+        sitePosts = SitePosts(File(filesDir, "posts")) { _posts.value = it }
+        baselines = Baselines(File(filesDir, "originals"))
         importSignIn()
         refresh()
+        openPosts()
         _signIn.value?.let { signIn -> scope.launch(Dispatchers.IO) { CrashLog.send(signIn) } }
     }
 
@@ -114,8 +120,12 @@ object Otso {
     }
 
     fun setSignIn(signIn: HubSignIn?) {
+        // A new token for the same site keeps its posts.
+        val moved = _signIn.value?.siteURL() != signIn?.siteURL()
+        _postsProblem.value = null
         if (signIn == null) signIns.clear() else signIns.save(signIn)
         _signIn.value = signIn
+        if (moved) openPosts()
         _config.value = null
         _problem.value = null
         tagsJob?.cancel()
@@ -191,6 +201,104 @@ object Otso {
         orderFile.delete()
     }
 
+    // The posts on the site, to read, edit and link to.
+
+    private lateinit var sitePosts: SitePosts
+    private lateinit var baselines: Baselines
+    private var postsJob: Job? = null
+    private val _posts = MutableStateFlow<List<Post>>(emptyList())
+    /** Every post the site lists, likes and reposts included, newest first. Kept on the phone, so they're here offline. */
+    val posts: StateFlow<List<Post>> = _posts
+    private val _postsLoading = MutableStateFlow(false)
+    val postsLoading: StateFlow<Boolean> = _postsLoading
+    /** Why the posts couldn't be fetched, or null when they were. */
+    private val _postsProblem = MutableStateFlow<String?>(null)
+    val postsProblem: StateFlow<String?> = _postsProblem
+
+    private var opening: Job? = null
+    private fun openPosts() {
+        postsJob?.cancel()
+        postsJob = null
+        opening = scope.launch { sitePosts.open(_signIn.value?.siteURL()) }
+    }
+
+    /** Fetches the posts that are new on the site; the first time, all of them. */
+    fun refreshPosts() {
+        val signIn = _signIn.value ?: return
+        if (postsJob?.isActive == true) return
+        postsJob = scope.launch {
+            _postsLoading.value = true
+            try {
+                opening?.join()
+                val client = withContext(Dispatchers.IO) { micropub(signIn.siteURL(), signIn.token) }
+                sitePosts.refresh(client, signIn.siteURL())
+                _postsProblem.value = null
+                CrashLog.step("fetched the site's posts")
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                _postsProblem.value = postProblem(e)
+                CrashLog.step("couldn't fetch the site's posts")
+            } finally { _postsLoading.value = false }
+        }
+    }
+
+    /** What went wrong reaching the site, in words for the phone's screen. */
+    private fun postProblem(e: Exception): String = when {
+        e is OtsoException && (e.status == 401 || e.status == 403) ->
+            "Your site didn’t let the token read posts. Make a new token with the create and update scopes, then sign in again."
+        e is OtsoException -> e.message ?: "Your site couldn’t send its posts."
+        else -> "Can’t reach your site."
+    }
+
+    /** The post as it reads on the site now, ready to edit. A post the site no longer has leaves the list. */
+    suspend fun fetchPost(post: Post): Draft {
+        val signIn = _signIn.value ?: throw OtsoException("Connect your drafts hub first.")
+        val site = signIn.siteURL()
+        val draft = try {
+            withContext(Dispatchers.IO) {
+                val page = home(site)
+                // The site it's on goes with the draft, so another device signed in elsewhere won't send it there.
+                micropub(page, site, signIn.token).source(post.url).copy(accountURL = WebUrl.site(page.url.ifEmpty { site }))
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            if (e is OtsoException && e.status == 404) {
+                if (_signIn.value?.siteURL() == site) sitePosts.remove(post.url)
+                throw OtsoException("This post isn’t on your site any more.")
+            }
+            throw OtsoException(postProblem(e))
+        }
+        if (_signIn.value?.siteURL() == site) sitePosts.put(Post.fromDraft(draft, post.url))
+        return draft
+    }
+
+    /** The draft already editing this post, begun on any device. */
+    fun draftEditing(url: String): String? = all.firstOrNull { it.edits == url }?.id
+
+    /**
+     * Makes a draft of a post fetched with [fetchPost], which syncs like any other, and returns its id. A post being
+     * edited already keeps its one draft.
+     */
+    fun edit(post: Draft): String {
+        val url = post.editURL ?: throw OtsoException("This post has no address.")
+        draftEditing(url)?.let { return it }
+        val draft = post.copy(id = store.newId())
+        baselines.save(draft.id, draft.editableValues)
+        store.add(draft)
+        summary(draft.id)?.let { all = listOf(it) + all }
+        arrange()
+        refresh()
+        schedule(0)
+        CrashLog.step("began editing a post")
+        return draft.id
+    }
+
+    /** Drops a draft that still says what its post says, so opening a post to edit it leaves nothing behind. */
+    fun dropIfUnchanged(id: String) {
+        val original = baselines.load(id) ?: return
+        val doc = store.document(id)
+        val same = synchronized(doc) { !DraftDocs.isDeleted(doc) && DraftDocs.read(doc, id)?.editableValues == original }
+        if (same) delete(id)
+    }
+
     // Tags: a draft's own, and the ones picked to filter the list by.
 
     /** Every tag the drafts have, most used first. */
@@ -250,6 +358,8 @@ object Otso {
      */
     fun delete(id: String, posted: Boolean = false) {
         store.change(id) { if (posted) DraftDocs.post(it) else DraftDocs.delete(it) }
+        baselines.delete(id)
+        all = all.filter { it.id != id }
         refresh()
         schedule(0)
     }
@@ -261,7 +371,8 @@ object Otso {
     suspend fun publish(id: String): String {
         val signIn = _signIn.value ?: throw OtsoException("Connect your drafts hub first.")
         val doc = store.document(id)
-        val draft = synchronized(doc) { DraftDocs.read(doc, id) } ?: throw OtsoException("This draft is empty.")
+        val draft = synchronized(doc) { DraftDocs.read(doc, id) }?.copy(original = baselines.load(id)) ?: throw OtsoException("This draft is empty.")
+        val updating = draft.editURL != null
         if (draft.attachments.any { it.remoteURL == null }) {
             throw OtsoException("This draft has a picture another device hasn’t uploaded yet. Post it from that device.")
         }
@@ -277,15 +388,20 @@ object Otso {
         }
         CrashLog.step("posted a draft")
         delete(id, posted = true)
-        val shared = draft.syndication.map { uid -> _config.value?.targets?.firstOrNull { it.uid == uid }?.name ?: uid }
-        _posted.value = Posted(url, (draft.accountURL ?: signIn.siteURL()).removePrefix("https://").trimEnd('/'), shared)
+        // An update keeps the post's address, even if the site answers with another.
+        sitePosts.put(Post.fromDraft(draft, draft.editURL ?: url))
+        val shared = if (updating) emptyList() else draft.syndication.map { uid -> _config.value?.targets?.firstOrNull { it.uid == uid }?.name ?: uid }
+        _posted.value = Posted(url, (draft.accountURL ?: signIn.siteURL()).removePrefix("https://").trimEnd('/'), shared, updating)
         return url
     }
 
     /** The site's Micropub endpoint, found from its home page's links. */
-    private suspend fun micropub(site: String, token: String): MicropubClient {
-        val page = Network.transport.send(HttpRequest(site))
-        Network.check(page)
+    private suspend fun micropub(site: String, token: String) = micropub(home(site), site, token)
+
+    /** The site's home page, whose address is where any redirects led. */
+    private suspend fun home(site: String): HttpResponse = Network.transport.send(HttpRequest(site)).also { Network.check(it) }
+
+    private fun micropub(page: HttpResponse, site: String, token: String): MicropubClient {
         val links = Discovery.parse(page.text, page.header("Link"), page.url.ifEmpty { site })
         val endpoint = links["micropub"]?.takeIf { it.startsWith("https://") } ?: throw OtsoException("No Micropub endpoint found on $site.")
         return MicropubClient(endpoint, token)
@@ -386,10 +502,15 @@ object Otso {
     fun newsRead() { notesSeen = BuildInfo.VERSION; _news.value = emptyList(); saveSettings() }
 
     /** What was just posted, for the list to say so; null once the confirmation has been read. */
-    data class Posted(val url: String, val site: String, val shared: List<String>)
+    data class Posted(val url: String, val site: String, val shared: List<String>, val updated: Boolean = false)
     private val _posted = MutableStateFlow<Posted?>(null)
     val posted: StateFlow<Posted?> = _posted
     fun donePosting() { _posted.value = null }
+
+    /** Set to leave the tool from a screen above the list: each screen goes back in turn, and the list closes the tool. */
+    private val _leaving = MutableStateFlow(false)
+    val leaving: StateFlow<Boolean> = _leaving
+    fun leave(on: Boolean) { _leaving.value = on }
 
     /** Syncs soon; several changes in a row make one round. */
     fun schedule(after: Long = 500) {

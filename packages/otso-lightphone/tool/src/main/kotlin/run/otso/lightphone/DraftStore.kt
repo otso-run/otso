@@ -3,6 +3,7 @@ package run.otso.lightphone
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.automerge.Document
+import run.otso.core.Draft
 import run.otso.core.DraftDocs
 import run.otso.core.DraftHub
 import run.otso.core.FileDraftDocStore
@@ -46,6 +47,13 @@ class DraftStore(folder: File) {
         val doc = document(id)
         synchronized(doc) { if (!DraftDocs.isEmpty(doc)) block(doc) }
         save(id)
+    }
+
+    /** Keeps a whole new draft, written as the other apps write one. */
+    fun add(draft: Draft) {
+        val doc = document(draft.id)
+        synchronized(doc) { DraftDocs.write(doc, draft) }
+        save(draft.id)
     }
 
     fun newId(): String = UUID.randomUUID().toString().uppercase()

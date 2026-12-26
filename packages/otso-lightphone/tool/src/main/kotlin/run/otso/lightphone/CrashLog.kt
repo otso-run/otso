@@ -62,11 +62,17 @@ object CrashLog {
         val crash = File(dir, "crash.txt").takeIf { it.exists() }?.readText()
         if (crash != null) return crash
         val previous = File(dir, "steps.txt").takeIf { it.exists() }?.readLines().orEmpty()
-        val last = previous.lastOrNull() ?: return null
-        if (last.endsWith("left the editor") || last.endsWith("list shown")) return null
+        // A run that ended with a draft open; anywhere else, closing the tool is just closing it.
+        if (!endedInEditor(previous)) return null
         return "The tool stopped without a crash report (native code, or LightOS closed it).\n\nLast steps:\n" +
             previous.joinToString("\n")
     }
+
+    /** Whether a draft was opened and nothing says it was left. Fetching tags or posts in the meantime says nothing. */
+    internal fun endedInEditor(steps: List<String>): Boolean =
+        steps.indexOfLast { it.endsWith("opened a draft") } > steps.indexOfLast { step -> CLOSED.any(step::endsWith) }
+
+    private val CLOSED = listOf("left the editor", "list shown", "posts shown")
 
     /**
      * Sends the [report] to the drafts hub once, which writes it to its Worker's logs on Cloudflare, so a crash can be
