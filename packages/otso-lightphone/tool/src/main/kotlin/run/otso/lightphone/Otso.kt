@@ -22,6 +22,7 @@ import run.otso.core.Tags
 import run.otso.core.DraftHubSignIn
 import run.otso.core.Discovery
 import run.otso.core.HttpRequest
+import run.otso.core.HttpResponse
 import run.otso.core.MicropubClient
 import run.otso.core.Network
 import run.otso.core.OtsoException
@@ -30,6 +31,7 @@ import run.otso.core.Post
 import run.otso.core.Draft
 import run.otso.core.ServerConfig
 import run.otso.core.SocialCopy
+import run.otso.core.WebUrl
 import run.otso.core.Preferences
 import run.otso.core.ContentFormat
 import run.otso.core.PostKind
@@ -252,7 +254,11 @@ object Otso {
         val signIn = _signIn.value ?: throw OtsoException("Connect your drafts hub first.")
         val site = signIn.siteURL()
         val draft = try {
-            withContext(Dispatchers.IO) { micropub(site, signIn.token).source(post.url) }
+            withContext(Dispatchers.IO) {
+                val page = home(site)
+                // The site it's on goes with the draft, so another device signed in elsewhere won't send it there.
+                micropub(page, site, signIn.token).source(post.url).copy(accountURL = WebUrl.site(page.url.ifEmpty { site }))
+            }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             if (e is OtsoException && e.status == 404) {
                 if (_signIn.value?.siteURL() == site) sitePosts.remove(post.url)
@@ -390,9 +396,12 @@ object Otso {
     }
 
     /** The site's Micropub endpoint, found from its home page's links. */
-    private suspend fun micropub(site: String, token: String): MicropubClient {
-        val page = Network.transport.send(HttpRequest(site))
-        Network.check(page)
+    private suspend fun micropub(site: String, token: String) = micropub(home(site), site, token)
+
+    /** The site's home page, whose address is where any redirects led. */
+    private suspend fun home(site: String): HttpResponse = Network.transport.send(HttpRequest(site)).also { Network.check(it) }
+
+    private fun micropub(page: HttpResponse, site: String, token: String): MicropubClient {
         val links = Discovery.parse(page.text, page.header("Link"), page.url.ifEmpty { site })
         val endpoint = links["micropub"]?.takeIf { it.startsWith("https://") } ?: throw OtsoException("No Micropub endpoint found on $site.")
         return MicropubClient(endpoint, token)
