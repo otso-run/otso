@@ -19,6 +19,12 @@ It is a standalone app built with reMarkable's official Qt Quick SDK. While it's
 
 Drafts are saved on the tablet as you type. When you publish, edit or delete a post, it goes into a queue on the tablet and is sent when your site can be reached, retrying with backoff. If the connection drops while a post is being sent, it is held rather than sent again, so it can't be published twice; you choose whether to send it again or move it back to drafts.
 
+## Links, mentions and tags
+
+Type `[[` and part of a post's name to link to one of your posts: pick it from the list with the arrow keys and Return or a tap, or type `]]` after its exact name. It becomes an ordinary Markdown link. Type `@` to mention someone you follow on Bluesky or Mastodon. Both lists come from what's kept on the tablet, so they work offline.
+
+Tags in Details are pills, with the tags you've used before suggested as you type. Hold a post in the list to copy its link, and type `/paste` to paste it.
+
 ## Drawings
 
 Draw opens a full-screen canvas that uses the tablet's fast Pen refresh, so lines appear as you draw. The Marker's eraser end erases. The drawing is cropped to what you drew, uploaded to your site's media endpoint when the post is sent, and added with your alt text.

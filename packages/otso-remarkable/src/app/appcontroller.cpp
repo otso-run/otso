@@ -8,7 +8,9 @@
 #include "markdown.h"
 #include "payload.h"
 #include "text.h"
+#include <QClipboard>
 #include <QCoreApplication>
+#include <QGuiApplication>
 #include <QDir>
 #include <QCryptographicHash>
 #include <QDirIterator>
@@ -59,6 +61,7 @@ AppController::AppController(QObject *parent)
     m_account = m_store.account();
     if (m_account) m_token = m_store.token();
     if (m_account && m_token.isEmpty()) m_account.reset();
+    if (m_account) m_follows = m_followStore.load(m_account->me);
     m_outbox.setAccount(m_account, m_token);
     m_outbox.setConfig(m_config);
     m_outbox.setPreferences(m_prefs);
@@ -67,6 +70,7 @@ AppController::AppController(QObject *parent)
 
     // Connected first, so the list is rebuilt before QML reads it.
     connect(this, &AppController::libraryChanged, this, &AppController::rebuildList);
+    connect(this, &AppController::libraryChanged, this, [this] { m_links.reset(); });
     rebuildList();
     connect(&m_outbox, &Outbox::changed, this, [this] { emit outboxChanged(); emit draftsChanged(); });
     connect(&m_outbox, &Outbox::online, this, [this](bool on) {
@@ -420,6 +424,7 @@ void AppController::signedInWith(const Account &a, const QString &token) {
     if (m_account && m_account->me != a.me) { m_library = Library(); m_store.deleteLibrary(); }
     m_account = a;
     m_token = token;
+    m_follows = m_followStore.load(a.me);
     m_outbox.setAccount(m_account, m_token);
     log("signed in to " + a.me.host());
     stopSetup();
@@ -434,6 +439,8 @@ void AppController::signedInWith(const Account &a, const QString &token) {
 void AppController::signOut() {
     m_store.clearAccount();
     m_store.deleteLibrary();
+    m_followStore.clear();
+    m_follows.clear();
     m_library = Library();
     m_account.reset();
     m_token.clear();
@@ -454,6 +461,7 @@ void AppController::refreshConfig() {
         m_store.saveConfig(m_config);
         m_outbox.setConfig(m_config);
         emit configChanged();
+        refreshFollows();
     });
 }
 
@@ -493,6 +501,7 @@ void AppController::sync() {
         m_store.saveLibrary(m_library);
         log(QString("sync: %1 posts from %2 in %3 s").arg(r.posts.size()).arg(r.source).arg(m_syncTimer.elapsed() / 1000));
         emit libraryChanged();
+        refreshFollows();   // the copies on these posts can say whose accounts to read, when the server doesn't
     });
 }
 
@@ -629,7 +638,7 @@ void AppController::rebuildList() {
             if (!e.isEmpty() && !title.startsWith(e.left(40).remove(QChar(0x2026)))) snippet = Highlight::mark(e, terms);
         }
         m_shown << QVariantMap{{"url", p.url.toString()}, {"title", terms.isEmpty() ? title.toHtmlEscaped() : Highlight::mark(title, terms)},
-                               {"snippet", snippet}, {"bold", !p.name.isEmpty()}, {"month", month}, {"index", index},
+                               {"snippet", snippet}, {"bold", !p.name.isEmpty()}, {"month", month}, {"index", index}, {"isDraft", p.isDraft},
                                {"meta", QStringList{Kind::title(p.kind), p.published.isValid() ? formatTime(p.published, true) : QString(),
                                                     p.isDraft ? QString("Draft") : QString(), copies.join(", ")}.filter(QRegularExpression(".")).join(" · ")}};
     }
@@ -1218,16 +1227,17 @@ void AppController::clearDraftFilter() {
     emit draftsChanged();
 }
 
+QStringList AppController::knownTags() const {
+    QStringList all = draftTags(), site;
+    for (const Post &p : m_library.posts) site << p.categories;
+    for (const QString &tag : Tags::ranked(site)) if (!Tags::contains(all, tag)) all << tag;
+    return all;
+}
+
 QVariantMap AppController::draftTagging(const QString &id) const {
     for (const Draft &d : m_store.drafts()) {
         if (d.id != id) continue;
-        const QStringList own = Tags::list(d.tags);
-        QStringList others = draftTags(), site;
-        for (const Post &p : m_library.posts) site << p.categories;
-        for (const QString &tag : Tags::ranked(site)) if (!Tags::contains(others, tag)) others << tag;
-        QStringList offered;
-        for (const QString &tag : std::as_const(others)) if (!Tags::contains(own, tag)) offered << tag;
-        return {{"title", d.displayTitle()}, {"own", own}, {"offered", offered.mid(0, 60)}};
+        return {{"title", d.displayTitle()}, {"own", Tags::list(d.tags)}};
     }
     return {};
 }
@@ -1252,6 +1262,89 @@ void AppController::addDraftTags(const QString &id, const QString &tags) {
 
 void AppController::removeDraftTag(const QString &id, const QString &tag) {
     setDraftTags(id, [&](const QString &had) { return Tags::remove(tag, had); });
+}
+
+void AppController::addTags(const QString &tags) {
+    if (!m_current) return;
+    m_current->tags = Tags::add(tags, m_current->tags);
+    m_autosave.start();
+    emit draftChanged();
+}
+
+void AppController::removeTag(const QString &tag) {
+    if (!m_current) return;
+    m_current->tags = Tags::remove(tag, m_current->tags);
+    m_autosave.start();
+    emit draftChanged();
+}
+
+// MARK: Links and mentions while writing
+
+static QVariantMap mapOf(const TextEdit &e) { return {{"start", e.start}, {"end", e.end}, {"text", e.text}, {"caret", e.caret}}; }
+static QVariantList listOf(const QList<Suggestion> &offers) {
+    QVariantList out;
+    for (const Suggestion &s : offers) {
+        QVariantMap m = mapOf(s.edit);
+        m["title"] = s.title;
+        m["detail"] = s.detail;
+        out << m;
+    }
+    return out;
+}
+static constexpr int kOffers = 5;   // few enough to read at a glance and to redraw quickly
+
+const PostLinks &AppController::postLinks() {
+    if (!m_links) {
+        QElapsedTimer t; t.start();
+        m_links.emplace(m_library.posts);
+        log(QString("post names for links read in %1 ms").arg(t.elapsed()));
+    }
+    return *m_links;
+}
+
+QVariantList AppController::linkOffers(const QString &text, int caret) {
+    if (!m_current || !PostLinks::query(text, caret)) return {};
+    return listOf(postLinks().suggestions(text, caret, m_current->format() == ContentFormat::Markdown, kOffers));
+}
+
+QVariantMap AppController::closedLink(const QString &text, int caret) {
+    if (!m_current) return {};
+    const auto e = postLinks().closed(text, caret, m_current->format() == ContentFormat::Markdown);
+    return e ? mapOf(*e) : QVariantMap();
+}
+
+QVariantList AppController::mentionOffers(const QString &text, int caret, const QStringList &networks) const {
+    return listOf(Mentions::suggestions(text, caret, m_follows, networks, kOffers));
+}
+
+void AppController::copyLink(const QString &url) {
+    QGuiApplication::clipboard()->setText(QUrl(url).toString(QUrl::FullyEncoded));
+    say("Link copied.");
+}
+
+// Reads who the person follows again, from each network not read in the last day. One that can't be read
+// keeps the accounts already here.
+void AppController::refreshFollows() {
+    if (!m_account || m_readingFollows) return;
+    m_readingFollows = true;
+    readFollows(m_followStore.due(m_account->me, QDateTime::currentMSecsSinceEpoch()));
+}
+
+void AppController::readFollows(QList<SocialService> services) {
+    if (services.isEmpty() || !m_account) { m_readingFollows = false; return; }
+    const SocialService service = services.takeFirst();
+    const auto account = SocialAccount::find(service, m_config.targets, m_library.posts);
+    if (!account) { readFollows(services); return; }
+    const QUrl me = m_account->me;
+    SocialFollows::fetch(&m_http, *account, [this, me, service, services](std::optional<QList<FollowedAccount>> found) {
+        if (!m_account || m_account->me != me) { m_readingFollows = false; return; }   // signed out or changed meanwhile
+        log(QString("%1: %2").arg(Social::name(service), found ? QString("%1 followed accounts").arg(found->size()) : "couldn't read follows"));
+        if (found) {
+            m_followStore.keep(me, service, *found, QDateTime::currentMSecsSinceEpoch());
+            m_follows = m_followStore.load(me);
+        }
+        readFollows(services);
+    });
 }
 
 QVariantList AppController::receipts() const {

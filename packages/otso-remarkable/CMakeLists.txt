@@ -43,7 +43,8 @@ find_package(Threads REQUIRED)
 add_library(otso_core STATIC
   src/core/model.cpp src/core/text.cpp src/core/social.cpp src/core/payload.cpp src/core/post.cpp
   src/core/net.cpp src/core/store.cpp src/core/draftsync.cpp src/core/outbox.cpp src/core/setupserver.cpp
-  src/core/draftdoc.cpp src/core/drafthub.cpp src/core/tabletinfo.cpp src/core/releasenotes.cpp src/core/draftorder.cpp)
+  src/core/draftdoc.cpp src/core/drafthub.cpp src/core/tabletinfo.cpp src/core/releasenotes.cpp src/core/draftorder.cpp
+  src/core/postlinks.cpp src/core/mentions.cpp)
 target_include_directories(otso_core PUBLIC src/core)
 target_link_libraries(otso_core PUBLIC Qt6::Core Qt6::Network otso_automerge Threads::Threads ${CMAKE_DL_LIBS} m)
 
@@ -64,7 +65,7 @@ qt_add_qml_module(otso URI Otso VERSION 1.0
     src/app/qml/Main.qml src/app/qml/Theme.qml src/app/qml/Btn.qml src/app/qml/Field.qml src/app/qml/Area.qml
     src/app/qml/HomePage.qml src/app/qml/ComposerPage.qml src/app/qml/DetailsPage.qml src/app/qml/DrawingPage.qml
     src/app/qml/SettingsPage.qml src/app/qml/SignInPage.qml src/app/qml/OutboxPage.qml src/app/qml/WifiPage.qml src/app/qml/SocialPage.qml
-    src/app/qml/PostPage.qml src/app/qml/Choice.qml src/app/qml/Cursor.qml src/app/qml/Toggle.qml src/app/qml/Page.qml src/app/qml/FormatBar.qml src/app/qml/KindPicker.qml src/app/qml/PublishBar.qml src/app/qml/ScreenKeyboard.qml src/app/qml/Battery.qml src/app/qml/WhatsNew.qml src/app/qml/TagsPage.qml)
+    src/app/qml/PostPage.qml src/app/qml/Choice.qml src/app/qml/Cursor.qml src/app/qml/Toggle.qml src/app/qml/Page.qml src/app/qml/FormatBar.qml src/app/qml/KindPicker.qml src/app/qml/PublishBar.qml src/app/qml/ScreenKeyboard.qml src/app/qml/Battery.qml src/app/qml/WhatsNew.qml src/app/qml/TagsPage.qml src/app/qml/TagField.qml src/app/qml/TagPill.qml)
 target_include_directories(otso PRIVATE src/app)
 # The commit it was built from, shown in Settings, so it's easy to tell which build is on the tablet.
 # A build without git (such as in a container) can pass it: -DOTSO_BUILD_ID=<commit>.
@@ -111,7 +112,7 @@ endif()
 if(OTSO_TESTS)
   find_package(Qt6 REQUIRED COMPONENTS Test)
   enable_testing()
-  foreach(t payload_test post_test net_test outbox_test setup_test draftsync_test drafthub_test tabletinfo_test releasenotes_test draftorder_test)
+  foreach(t payload_test post_test net_test outbox_test setup_test draftsync_test drafthub_test tabletinfo_test releasenotes_test draftorder_test writing_test)
     add_executable(${t} tests/${t}.cpp tests/fakesite.cpp)
     target_include_directories(${t} PRIVATE tests)
     target_link_libraries(${t} PRIVATE otso_core Qt6::Test)

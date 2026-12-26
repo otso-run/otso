@@ -112,6 +112,8 @@ Page {
                         label: editor.posts.length > 1 ? (i + 1) + " of " + editor.posts.length : ""
                         placeholder: i === 0 ? (editor.posts.length > 1 ? "First post" : "Your post's text, shortened to fit") : "Another post"
                         text: editor.posts[i]
+                        mentions: true
+                        networks: root.targets.filter(function (t) { return !editor.uid || t.uid === editor.uid }).map(function (t) { return t.service })
                         onEdited: (t) => editor.replace(i, 1, [t])
                     }
                     Flow {

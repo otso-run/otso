@@ -5,11 +5,12 @@ Page {
     id: root
     property var nav
     property var arg            // the draft's id
-    property var tagging: ({ title: "", own: [], offered: [] })
+    property var tagging: ({ title: "", own: [] })
+    property var known: App.knownTags()
     title: "Tags"
-    onBackTapped: { root.add(); nav.back() }
+    onBackTapped: nav.back()
+    function leaving() { tags.add() }
     function load() { const t = App.draftTagging(root.arg); if (t.own) root.tagging = t }
-    function add() { if (field.text.trim() !== "") App.addDraftTags(root.arg, field.text); field.text = "" }
     onArgChanged: root.load()
     Component.onCompleted: root.load()
     Connections { target: App; function onDraftsChanged() { root.load() } }
@@ -19,35 +20,12 @@ Page {
         text: root.tagging.title; elide: Text.ElideRight
         font.family: Theme.sans; font.pixelSize: Theme.body; font.bold: true
     }
-    Item {
-        width: parent.width; height: field.height
-        Field {
-            id: field
-            width: parent.width - addBtn.width - Theme.gap
-            placeholder: "New tag, or several with commas between"
-            onAccepted: root.add()
-        }
-        Btn { id: addBtn; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "Add"; outlined: true; small: true; onClicked: root.add() }
-    }
-    // Tapping a tag it has takes it off.
-    Flow {
-        visible: root.tagging.own.length > 0
-        width: parent.width; spacing: 24
-        Repeater {
-            model: root.tagging.own
-            Btn { text: modelData + "  ✕"; name: "Remove tag"; checked: true; onClicked: App.removeDraftTag(root.arg, modelData) }
-        }
-    }
-    Text {
-        visible: root.tagging.offered.length > 0
-        text: "Add a tag you've used"
-        font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint
-    }
-    Flow {
-        width: parent.width; spacing: 24
-        Repeater {
-            model: root.tagging.offered
-            Btn { text: modelData; small: true; name: "Add tag"; onClicked: App.addDraftTags(root.arg, modelData) }
-        }
+    TagField {
+        id: tags
+        width: parent.width
+        own: root.tagging.own
+        known: root.known
+        onAdded: (t) => App.addDraftTags(root.arg, t)
+        onRemoved: (t) => App.removeDraftTag(root.arg, t)
     }
 }

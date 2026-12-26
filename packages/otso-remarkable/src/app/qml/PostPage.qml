@@ -12,6 +12,7 @@ Page {
     onBackTapped: nav.back()
 
     actions: [
+        Btn { visible: !p.isDraft && !!p.url; icon: "copy"; name: "Copy link"; text: "Copy link"; small: true; onClicked: App.copyLink(root.arg) },
         Btn { visible: p.editable === true && App.canUpdate; text: "Edit"; outlined: true; small: true
               onClicked: { App.editPost(root.arg); root.nav.show("Composer") } },
         Btn { visible: App.canDelete; icon: "trash"; name: "Delete post"; text: root.confirmDelete ? "Delete?" : ""; small: true; outlined: root.confirmDelete

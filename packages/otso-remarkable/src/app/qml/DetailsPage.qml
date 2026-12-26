@@ -7,12 +7,22 @@ Page {
     property var nav
     property var arg
     readonly property var d: App.draft
+    property var known: App.knownTags()
     property bool showRequest: false
     readonly property string postUrl: App.editing ? (d.editURL || "") : ""
     title: "Details"
     onBackTapped: nav.back()
+    function leaving() { tags.add() }
 
-    Field { width: parent.width; label: "Tags, separated by commas"; text: d.tags || ""; path: "tags" }
+    TagField {
+        id: tags
+        width: parent.width
+        label: "Tags"
+        own: (d.tags || "").split(",").map(function (t) { return t.trim() }).filter(function (t) { return t !== "" })
+        known: root.known
+        onAdded: (t) => App.addTags(t)
+        onRemoved: (t) => App.removeTag(t)
+    }
     Row {
         width: parent.width; spacing: Theme.gap
         Field { width: (parent.width - Theme.gap) / 2; label: "Address (slug)"; placeholder: "chosen by your site"; text: d.slug || ""; path: "slug"; visible: !App.editing }

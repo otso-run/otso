@@ -151,7 +151,7 @@ Page {
     }
 
     // Two views: drafts on the tablet (the default) and all posts on the site.
-    property string actionsFor: ""   // the draft whose actions are showing (after a long press)
+    property string actionsFor: ""   // the draft or post whose actions are showing (after a long press)
     Shortcut { sequence: "Esc"; enabled: root.actionsFor !== ""; onActivated: root.actionsFor = "" }
     readonly property bool showingPosts: root.nav ? root.nav.homeView === "posts" : false
     Item {
@@ -398,7 +398,7 @@ Page {
         Rectangle {
             readonly property string month: modelData.month
             width: parent.width
-            height: col.implicitHeight + 28
+            height: col.implicitHeight + 28 + (postActs.visible ? postActs.height : 0)
             border.width: 0
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.rule }
             Rectangle { visible: root.selected === index && root.showingPosts; y: 10; width: 6; height: parent.height - 20; color: Theme.ink }
@@ -431,7 +431,25 @@ Page {
                 }
             }
             // A post opens straight in the editor (when it can be edited here); otherwise as a page to read.
-            MouseArea { anchors.fill: parent; onClicked: root.openPost(modelData.url) }
+            // A long press shows what else can be done with it.
+            MouseArea {
+                anchors.fill: parent
+                onClicked: { if (root.actionsFor !== "") root.actionsFor = ""; else root.openPost(modelData.url) }
+                onPressAndHold: root.actionsFor = modelData.url
+            }
+            Flow {
+                id: postActs
+                visible: root.actionsFor === modelData.url
+                width: parent.width
+                anchors.bottom: parent.bottom
+                spacing: 32
+                Btn {
+                    visible: !modelData.isDraft
+                    icon: "copy"; text: "Copy link"; small: true
+                    onClicked: { App.copyLink(modelData.url); root.actionsFor = "" }
+                }
+                Btn { icon: "note"; text: "Read"; small: true; onClicked: { root.actionsFor = ""; root.nav.show("Post", modelData.url) } }
+            }
         }
     }
     Btn {
