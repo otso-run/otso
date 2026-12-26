@@ -87,7 +87,7 @@ class SitePosts(private val folder: File, private val changed: (List<Post>) -> U
         // What a draft doesn't hold stays as the site sent it.
         val next = if (old == null) post else post.copy(
             published = old.published, photo = post.photo ?: old.photo, photoAlt = post.photoAlt.ifEmpty { old.photoAlt },
-            isDraft = old.isDraft, citeAuthor = old.citeAuthor, citeText = old.citeText,
+            isDraft = old.isDraft, citeAuthor = old.citeAuthor, citeText = old.citeText, syndication = old.syndication,
         )
         if (next == old) return
         touched[post.id] = next

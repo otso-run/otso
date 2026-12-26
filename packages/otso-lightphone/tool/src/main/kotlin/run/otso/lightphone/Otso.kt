@@ -367,7 +367,7 @@ object Otso {
         val doc = store.document(id)
         val draft = synchronized(doc) { DraftDocs.read(doc, id) }?.copy(original = baselines.load(id)) ?: throw OtsoException("This draft is empty.")
         val updating = draft.editURL != null
-        if (!updating && draft.attachments.any { it.remoteURL == null }) {
+        if (draft.attachments.any { it.remoteURL == null }) {
             throw OtsoException("This draft has a picture another device hasn’t uploaded yet. Post it from that device.")
         }
         Payload.validate(draft)

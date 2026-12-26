@@ -30,7 +30,7 @@ class SitePostsTest {
             val from = Regex("after=(\\d+)").find(request.url)?.groupValues?.get(1)?.toInt() ?: 0
             val page = posts.drop(from).take(2).mapIndexed { i, (path, text) ->
                 val day = 28 - from - i
-                """{"type":["h-entry"],"properties":{"url":["https://example.com/$path"],"content":["$text"],"published":["2026-11-${day}T09:00:00Z"]}}"""
+                """{"type":["h-entry"],"properties":{"url":["https://example.com/$path"],"content":["$text"],"published":["2026-11-${day}T09:00:00Z"],"syndication":["https://social.example/$path"]}}"""
             }
             val paging = if (from + 2 < posts.size) ""","paging":{"after":"${from + 2}"}""" else ""
             HttpResponse(200, request.url, body = """{"items":[${page.joinToString(",")}]$paging}""".toByteArray())
@@ -73,7 +73,7 @@ class SitePostsTest {
     }
 
     @Test
-    fun anUpdatedPostKeepsItsPlaceAndDate() = runBlocking {
+    fun anUpdatedPostKeepsItsPlaceDateAndCopies() = runBlocking {
         val server = Site(listOf("2" to "Two", "1" to "One"))
         val posts = SitePosts(folder) {}
         posts.open(site)
@@ -82,6 +82,7 @@ class SitePostsTest {
         posts.put(Post.fromDraft(Draft(kind = PostKind.NOTE, content = "One, revised"), before.url))
         assertEquals(listOf("Two", "One, revised"), texts(posts))
         assertEquals(before.published, posts.library.posts[1].published)
+        assertEquals(listOf("https://social.example/1"), posts.library.posts[1].syndication)
         posts.remove(before.url)
         assertEquals(listOf("Two"), texts(posts))
     }
