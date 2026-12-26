@@ -25,6 +25,9 @@ Then turn on **Otso** under Settings → Community plugins. It needs Obsidian 1.
 | `src/cursors.ts` | The CodeMirror extension: other devices' carets as widgets with their names, mapped through edits until new ones arrive, and this device's caret reported when the person moves it. |
 | `src/hub.ts` | The hub's HTTP API and sockets. Sockets sign in with the `otso-drafts` + `otso.bearer.<token>` subprotocols, since a browser WebSocket can't send headers. |
 | `src/micropub.ts` | IndieAuth (PKCE, `obsidian://otso-auth` redirect, client `https://www.otso.run/app/`) and Micropub, ported from the Android core, plus embedded-picture uploads and Obsidian Markdown clean-up. |
+| `src/links.ts` | Matching for what the editor offers: posts after `[[`, people after `@`, tags. The same rules as the Android core's `PostLinks.kt` and `Mentions.kt`. |
+| `src/site.ts` | The site's posts and tags and the people followed on Bluesky and Mastodon, read when they get old and kept in `site.json` in the plugin's folder. |
+| `src/suggest.ts` | The `[[` and `@` lists and the Tags window. Obsidian asks its own `[[` list first, so `main.ts` moves these ahead of it. |
 | `src/base.ts` | The drafts Base. |
 | `src/main.ts` | The plugin: settings, commands, vault and editor events, `requestUrl` for HTTP, minimal-diff writes into an open editor. |
 
