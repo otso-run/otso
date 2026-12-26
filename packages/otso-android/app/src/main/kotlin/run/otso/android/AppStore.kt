@@ -94,6 +94,10 @@ class AppStore(context: Context) {
     var siteTags by mutableStateOf(account?.let { storage.siteTags.load(it.me) }.orEmpty())
         private set
     private var tagsJob: Job? = null
+    /** Who the account follows on Bluesky and Mastodon, as last fetched. */
+    var follows by mutableStateOf(account?.let { storage.follows.load(it.me) }.orEmpty())
+        private set
+    private var followsJob: Job? = null
 
     private var syncJob: Job? = null
     private var pendingAuth: IndieAuthRequest? = null
@@ -169,6 +173,8 @@ class AppStore(context: Context) {
         this.account = account
         tagsJob?.cancel(); tagsJob = null
         siteTags = storage.siteTags.load(account.me)
+        followsJob?.cancel(); followsJob = null
+        follows = storage.follows.load(account.me)
         loadLibrary()
         refresh(asking = true)
     }
@@ -198,6 +204,19 @@ class AppStore(context: Context) {
                 }
                 if (this@AppStore.account == account) siteTags = tags else storage.siteTags.clear()
             } catch (e: CancellationException) { throw e } catch (_: Exception) { /* The kept tags stay, and the next time asks again. */ }
+        }
+    }
+
+    /** Fetches who the account follows on Bluesky and Mastodon once a day. */
+    fun refreshFollows() {
+        val account = account ?: return
+        val client = client ?: return
+        if (followsJob?.isActive == true || !storage.follows.due(account.me)) return
+        val targets = config.targets
+        val posts = library.posts
+        followsJob = scope.launch {
+            val found = withContext(Dispatchers.IO) { storage.follows.refresh(account.me, client, targets, posts) }
+            if (this@AppStore.account == account) follows = found else storage.follows.clear()
         }
     }
 
@@ -363,6 +382,8 @@ class AppStore(context: Context) {
         syncJob?.cancel(); syncJob = null
         tagsJob?.cancel(); tagsJob = null
         storage.siteTags.clear(); siteTags = emptyList()
+        followsJob?.cancel(); followsJob = null
+        storage.follows.clear(); follows = emptyList()
         libraryStore()?.delete(); library = Library()
         // The next site signed in to is asked again.
         syncEnabled = null; storage.setBool("syncEnabled", null)
