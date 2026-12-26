@@ -79,7 +79,18 @@ import com.thelightphone.sdk.shared.asKotlinResult
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import run.otso.core.ContentFormat
+import run.otso.core.PostKind
+import run.otso.core.PostLinks
+import run.otso.core.Suggestion
 import run.otso.core.TextDiff
+import run.otso.core.TextEdit
+import run.otso.core.WritingHelp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -101,6 +112,8 @@ class EditorViewModel(private val id: String, newKind: String, typing: Boolean, 
     /** Whether the keyboard is up. A draft with text opens for reading, like Notes; tapping the text starts editing. */
     val editing = MutableStateFlow(false)
     private val dictated = DictationText()
+    /** What `[[` and `@` offer, or null in code and in HTML written by hand. */
+    val help = MutableStateFlow<WritingHelp?>(null)
     /** The other devices with this draft open, and where they are in it. */
     val others get() = live.others
     private val live = LiveEditor(viewModelScope, Otso.store, Otso.signIn.value, id, newKind, ::arrived) { status.value = it }
@@ -112,6 +125,19 @@ class EditorViewModel(private val id: String, newKind: String, typing: Boolean, 
         editing.value = typing || live.body.isBlank()
         // Every change to the text goes to the document, and from there to the other devices, as it is typed.
         viewModelScope.launch { snapshotFlow { body.text.toString() }.collect { live.edit(title.value, it) } }
+        Otso.refreshFollows()
+        viewModelScope.launch {
+            // The format and type can change in the draft's options.
+            combine(Otso.posts, Otso.follows, Otso.changed) { posts, follows, _ -> posts to follows }.collectLatest { (posts, follows) ->
+                help.value = withContext(Dispatchers.Default) {
+                    val draft = Otso.draft(id)
+                    val format = draft?.format ?: Otso.newFormat.value
+                    if (draft?.kind == PostKind.CODE || format == ContentFormat.HTML) null
+                    // Asking for one post builds the index here, off the main thread.
+                    else WritingHelp(PostLinks(posts).also { it.matching("", 1) }, follows, format == ContentFormat.MARKDOWN)
+                }
+            }
+        }
         // Where the caret is goes to the other devices with this draft open, so they can show it.
         viewModelScope.launch { snapshotFlow { body.selection.start }.collect { live.moved(it) } }
         // What the microphone hears goes in at the caret as it's recognized, and on to the other devices like typing.
@@ -189,13 +215,15 @@ private fun caretIn(layout: TextLayoutResult, caret: Int) = caret.coerceIn(0, la
 /**
  * The text field's keyboard callback, with what this editor adds ([Typing]): the microphone key starts and stops voice
  * typing, two spaces end a sentence or indent an empty list item, return carries a list on, a contraction typed
- * without its apostrophe gets one when the word ends, and quotes curl when [curly] says so.
+ * without its apostrophe gets one when the word ends, quotes curl when [curly] says so, and `]]` typed after a post's
+ * exact name makes the link ([close]).
  */
 private class EditorKeys(
     private val inner: TextFieldKeyboardCallback,
     private val haptic: () -> Unit,
     private val voice: () -> Unit,
     private val curly: () -> Boolean,
+    private val close: (String, Int) -> TextEdit?,
 ) : Lp3RepeatableKeyboardCallback by inner {
     /** The last key was a space typed on its own, so another one ends the sentence. */
     private var afterSpace = false
@@ -247,6 +275,7 @@ private class EditorKeys(
             if (curly() && tryEdit { text, caret -> Typing.smartQuote(text, caret, code.toChar()) }) return
         }
         inner.onKeyReleased(code)
+        if (code == ']'.code) tryEdit { text, caret -> close(text, caret)?.let { DictationText.Edit(it.start, it.end, it.text, it.caret) } }
     }
 
     override fun onSubmitWord(word: CharSequence) { afterSpace = false; inner.onSubmitWord(word) }
@@ -314,7 +343,10 @@ class EditorScreen(
             onCapsModeChange = { caps -> keyboard?.setCapsMode(caps) },
         )
         keys = text
-        val callback = EditorKeys(text, ::haptic, ::dictate) { Otso.smartQuotes.value }
+        val callback = EditorKeys(
+            text, ::haptic, ::dictate, curly = { Otso.smartQuotes.value },
+            close = { all, caret -> viewModel.help.value?.typed("", all, caret) },
+        )
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = EnQwertyLp3KeyboardViewModel<Unit>(
@@ -376,6 +408,23 @@ class EditorScreen(
         }
 
         val text = body.text.toString()
+        // The posts or people to pick from while a `[[` link or an `@` mention is typed.
+        val help by viewModel.help.collectAsState()
+        val linking = editing && !selecting && help != null && PostLinks.query(text, body.selection.start) != null
+        val offers = remember(text, body.selection, editing, help) {
+            if (!editing || !body.selection.collapsed) emptyList() else help?.suggestions(text, body.selection.start).orEmpty().take(OFFERS)
+        }
+        // The first link typed in a draft fetches the posts that are new on the site.
+        LaunchedEffect(linking) { if (linking) Otso.refreshPosts() }
+        fun pick(offer: Suggestion) {
+            // It only fits the text it was made for; another device may have just changed that.
+            if (body.text.toString() != text) return
+            haptic()
+            body.edit {
+                replace(offer.edit.start, offer.edit.end, offer.edit.text)
+                selection = TextRange(offer.edit.caret)
+            }
+        }
         // The marks show on the line being typed on; everywhere else only the formatting shows.
         val caretLine = if (!editing) null else body.selection.start.let { at ->
             val clamped = at.coerceIn(0, text.length)
@@ -603,9 +652,37 @@ class EditorScreen(
                     EditAction("ALL") { body.edit { selection = TextRange(0, length) } }
                 }
             }
+            if (linking && offers.isEmpty()) NoPosts()
+            for (offer in offers) OfferRow(offer, link = linking) { pick(offer) }
             if (editing) Keyboard(keyboard)
         }
     }
+}
+
+/** How many posts or people are offered at once: more would leave no room for the text above the keyboard. */
+private const val OFFERS = 3
+
+@Composable
+private fun OfferRow(offer: Suggestion, link: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().lightClickable(onClick = onClick).padding(horizontal = 2f.gridUnitsAsDp(), vertical = 0.4f.gridUnitsAsDp()),
+        horizontalArrangement = Arrangement.spacedBy(0.5f.gridUnitsAsDp()),
+    ) {
+        // A post's title says more than its address; a person's handle matters as much as their name.
+        LightText(offer.title, LightTextVariant.Detail, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(if (link) 2f else 1f))
+        LightText(offer.detail, LightTextVariant.Detail, lighten = true, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    }
+}
+
+/** Why there is no post to pick, when none are on the phone. */
+@Composable
+private fun NoPosts() {
+    val posts by Otso.posts.collectAsState()
+    val loading by Otso.postsLoading.collectAsState()
+    val problem by Otso.postsProblem.collectAsState()
+    if (posts.isNotEmpty()) return
+    val why = if (loading) "Getting your posts…" else problem ?: return
+    LightText(why, LightTextVariant.Detail, lighten = true, modifier = Modifier.padding(horizontal = 2f.gridUnitsAsDp(), vertical = 0.4f.gridUnitsAsDp()))
 }
 
 /** The text's layout from its latest layout pass, read while drawing; not state, so setting it redraws nothing. */
@@ -624,7 +701,7 @@ private fun EditAction(label: String, onClick: () -> Unit) {
  * lose or repeat the key.
  */
 @Composable
-private fun Keyboard(keyboard: Lp3KeyboardViewModel<*>) {
+internal fun Keyboard(keyboard: Lp3KeyboardViewModel<*>) {
     LightEmbeddedLp3Keyboard(viewModel = keyboard, additionalBottomHeight = 2f.gridUnitsAsDp())
 }
 
@@ -633,13 +710,13 @@ private fun Keyboard(keyboard: Lp3KeyboardViewModel<*>) {
  * for them again every time the composable around it redraws, which was every keystroke.
  */
 @Composable
-private fun KeyboardSettings(options: MutableStateFlow<KeyboardOptions>) {
-    val system = rememberKeyboardOptions(allowDictationKey = true)
-    LaunchedEffect(system) { system.collect { options.value = forEditor(it) } }
+internal fun KeyboardSettings(options: MutableStateFlow<KeyboardOptions>, voice: Boolean = true) {
+    val system = rememberKeyboardOptions(allowDictationKey = voice)
+    LaunchedEffect(system) { system.collect { options.value = forEditor(it, voice) } }
 }
 
 /** Swipe typing is off: the embedded keyboard draws the swipe but has nothing to turn it into words. */
-private fun forEditor(options: KeyboardOptions) = options.copy(displayVoice = true, swipeEnabled = false)
+internal fun forEditor(options: KeyboardOptions, voice: Boolean = true) = options.copy(displayVoice = voice, swipeEnabled = false)
 
 /**
  * The text with its Markdown shown as formatting: headings larger and bold, emphasis, code and quotes styled. The marks

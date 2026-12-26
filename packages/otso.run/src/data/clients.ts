@@ -123,7 +123,7 @@ export const FEATURES: FeatureGroup[] = [
 			{
 				name: 'Link to your own posts with [[',
 				note: 'Type part of a post’s name and pick it',
-				has: posting('yes', 'yes', 'yes', 'no', 'yes', 'no'),
+				has: posting('yes', 'yes', 'yes', 'no', 'yes', 'yes'),
 			},
 			{
 				name: 'Lists continue on Return',
@@ -415,7 +415,7 @@ export const FEATURES: FeatureGroup[] = [
 			},
 			{
 				name: 'Suggest accounts as you type an @mention',
-				has: posting('yes', 'yes', 'yes', 'no', 'yes', 'no'),
+				has: posting('yes', 'yes', 'yes', 'no', 'yes', 'yes'),
 			},
 			{
 				name: 'Like or repost from the share sheet',
