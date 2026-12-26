@@ -22,6 +22,9 @@ struct PlainTextEditor: UIViewRepresentable {
     var others: [OtherCursor] = []
     /// This device's caret moved, as a UTF-16 offset.
     var caretMoved: (Int) -> Void = { _ in }
+    /// Posts to link to and people to mention, shown in `offers` while one is typed.
+    var help: WritingHelp?
+    var offers: Offers?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -121,6 +124,8 @@ struct PlainTextEditor: UIViewRepresentable {
         var parent: PlainTextEditor
         weak var view: CursorTextView?
         weak var placeholder: UILabel?
+        /// A bracket is being typed, which may finish a `[[link]]`.
+        private var closing = false
 
         init(_ parent: PlainTextEditor) { self.parent = parent }
 
@@ -131,15 +136,19 @@ struct PlainTextEditor: UIViewRepresentable {
             update()
             if parent.grows { textView.invalidateIntrinsicContentSize() }
             (textView as? CursorTextView)?.placeOthers()
+            if closing { closing = false; if textView.linkClosedBrackets(parent.help) { return } }
+            parent.offers?.update(textView, help: parent.help)
         }
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-            !(parent.continuesLists && textView.continueList(range, text))
+            closing = text.hasSuffix("]")
+            return !(parent.continuesLists && textView.continueList(range, text))
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
             guard textView.isFirstResponder, textView.markedTextRange == nil else { return }
             parent.caretMoved(NSMaxRange(textView.selectedRange))
+            parent.offers?.update(textView, help: parent.help)
         }
 
         func textViewDidBeginEditing(_ textView: UITextView) {
@@ -149,6 +158,7 @@ struct PlainTextEditor: UIViewRepresentable {
 
         func textViewDidEndEditing(_ textView: UITextView) {
             if parent.focused { parent.focused = false }
+            parent.offers?.clear()
         }
     }
 }
@@ -158,14 +168,8 @@ extension UITextView {
     /// Returns whether it took the key, so the delegate can let ordinary new lines through.
     func continueList(_ range: NSRange, _ replacement: String) -> Bool {
         guard replacement == "\n", markedTextRange == nil,
-              let edit = ListContinuation.returnKey(in: text ?? "", selection: range),
-              let start = position(from: beginningOfDocument, offset: edit.range.location),
-              let end = position(from: start, offset: edit.range.length),
-              let textRange = textRange(from: start, to: end) else { return false }
-        // Through the text view, so the change can be undone.
-        replace(textRange, withText: edit.text)
-        selectedRange = NSRange(location: edit.caret, length: 0)
-        delegate?.textViewDidChange?(self)
+              let edit = ListContinuation.returnKey(in: text ?? "", selection: range) else { return false }
+        make(edit)
         return true
     }
 }

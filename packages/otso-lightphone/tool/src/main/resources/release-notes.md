@@ -2,6 +2,12 @@
 
 The top version is the tool's version, the same as versionName in lighttool.toml. Each `-` line shows in the tool under What's new.
 
+## 0.16.0
+
+- Link to your own posts: type [[ and part of a post's name, then tap the post above the keyboard.
+- Type @ and part of a name to mention someone you follow on Bluesky or Mastodon.
+- A draft's tags are pills: tap one to take it off. Type in Add a tag to find your site's tags.
+
 ## 0.14.0
 
 - Hold NEW to pick the type of post before you write.

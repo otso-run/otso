@@ -12,7 +12,8 @@ build service wouldn't take it, because it uses Automerge, which isn't on the SD
 - **Drafts:** every draft on the hub, newest changes first, by title, or in your own order, where you drag drafts by
   their handles. Your own order is the same on every device. Tap a draft to open it, or **NEW** to start an article. Hold **NEW** to
   pick another type first.
-- **Tags:** hold a draft and choose **Tags** to add tags, new ones included, or take them off. The tag icon under the
+- **Tags:** hold a draft and choose **Tags**. The draft's own tags are pills that a tap takes off, and typing in **Add a
+  tag** finds the ones on your site and in your other drafts, or makes a new one. The tag icon under the
   list picks tags to filter by, and the list shows the drafts that have all of them.
 - **Posts:** **POSTS** lists what's published on your site, newest first, with search. They're kept on the phone, so
   they can be read offline; likes and reposts are left out. Tap a post to read it as it is on the site now, and **EDIT**
@@ -22,6 +23,9 @@ build service wouldn't take it, because it uses Automerge, which isn't on the SD
 - **Editing:** the draft's title sits in the top bar (tap it to edit) and its text below in reading size, typed on the
   Light keyboard. There is no save button: every keystroke is kept on the phone and sent to the hub. **DONE** or back
   returns to the list.
+- **Links and mentions:** `[[` and part of a post's name offers your posts above the keyboard, and `@` the people you
+  follow on Bluesky and Mastodon, read from the networks' public APIs once a day. Both are kept on the phone. Closing
+  the brackets on a post's exact name links it, too.
 - **Voice typing:** tap the keyboard's microphone key and talk; the words appear at the cursor as they're recognized,
   and reach your other devices like typing. Tap it again to stop. It runs on the phone with no network, using
   [Moonshine](https://github.com/moonshine-ai/moonshine) Small Streaming (English). The first time, LightOS asks for
@@ -87,7 +91,7 @@ new `versionName`, also add its notes to `tool/src/main/resources/release-notes.
   Automerge document, `DraftStore` keeps the documents and runs sync rounds with the hub, `LiveEditor` is the live
   editing socket, `SitePosts` keeps the site's posts,
   `Otso` holds the sign-in and the lists, `Screens` has the drafts list and sign-in screens, `PostScreens` the posts, `Editor` the
-  editor, `Dictation` runs the microphone into the speech recognizer, and `DictationText` places what it hears in the
+  editor, `TagsScreen` a draft's tags, `Dictation` runs the microphone into the speech recognizer, and `DictationText` places what it hears in the
   text.
 - `tool/src/test/`: unit tests, run by `./build.sh`.
 - `tool/otso.gradle.kts.part`: added to the end of the SDK's own `tool/build.gradle.kts` by `build.sh`.
