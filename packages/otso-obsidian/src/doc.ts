@@ -7,7 +7,7 @@
  * changing different properties both keep theirs.
  */
 import * as Automerge from '@automerge/automerge';
-import { sameJSON, type DraftFields, type JSONValue } from './note';
+import { SYNCED_KEY, normalise, sameJSON, type DraftFields, type JSONValue } from './note';
 
 export interface DraftDoc {
 	id?: string | Automerge.ImmutableString;
@@ -26,18 +26,31 @@ export type Doc = Automerge.Doc<DraftDoc>;
 /** A string field as a JS string: scalar strings read back as ImmutableString objects. */
 export const str = (value: unknown): string => (value === undefined || value === null ? '' : String(value));
 
-/** The document's fields. Meta values come back as plain JSON. */
+/**
+ * The document's fields, as a note says them. Meta values come back as plain JSON, without what a note has no way
+ * to say, such as the empty `social-copy` the phone apps write when a draft has no text of its own for Bluesky or
+ * Mastodon. Otherwise reading a note back would look like an edit, and an edit brings a deleted draft back.
+ */
 export function readDoc(doc: Doc, id: string): DraftFields {
 	return {
 		id: str(doc.id) || id,
 		type: str(doc.type) || 'note',
 		title: str(doc.title),
 		body: str(doc.body),
-		meta: onePerFile(rawMeta(doc))
+		meta: sayable(onePerFile(rawMeta(doc)))
 	};
 }
 
 const rawMeta = (doc: Doc) => (doc.meta ? JSON.parse(JSON.stringify(doc.meta)) : {}) as Record<string, JSONValue>;
+
+function sayable(meta: Record<string, JSONValue>): Record<string, JSONValue> {
+	const said: Record<string, JSONValue> = {};
+	for (const [key, value] of Object.entries(meta)) {
+		const normalised = SYNCED_KEY.test(key) ? normalise(key, value) : undefined;
+		if (normalised !== undefined) said[key] = normalised;
+	}
+	return said;
+}
 
 /**
  * Keeps the first entry for each `file` in lists of pictures. Two devices moving the same picture at the same time

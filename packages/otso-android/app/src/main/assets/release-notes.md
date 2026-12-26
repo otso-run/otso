@@ -2,6 +2,10 @@
 
 The top version is the app's version. Each `-` line shows in the app under What's New.
 
+## 0.7
+
+- A draft you delete no longer comes back when Otso for Obsidian syncs the same drafts.
+
 ## 0.6
 
 - See only your drafts: tap the title at the top of the list and choose Drafts Only. The app opens that way until you change it back.
