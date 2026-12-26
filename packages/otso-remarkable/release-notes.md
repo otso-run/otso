@@ -2,6 +2,11 @@
 
 The top version is the app's version. Each `-` line shows in the app under What's new.
 
+## 0.3.0
+
+- Article comes first when you start a post, and Ctrl+N starts one. Hold any of the new-post buttons, or tap ⋯, for every other type.
+- The type menu in a post lists article, note and photo, with the other types under More.
+
 ## 0.2.0
 
 - The battery level shows at the top of the screen.

@@ -52,7 +52,7 @@ You can also type a token on the tablet. The token is stored only on the tablet,
 
 ## Keyboard
 
-Ctrl+N new note · Ctrl+Enter publish · Ctrl+S save draft · Ctrl+D details · Ctrl+P draw · Ctrl+F search ·
+Ctrl+N new article · Ctrl+Enter publish · Ctrl+S save draft · Ctrl+D details · Ctrl+P draw · Ctrl+F search ·
 Ctrl+R refresh · Ctrl+Up/Down move the chosen draft · Esc or Ctrl+W back · Ctrl+H home · Page Up/Down · Ctrl+Q quit
 
 ## Building

@@ -80,7 +80,7 @@ Page {
                     font.family: Theme.sans; font.pixelSize: Theme.small
                 }
             }
-            MouseArea { id: kindTap; anchors.fill: parent; enabled: !root.editing; onClicked: root.choosingKind = !root.choosingKind }
+            MouseArea { id: kindTap; anchors.fill: parent; enabled: !root.editing; onClicked: { kindMenu.more = false; root.choosingKind = !root.choosingKind } }
         }
     ]
     // The menu: over the page, under the bar; a tap outside closes it.
