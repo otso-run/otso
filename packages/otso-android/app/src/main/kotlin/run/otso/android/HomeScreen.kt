@@ -13,8 +13,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,7 +28,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -58,8 +55,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.InputChip
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -108,7 +103,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -401,32 +395,17 @@ private fun TagFilter(tags: List<String>, picked: Set<String>, onTap: (String) -
 }
 
 /** A draft's tags: tap one to take it off, tap a suggestion or type to add one. [known] are the tags used elsewhere. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TagsDialog(draft: Draft, known: List<String>, onDismiss: () -> Unit, onDone: (String) -> Unit) {
     var tags by remember { mutableStateOf(draft.tags) }
     var input by remember { mutableStateOf("") }
-    val list = remember(tags) { draft.copy(tags = tags).tagList }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Tags") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(draft.displayTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (list.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (tag in list) InputChip(selected = true, onClick = { tags = Tags.remove(tags, tag) }, label = { Text(tag) },
-                        trailingIcon = { Icon(Icons.Outlined.Close, "Remove $tag", Modifier.size(16.dp)) })
-                }
-                OutlinedTextField(
-                    input, { value -> if (value.endsWith(",")) { tags = Tags.add(tags, value); input = "" } else input = value },
-                    singleLine = true, label = { Text("Add Tag") }, modifier = Modifier.fillMaxWidth().testTag("draft-tags"),
-                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { tags = Tags.add(tags, input); input = "" }),
-                )
-                val suggestions = Tags.suggestions(input, tags, emptyList(), known)
-                if (suggestions.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (tag in suggestions) SuggestionChip(onClick = { tags = Tags.add(tags, tag); input = "" }, label = { Text(tag) })
-                }
+                TagEditor(tags, { tags = it }, input, { input = it }, known)
             }
         },
         // A tag still in the field counts too.

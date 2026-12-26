@@ -121,6 +121,11 @@ export const FEATURES: FeatureGroup[] = [
 				has: posting('yes', 'yes', 'yes', 'next', ['yes', 'Obsidian’s own'], 'no'),
 			},
 			{
+				name: 'Link to your own posts with [[',
+				note: 'Type part of a post’s name and pick it',
+				has: posting('no', 'no', 'yes', 'no', 'no', 'no'),
+			},
+			{
 				name: 'Lists continue on Return',
 				has: posting('yes', 'yes', 'no', 'next', ['yes', 'Obsidian’s own'], 'yes'),
 			},
@@ -410,7 +415,7 @@ export const FEATURES: FeatureGroup[] = [
 			},
 			{
 				name: 'Suggest accounts as you type an @mention',
-				has: posting('yes', 'yes', 'no', 'no', 'no', 'no'),
+				has: posting(['yes', 'in social text'], ['yes', 'in social text'], 'yes', 'no', 'no', 'no'),
 			},
 			{
 				name: 'Like or repost from the share sheet',
