@@ -34,6 +34,8 @@ data class Post(
     val citeAuthor: String? = null,
     /** The text of the post this one responds to. */
     val citeText: String? = null,
+    /** Copies of the post on other sites, such as Bluesky or Mastodon. */
+    val syndication: List<String> = emptyList(),
 ) {
     val id: String get() = url
 
@@ -99,7 +101,8 @@ data class Post(
             } else content.image?.let { photo = it.url; photoAlt = it.alt }
             val published = Mf2.text(p["published"]).takeIf { it.isNotEmpty() }?.let { Mf2.date(it)?.toEpochMilli() }
             val isDraft = Mf2.text(p["post-status"]) == "draft" || p["draft"].arr?.firstOrNull().bool == true
-            return Post(url, kind, name, text, target, p["category"].arr.orEmpty().mapNotNull { it.str }, photo, photoAlt, published, isDraft, citeAuthor, citeText)
+            return Post(url, kind, name, text, target, p["category"].arr.orEmpty().mapNotNull { it.str }, photo, photoAlt, published, isDraft, citeAuthor, citeText,
+                syndication = p["syndication"].arr.orEmpty().mapNotNull { it.str ?: it.obj?.get("value").str ?: it.obj?.get("properties").obj?.get("url").arr?.firstOrNull().str })
         }
 
         /** What a just-sent draft looks like in the list until the next sync. */

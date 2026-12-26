@@ -51,16 +51,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import run.otso.core.Draft
+import run.otso.core.FollowedAccount
+import run.otso.core.PostLinks
 import run.otso.core.SocialCopy
 import run.otso.core.SocialCounter
 import run.otso.core.SocialDestination
+import run.otso.core.TextDiff
+import run.otso.core.WritingHelp
 import run.otso.core.socialSource
 
 /** The counts for each network, a note, and the button's label, as the composer shows them under the network chips. */
@@ -106,7 +113,7 @@ fun SocialSummary(draft: Draft, destinations: List<SocialDestination>, counter: 
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SocialCopySheet(draft: Draft, destinations: List<SocialDestination>, counter: SocialCounter, onDismiss: () -> Unit, onSave: (SocialCopy?) -> Unit) {
+fun SocialCopySheet(draft: Draft, destinations: List<SocialDestination>, counter: SocialCounter, follows: List<FollowedAccount>, onDismiss: () -> Unit, onSave: (SocialCopy?) -> Unit) {
     val original = draft.socialCopy ?: SocialCopy()
     var copy by remember { mutableStateOf(original) }
     var confirmingCancel by rememberSaveable { mutableStateOf(false) }
@@ -184,7 +191,7 @@ fun SocialCopySheet(draft: Draft, destinations: List<SocialDestination>, counter
                 for ((uid, list) in groups) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (uid != null || destinations.size > 1) Text(list.joinToString(" & ") { it.target.name }, style = MaterialTheme.typography.titleSmall)
-                        ThreadEditor(posts(uid), list, counter, linking, maxPosts, source) { copy = copy.setting(it, uid) }
+                        ThreadEditor(posts(uid), list, counter, linking, maxPosts, source, follows) { copy = copy.setting(it, uid) }
                     }
                 }
             }
@@ -202,7 +209,7 @@ fun SocialCopySheet(draft: Draft, destinations: List<SocialDestination>, counter
 /** The posts of one thread, each with its count against the tightest network it goes to. */
 @Composable
 private fun ThreadEditor(
-    posts: List<String>, destinations: List<SocialDestination>, counter: SocialCounter, linking: Boolean, maxPosts: Int, source: String,
+    posts: List<String>, destinations: List<SocialDestination>, counter: SocialCounter, linking: Boolean, maxPosts: Int, source: String, follows: List<FollowedAccount>,
     onChange: (List<String>) -> Unit,
 ) {
     val empty = SocialCopy.written(posts) == null
@@ -240,13 +247,22 @@ private fun ThreadEditor(
                         }
                     }
                 }
+                var value by remember { mutableStateOf(TextFieldValue(text)) }
+                if (value.text != text) value = TextFieldValue(text, TextRange(TextDiff.moveCaret(value.text, text, value.selection.start)))
+                val offers = remember { Offers() }
+                var focused by remember { mutableStateOf(false) }
+                val services = destinations.map { it.service }
+                val help = remember(follows, services) { WritingHelp(PostLinks(emptyList()), follows, markdown = false, services) }
+                fun write(next: TextFieldValue) { value = next; if (next.text != text) onChange(posts.toMutableList().also { it[index] = next.text }) }
+                OffersFor(value, focused, help, offers) { write(TextFieldValue(it.apply(value.text), TextRange(it.caret))) }
                 OutlinedTextField(
-                    value = text, onValueChange = { v -> onChange(posts.toMutableList().also { it[index] = v }) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = if (posts.size > 1) 96.dp else 140.dp),
+                    value = value, onValueChange = ::write,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = if (posts.size > 1) 96.dp else 140.dp).onFocusChanged { focused = it.isFocused },
                     placeholder = { Text(if (index == 0) (if (posts.size > 1) "First post" else "Your post’s text, shortened to fit") else "Another post") },
                     isError = !empty && count > limit,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
+                OffersList(offers)
                 if (last && linking) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Icon(Icons.Outlined.Link, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Then a link to the post", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

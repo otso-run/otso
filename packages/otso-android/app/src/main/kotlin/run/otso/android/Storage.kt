@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import run.otso.core.DraftStore
 import run.otso.core.FileDraftDocStore
+import run.otso.core.FollowStore
 import run.otso.core.LibraryStore
 import run.otso.core.OtsoArchiveCache
 import run.otso.core.OtsoJson
@@ -28,6 +29,8 @@ class Storage(context: Context) {
     val draftDocs = FileDraftDocStore(File(app.filesDir, "automerge"))
     /** The tags the site's posts use, for suggestions when posts aren't kept on this device. */
     val siteTags = SiteTags(File(app.filesDir, "site-tags.json"))
+    /** The people the account follows on Bluesky and Mastodon, for suggesting mentions. */
+    val follows = FollowStore(File(app.filesDir, "follows.json"))
     val secrets = Secrets(app.getSharedPreferences("otso-secrets", Context.MODE_PRIVATE))
     /** What the app last saw from the Otso server, for offline use and the On This Day widget. */
     val archive = OtsoArchiveCache(File(app.filesDir, "archive"))
