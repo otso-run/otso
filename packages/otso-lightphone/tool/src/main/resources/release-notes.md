@@ -2,6 +2,13 @@
 
 The top version is the tool's version, the same as versionName in lighttool.toml. Each `-` line shows in the tool under What's new.
 
+## 0.13.0
+
+- POSTS above your drafts lists the posts on your site. Search them and read them, offline too.
+- Tap EDIT on a post to change it. It becomes a draft on all your devices until you choose Update the post.
+- Copy a post's link: hold it in the list, or tap COPY LINK.
+- Reading and editing posts needs a token with the create and update scopes.
+
 ## 0.11.0
 
 - Tagging a draft also lists the tags on your site's posts. They're kept on the phone, so they're there offline.
