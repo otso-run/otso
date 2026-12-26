@@ -74,6 +74,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -104,13 +105,17 @@ import run.otso.core.Iso8601
 import run.otso.core.LinkContext
 import run.otso.core.Payload
 import run.otso.core.PostKind
+import run.otso.core.PostLinks
 import run.otso.core.SocialCounter
 import run.otso.core.SocialDestination
 import run.otso.core.SocialText
 import run.otso.core.SyndicationTarget
 import run.otso.core.WebUrl
+import run.otso.core.WritingHelp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -140,6 +145,16 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
     val rich = remember { RichTextController() }
     val content = remember { FocusRequester() }
     val target = remember { FocusRequester() }
+    val offers = remember { Offers() }
+    LaunchedEffect(Unit) { store.refreshFollows() }
+    val links by produceState(PostLinks(emptyList()), store.library.posts) {
+        val posts = store.library.posts
+        // Asking for one builds the index here rather than at the first bracket.
+        value = withContext(Dispatchers.Default) { PostLinks(posts).also { it.matching("", 1) } }
+    }
+    // Links and mentions are for words: not for code, or for HTML written by hand.
+    val help = if (draft.kind == PostKind.CODE || draft.isHTML) null
+    else remember(links, store.follows, draft.format) { WritingHelp(links, store.follows, draft.format == ContentFormat.MARKDOWN) }
 
     fun fail(message: String) { failure = message; haptics.performHapticFeedback(HapticFeedbackType.Reject) }
     fun update(next: Draft) { draft = next }
@@ -291,19 +306,22 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
             )
         },
         bottomBar = {
-            ActionBar(
-                draft, formattable, locating, enabled = !sending,
-                onBold = rich::bold, onItalic = rich::italic, onHeading = rich::heading, onLink = { addingLink = true },
-                onVoice = { focusManager.clearFocus(); recordingVoice = true },
-                onPhotos = { pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                onCamera = if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) ({
-                    val (file, uri) = Media.cameraFile(context)
-                    cameraFile = file
-                    takePhoto.launch(uri)
-                }) else null,
-                onLocation = ::toggleLocation,
-                onDetails = { showDetails = true },
-            )
+            Column(Modifier.navigationBarsPadding().imePadding()) {
+                OffersList(offers, Modifier.padding(horizontal = 16.dp).widthIn(max = 700.dp))
+                ActionBar(
+                    draft, formattable, locating, enabled = !sending,
+                    onBold = rich::bold, onItalic = rich::italic, onHeading = rich::heading, onLink = { addingLink = true },
+                    onVoice = { focusManager.clearFocus(); recordingVoice = true },
+                    onPhotos = { pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    onCamera = if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) ({
+                        val (file, uri) = Media.cameraFile(context)
+                        cameraFile = file
+                        takePhoto.launch(uri)
+                    }) else null,
+                    onLocation = ::toggleLocation,
+                    onDetails = { showDetails = true },
+                )
+            }
         },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
@@ -337,14 +355,14 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
                             draft.kind == PostKind.ARTICLE && draft.format == ContentFormat.MARKDOWN ->
                                 MarkdownEditor(draft.content, { draft = draft.copy(content = it) }, rich,
                                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).focusRequester(content),
-                                    others = live?.others.orEmpty(), onCaret = { live?.moved(it) })
+                                    others = live?.others.orEmpty(), onCaret = { live?.moved(it) }, help = help, offers = offers)
                             // It scrolls in its box rather than inside itself, so other devices' cursors stay on their text.
                             else -> BodyField(
                                 draft.content, { draft = draft.copy(content = it) }, if (draft.kind == PostKind.CODE) "Code" else "Write",
                                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 4.dp).focusRequester(content).testTag("composer.content"),
                                 words = false,
                                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                                others = live?.others.orEmpty(), onCaret = { live?.moved(it) },
+                                others = live?.others.orEmpty(), onCaret = { live?.moved(it) }, help = help, offers = offers,
                             )
                         }
                     }
@@ -365,7 +383,7 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
                     if (draft.kind.hasText) {
                         BodyField(draft.content, { draft = draft.copy(content = it) }, draft.kind.prompt,
                             Modifier.fillMaxWidth().heightIn(min = 120.dp).focusRequester(content).testTag("composer.content"), minLines = 3,
-                            others = live?.others.orEmpty(), onCaret = { live?.moved(it) })
+                            others = live?.others.orEmpty(), onCaret = { live?.moved(it) }, help = help, offers = offers)
                     }
                     PhotoStrip(draft, importing, onDescribe = { describing = it }) { gone -> draft = draft.copy(attachments = draft.attachments.filter { it.id != gone.id }) }
                     Chips(summary(draft)) { showDetails = true }
@@ -381,7 +399,7 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
         }
     }
 
-    if (writingSocial) SocialCopySheet(draft, socialDestinations, socialCounter, onDismiss = { writingSocial = false }) { copy ->
+    if (writingSocial) SocialCopySheet(draft, socialDestinations, socialCounter, store.follows, onDismiss = { writingSocial = false }) { copy ->
         draft = draft.copy(socialCopy = copy)
         writingSocial = false
     }
@@ -410,7 +428,7 @@ private data class Chip(val icon: ImageVector, val text: String)
 /** What has been set in Details, at a glance. */
 private fun summary(draft: Draft): List<Chip> = buildList {
     if (draft.location.isNotEmpty()) add(Chip(Icons.Outlined.LocationOn, if (draft.location.startsWith("geo:")) "Current Location" else draft.location))
-    if (draft.tags.isNotEmpty()) add(Chip(Icons.Outlined.Tag, draft.tags))
+    for (tag in draft.tagList) add(Chip(Icons.Outlined.Tag, tag))
     Iso8601.parse(draft.published)?.let { add(Chip(Icons.Outlined.CalendarMonth, mediumDateTime(it))) }
     if (draft.remoteDraft) add(Chip(Icons.Outlined.Description, "Draft"))
     draft.field("rsvp").takeIf { it.isNotEmpty() }?.let { add(Chip(Icons.Outlined.CheckCircle, "RSVP ${it.capitalizedWords()}")) }
@@ -540,7 +558,7 @@ private fun ActionBar(
 ) {
     Surface(
         shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp, shadowElevation = 2.dp,
-        modifier = Modifier.navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Row(Modifier.padding(horizontal = 4.dp).animateContentSize()) {
             @Composable fun bar(label: String, icon: ImageVector, tag: String? = null, action: () -> Unit) =

@@ -2,9 +2,15 @@
 
 The top version is the app's version. Each `-` line shows in the app under What's New.
 
-## 0.7
+## 0.8
 
 - Editing a photo post's caption or tags works again. It asked for a photo the post already had.
+
+## 0.7
+
+- Link to your own posts: type [[ and part of a post's name and pick it from the list. Closing the brackets on an exact name links it, too.
+- Type @ to mention someone you follow on Bluesky or Mastodon, in a post or in its social text.
+- Tags in Details are pills, with your site's tags suggested as you type.
 
 ## 0.6
 

@@ -27,6 +27,9 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Added
 
+- Link to your own posts on Android the way a wiki does: type `[[` and part of a post's name, and pick the post from the list above the keyboard. It becomes an ordinary Markdown link, or the post's address in a plain-text post, so your site needs nothing new. Closing the brackets on a post's exact name links it, too, and `[[name|other words]]` sets the link's text. [#191](https://github.com/otso-run/otso/pull/191)
+- Type `@` in a post or its social text on Android to pick someone you follow on Bluesky or Mastodon. The people you follow are read from the networks' public APIs once a day and kept for offline use. [#191](https://github.com/otso-run/otso/pull/191)
+- Tags in a post's Details on Android are pills you tap to remove, with your site's tags suggested as you type. [#191](https://github.com/otso-run/otso/pull/191)
 - The Android app can list only your drafts: tap the title at the top of the list and choose Drafts Only. Drafts saved on your site stay, under On Your Site, and the app opens that way until you change it back. [#188](https://github.com/otso-run/otso/pull/188)
 - Right-click the drafts folder in Otso for Obsidian and choose **New post** to start a draft of any type there. [#186](https://github.com/otso-run/otso/pull/186)
 - Change a draft's post type from its menu in Otso for Obsidian: right-click it in the file list, on its tab, in the drafts Base or in its text and choose one under **Post type**. With several drafts selected in the file list, it changes them all. A reply, bookmark, like or repost gets a `target` property to fill in. **Publish with Otso** is now in the text's menu, too. [#186](https://github.com/otso-run/otso/pull/186)
