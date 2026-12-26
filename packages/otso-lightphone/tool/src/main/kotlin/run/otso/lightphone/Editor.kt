@@ -132,7 +132,9 @@ class EditorViewModel(private val id: String, newKind: String, typing: Boolean, 
                 help.value = withContext(Dispatchers.Default) {
                     val draft = Otso.draft(id)
                     val format = draft?.format ?: Otso.newFormat.value
-                    if (draft?.kind == PostKind.CODE || format == ContentFormat.HTML) null
+                    // A new draft isn't kept until something is written, so its type is the one it was started with.
+                    val code = if (draft != null) draft.kind == PostKind.CODE else newKind.equals(PostKind.CODE.name, ignoreCase = true)
+                    if (code || format == ContentFormat.HTML) null
                     // Asking for one post builds the index here, off the main thread.
                     else WritingHelp(PostLinks(posts).also { it.matching("", 1) }, follows, format == ContentFormat.MARKDOWN)
                 }
