@@ -92,7 +92,13 @@ object LockScreen {
         if (microphone) return
         microphone = true
         runCatching { context.startService(Intent(context, MicrophoneService::class.java)) }
-            .onFailure { microphone = false; onProblem?.invoke("$it") }
+            .onFailure { microphoneRefused("$it") }
+    }
+
+    /** The service couldn't take the microphone; the next [keepMicrophone] tries again. */
+    internal fun microphoneRefused(why: String) {
+        microphone = false
+        onProblem?.invoke(why)
     }
 
     fun releaseMicrophone() {

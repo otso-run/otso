@@ -24,7 +24,7 @@ internal class MicrophoneService : Service() {
             startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } catch (e: RuntimeException) {
             // Not allowed now. Voice typing still works while the tool is on screen.
-            LockScreen.onProblem?.invoke("$e")
+            LockScreen.microphoneRefused("$e")
             stopSelf()
             return START_NOT_STICKY
         }
