@@ -1,5 +1,6 @@
 #pragma once
 #include "draftorder.h"
+#include "mentions.h"
 #include "net.h"
 #include "outbox.h"
 #include "githubsync.h"
@@ -218,6 +219,19 @@ public:
     Q_INVOKABLE QVariantMap draftTagging(const QString &id) const;
     Q_INVOKABLE void addDraftTags(const QString &id, const QString &tags);
     Q_INVOKABLE void removeDraftTag(const QString &id, const QString &tag);
+    // The same for the post being written, and every tag to offer: the drafts' and the site's, most used first.
+    Q_INVOKABLE void addTags(const QString &tags);
+    Q_INVOKABLE void removeTag(const QString &tag);
+    Q_INVOKABLE QStringList knownTags() const;
+
+    // What to offer at the cursor while writing: the site's posts after "[[", and followed accounts after "@".
+    // Each is {title, detail, start, end, text, caret}; `networks` limits mentions to some networks (bluesky, mastodon).
+    Q_INVOKABLE QVariantList linkOffers(const QString &text, int caret);
+    Q_INVOKABLE QVariantList mentionOffers(const QString &text, int caret, const QStringList &networks) const;
+    // The link for brackets just typed shut around a post's exact name, or an empty map.
+    Q_INVOKABLE QVariantMap closedLink(const QString &text, int caret);
+    // Puts a post's address on the clipboard, for pasting in a draft.
+    Q_INVOKABLE void copyLink(const QString &url);
     // A post's picture from the local cache, as a file URL; empty until it is cached. When the site can
     // be reached it starts the download (shrunk and kept in greyscale), and imagesRevision changes when done.
     Q_INVOKABLE QString cachedImage(const QString &url);
@@ -337,6 +351,13 @@ private:
     ServerConfig m_config;
     Preferences m_prefs;
     Library m_library;
+    std::optional<PostLinks> m_links;   // made from the library when first needed
+    const PostLinks &postLinks();
+    FollowStore m_followStore{&m_store};
+    QList<FollowedAccount> m_follows;
+    bool m_readingFollows = false;
+    void refreshFollows();
+    void readFollows(QList<SocialService> services);
     QTimeZone m_zone = QTimeZone::LocalTime;
     QVariantList m_shown;
     int m_matchCount = 0;

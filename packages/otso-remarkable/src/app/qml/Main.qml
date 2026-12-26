@@ -27,6 +27,8 @@ Window {
         function whatsNew() { whatsNew.open(App.releaseNotes(false)) }
         function home() { stack = ["Home"]; args = [null]; load() }
         function load() {
+            // However a screen is left, what was typed there and not yet added counts, such as a tag.
+            if (loader.item && loader.item.leaving) loader.item.leaving()
             // With full refresh on, the black frame is drawn first and the screen loads just after.
             if (App.prefs.fullRefresh !== false && App.onTablet) clearFlash.start()
             else loadNow()
@@ -69,6 +71,10 @@ Window {
             ["composer-slash", function () { loader.item.choosingKind = false; const a = loader.item.bodyArea; a.edit.forceActiveFocus(); a.edit.cursorPosition = a.edit.length; a.edit.insert(a.edit.length, "\n\n/he") }],
             ["composer-slash-div", function () { const a = loader.item.bodyArea; a.runSlash(0); a.edit.insert(a.edit.cursorPosition, "A heading\n/div") }],
             ["composer-slash-hr", function () { const a = loader.item.bodyArea; a.runSlash(0) }],
+            ["composer-link", function () { const a = loader.item.bodyArea; a.edit.insert(a.edit.cursorPosition, "More on this in [[no") }],
+            ["composer-linked", function () { loader.item.bodyArea.runOffer(0) }],
+            ["composer-mention", function () { const a = loader.item.bodyArea; a.edit.insert(a.edit.cursorPosition, ", with thanks to @al") }],
+            ["composer-mentioned", function () { loader.item.bodyArea.runOffer(0) }],
             ["composer-moved", function () { const a = loader.item.bodyArea; if (a) { a.edit.forceActiveFocus(); a.edit.cursorPosition = 13; a.moveLines("down") } }],
             ["composer-checklist", function () { loader.item.choosingKind = false; loader.item.toggleSend() }],
             ["composer-listmenu", function () { const bar = loader.item.footerItem; loader.item.choosingSend = false; if (bar) bar.toggleMenu("list", 160) }],
@@ -93,6 +99,7 @@ Window {
             ["composer-focus", function () { nav.home(); App.newDraft("note"); App.setField("content", "Only the words, nothing else on the page."); nav.show("Composer"); Qt.callLater(function () { loader.item.toggleFocus() }) }],
             ["home-more", function () { nav.homeView = "drafts"; nav.home(); loader.item.choosing = true }],
             ["home-search", function () { nav.homeView = "posts"; nav.home(); loader.item.searchFor("quiet") }],
+            ["home-post-actions", function () { loader.item.closeSearch(); loader.item.actionsFor = App.posts[1].url }],
             ["home-drafts-actions", function () { loader.item.closeSearch(); nav.homeView = "drafts"; nav.home(); loader.item.actionsFor = App.drafts[0].id }],
             ["home-drafts-dup", function () { App.duplicateDraft(App.drafts[0].id); loader.item.actionsFor = "" }],
             ["home-drafts-search", function () { loader.item.closeSearch(); nav.homeView = "drafts"; nav.home(); loader.item.searchFor("garden") }],

@@ -52,6 +52,11 @@ for i in range(int(os.environ.get("OTSO_DEMO_POSTS", "0"))):
                   "text": ("Filler post number %d. " % i) * 40,
                   "published": f"2025-{i % 12 + 1:02d}-{i % 28 + 1:02d}T12:00:00Z"})
 write("library.json", {"posts": posts, "source": "micropub", "complete": True, "synced": "2026-12-05T09:00:00Z"})
+write("follows.json", {"site": "https://example.com/", "updated": {"bluesky": 4102444800000, "mastodon": 4102444800000}, "accounts": [
+    {"service": "bluesky", "handle": "alder.example", "name": "Alder"},
+    {"service": "bluesky", "handle": "birch.example", "name": "Birch Alcott"},
+    {"service": "mastodon", "handle": "alma@social.example", "name": "Alma"},
+]})
 write("drafts/demo-draft.json", {"id": "demo-draft", "kind": "article", "title": "What I read in November",
                                   "content": "Three books, one long essay, and a lot of train timetables.",
                                   "modified": "2026-12-05T10:00:00.000Z", "fields": {}, "legs": [], "attachments": [], "syndication": []})

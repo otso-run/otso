@@ -10,10 +10,13 @@ interface is stopped (only one app can draw on the screen); quitting brings it b
 ## What it does
 
 - **Posts:** lists your posts (from Micropub `q=source`, or your site's feed when the server doesn't list
-  posts), searches them, and opens one to read, edit, delete or send copies to more places.
+  posts), searches them, and opens one to read, edit, delete or send copies to more places. Hold one to copy its link.
 - **Writing:** notes, articles, replies, bookmarks, likes, reposts, photos (drawings), events, reviews,
   itineraries, code, weight and exercise, with tags, slug, date, location, visibility, channel, site drafts,
   text format and syndication targets. Details shows the exact request your site will receive.
+- **Links and mentions:** `[[` and part of a post's name lists your posts to link to, and `]]` after one post's exact
+  name links it. `@` lists people you follow on Bluesky and Mastodon, read from their public APIs once a day and kept
+  on the tablet. Neither runs in code or HTML posts.
 - **Drafts list:** newest first, by title or in your own order (the sort icon). In your own order, drag a draft by
   its handle, or choose one with the arrow keys and press Ctrl+Up or Ctrl+Down. Hold a draft for its tags, Move to
   top, Duplicate and Delete. The tag icon shows only drafts that have every tag you pick. With the drafts hub, the

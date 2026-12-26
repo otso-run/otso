@@ -165,6 +165,7 @@ Page {
     function slashCommand(op) {
         const e = content.edit, p = e.cursorPosition, t = e.text
         if (op === "draw") { root.draw(); return }
+        if (op === "paste") { e.paste(); return }   // the on-screen keyboard has no key for it
         if (op === "hr" || op === "codeblock") {
             // On a line of its own, after a blank line, so Markdown reads it as a block.
             const ls = t.lastIndexOf("\n", p - 1) + 1, nl = t.indexOf("\n", p), lineEnd = nl < 0 ? t.length : nl
@@ -331,6 +332,8 @@ Page {
         frameless: true
         markdown: d.format === "markdown"
         lists: d.format !== "html" && (d.formats || []).indexOf("markdown") >= 0
+        links: d.format !== "html" && k !== "code"
+        mentions: links
         onFormatted: if (d.format === "plain") App.setField("format", "markdown")
         visible: root.hasContent && !App.loadingPost
         images: k === "article" ? (d.images || []).filter(function (i) { return i.inText }) : []
@@ -350,7 +353,8 @@ Page {
             { op: "h3", label: "Heading 3", keys: "h3" }, { op: "h0", label: "Body text", keys: "paragraph normal" },
             { op: "list", label: "List", keys: "bullet unordered" }, { op: "num", label: "Ordered list", keys: "numbered" },
             { op: "task", label: "Checklist", keys: "todo task checkbox" }, { op: "quote", label: "Quote", keys: "blockquote" },
-            { op: "hr", label: "Divider", keys: "hr rule line horizontal" }, { op: "codeblock", label: "Code block", keys: "pre fence" }
+            { op: "hr", label: "Divider", keys: "hr rule line horizontal" }, { op: "codeblock", label: "Code block", keys: "pre fence" },
+            { op: "paste", label: "Paste", keys: "clipboard link" }
         ].concat(d.takesDrawings === true ? [{ op: "draw", label: "Drawing", keys: "picture image sketch" }] : [])
         onCommand: (op) => root.slashCommand(op)
         onEdited: publishBar.typed()
