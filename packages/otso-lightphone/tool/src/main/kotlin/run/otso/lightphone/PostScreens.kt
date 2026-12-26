@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -127,24 +128,28 @@ class PostsScreen(private val sealedActivity: SealedLightActivity) : SimpleLight
                         }
                     }
                 } else {
-                    LightLazyScrollView(Modifier.weight(1f).fillMaxWidth(), uniformItemHeightGridUnits = ROW) {
-                        items(posts, key = { it.url }) { post ->
-                            Column(
-                                Modifier.fillMaxWidth().height(ROW.gridUnitsAsDp())
-                                    .pointerInput(post.url) {
-                                        detectTapGestures(
-                                            onTap = { navigateTo({ PostScreen(it, post.url) }) },
-                                            onLongPress = { sealedActivity.vibrator.click(); copyLink(post.url); copied = true },
-                                        )
-                                    }
-                                    .padding(horizontal = 1f.gridUnitsAsDp()),
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                LightText(post.displayTitle.lineSequence().first(), LightTextVariant.Copy, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                LightText(
-                                    if (post.url in editing) "Editing · ${detail(post)}" else detail(post),
-                                    LightTextVariant.Detail, lighten = true, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                )
+                    val list = Modifier.weight(1f).fillMaxWidth()
+                    // A new search, or none, starts at the top.
+                    key(query) {
+                        LightLazyScrollView(list, uniformItemHeightGridUnits = ROW) {
+                            items(posts, key = { it.url }) { post ->
+                                Column(
+                                    Modifier.fillMaxWidth().height(ROW.gridUnitsAsDp())
+                                        .pointerInput(post.url) {
+                                            detectTapGestures(
+                                                onTap = { navigateTo({ PostScreen(it, post.url) }) },
+                                                onLongPress = { sealedActivity.vibrator.click(); copyLink(post.url); copied = true },
+                                            )
+                                        }
+                                        .padding(horizontal = 1f.gridUnitsAsDp()),
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    LightText(post.displayTitle.lineSequence().first(), LightTextVariant.Copy, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    LightText(
+                                        if (post.url in editing) "Editing · ${detail(post)}" else detail(post),
+                                        LightTextVariant.Detail, lighten = true, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
