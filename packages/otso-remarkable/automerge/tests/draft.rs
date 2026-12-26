@@ -166,3 +166,40 @@ fn a_cursor_stays_on_its_character_as_others_type() {
     assert_eq!(cursor_index(&a, Some(&theirs), Some(5)), Some(5));
     assert_eq!(cursor_index(&a, Some("not a cursor"), None), None);
 }
+
+#[test]
+fn a_move_is_not_an_edit() {
+    let mut doc = AutoCommit::new();
+    write(&mut doc, &draft("Hello"), 1000).unwrap();
+    // Until it is moved, a draft is where it was made.
+    assert_eq!(read(&mut doc).unwrap()["position"], 1000.0);
+    let mut moved = draft("Hello");
+    moved["position"] = json!(1000.0);
+    assert!(!write(&mut doc, &moved, 2000).unwrap());
+    moved["position"] = json!(1796498008123.0626);
+    assert!(write(&mut doc, &moved, 3000).unwrap());
+    let back = read(&mut doc).unwrap();
+    assert_eq!(back["position"], 1796498008123.0626);
+    assert_eq!(back["modified"], 1000);
+    // Through text and back, as the C API passes it, the position stays the same number.
+    let again: serde_json::Value = serde_json::from_str(&back.to_string()).unwrap();
+    assert!(!write(&mut doc, &again, 4000).unwrap());
+    // A copy that has no position doesn't clear it.
+    assert!(!write(&mut doc, &draft("Hello"), 5000).unwrap());
+    assert_eq!(position(&doc), Some(1796498008123.0626));
+}
+
+#[test]
+fn typing_and_moving_at_once_both_stay() {
+    let mut a = AutoCommit::new();
+    write(&mut a, &draft("One"), 1).unwrap();
+    let mut b = a.fork();
+    write(&mut a, &draft("One two"), 2).unwrap();
+    let mut moved = draft("One");
+    moved["position"] = json!(9000.5);
+    write(&mut b, &moved, 3).unwrap();
+    a.merge(&mut b).unwrap();
+    let back = read(&mut a).unwrap();
+    assert_eq!(back["body"], "One two");
+    assert_eq!(back["position"], 9000.5);
+}

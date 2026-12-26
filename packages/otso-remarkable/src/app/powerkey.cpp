@@ -1,9 +1,9 @@
 #include "powerkey.h"
-#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QProcess>
 #include <QSocketNotifier>
+#include <ctime>
 #include <fcntl.h>
 #include <linux/input.h>
 #include <sys/ioctl.h>
@@ -14,6 +14,14 @@ static bool hasPowerKey(int fd) {
     if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(bits)), bits) < 0) return false;
     const size_t per = 8 * sizeof(long);
     return (bits[KEY_POWER / per] >> (KEY_POWER % per)) & 1UL;
+}
+
+// How long the tablet has spent asleep since it started: BOOTTIME counts sleep and MONOTONIC doesn't.
+static qint64 asleepMs() {
+    timespec b{}, m{};
+    clock_gettime(CLOCK_BOOTTIME, &b);
+    clock_gettime(CLOCK_MONOTONIC, &m);
+    return (b.tv_sec - m.tv_sec) * 1000LL + (b.tv_nsec - m.tv_nsec) / 1000000;
 }
 
 PowerKey::PowerKey(QObject *parent) : QObject(parent) {
@@ -39,12 +47,10 @@ PowerKey::PowerKey(QObject *parent) : QObject(parent) {
     m_hold.setInterval(2000);
     connect(&m_hold, &QTimer::timeout, this, [this] { m_held = true; m_presses = 0; m_single.stop(); emit powerOffRequested(); });
 
-    // After suspend(), a gap in wall-clock time means the tablet slept and has woken.
-    m_resumeCheck.setInterval(1000);
+    // After suspend(), more time asleep than before means the tablet slept and has woken, however briefly.
+    m_resumeCheck.setInterval(500);
     connect(&m_resumeCheck, &QTimer::timeout, this, [this] {
-        const qint64 now = QDateTime::currentMSecsSinceEpoch();
-        if (now - m_lastTick > 4000) { m_resumeCheck.stop(); emit resumed(); }
-        m_lastTick = now;
+        if (asleepMs() - m_asleepBefore > 50) { m_resumeCheck.stop(); emit resumed(); }
     });
 }
 
@@ -65,7 +71,7 @@ void PowerKey::read() {
 }
 
 void PowerKey::suspend() {
-    m_lastTick = QDateTime::currentMSecsSinceEpoch();
+    m_asleepBefore = asleepMs();
     m_resumeCheck.start();
     QProcess::startDetached("systemctl", {"suspend"});
 }

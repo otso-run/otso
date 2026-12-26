@@ -43,8 +43,10 @@ PenCanvas::PenCanvas(QQuickItem *parent) : QQuickPaintedItem(parent) {
 PenCanvas::~PenCanvas() { if (m_fd >= 0) ::close(m_fd); }
 
 void PenCanvas::ensureImage() {
-    const QSize s = size().toSize();
-    if (s.isEmpty() || m_image.size() == s) return;
+    if (size().toSize().isEmpty()) return;
+    // It only grows: the page gets shorter while the on-screen keyboard is up, and that mustn't cut the drawing.
+    const QSize s = size().toSize().expandedTo(m_image.size());
+    if (m_image.size() == s) return;
     QImage img(s, QImage::Format_Grayscale8);
     img.fill(Qt::white);
     if (!m_image.isNull()) { QPainter p(&img); p.drawImage(0, 0, m_image); }

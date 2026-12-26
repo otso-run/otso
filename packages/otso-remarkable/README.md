@@ -10,10 +10,17 @@ interface is stopped (only one app can draw on the screen); quitting brings it b
 ## What it does
 
 - **Posts:** lists your posts (from Micropub `q=source`, or your site's feed when the server doesn't list
-  posts), searches them, and opens one to read, edit, delete or send copies to more places.
+  posts), searches them, and opens one to read, edit, delete or send copies to more places. Hold one to copy its link.
 - **Writing:** notes, articles, replies, bookmarks, likes, reposts, photos (drawings), events, reviews,
   itineraries, code, weight and exercise, with tags, slug, date, location, visibility, channel, site drafts,
   text format and syndication targets. Details shows the exact request your site will receive.
+- **Links and mentions:** `[[` and part of a post's name lists your posts to link to, and `]]` after one post's exact
+  name links it. `@` lists people you follow on Bluesky and Mastodon, read from their public APIs once a day and kept
+  on the tablet. Neither runs in code or HTML posts.
+- **Drafts list:** newest first, by title or in your own order (the sort icon). In your own order, drag a draft by
+  its handle, or choose one with the arrow keys and press Ctrl+Up or Ctrl+Down. Hold a draft for its tags, Move to
+  top, Duplicate and Delete. The tag icon shows only drafts that have every tag you pick. With the drafts hub, the
+  order and the tags are the same on every device.
 - **Drawings:** a full-screen canvas in the tablet's fast Pen refresh, with the Marker's eraser.
   The drawing is cropped to what you drew, uploaded to your media endpoint, and added with alt text.
 - **Social text:** for Bluesky and Mastodon, write the text of the copies with live counts as each network
@@ -21,8 +28,17 @@ interface is stopped (only one app can draw on the screen); quitting brings it b
 - **Offline:** drafts save as you type. Published posts, edits and deletions wait in a queue and retry with
   backoff. If the connection drops while sending, the post is held so it isn't published twice: you choose
   to send it again or move it back to drafts. A refusal from your site shows its reason.
+- **Without the Type Folio:** the page turns to portrait and a keyboard comes up on the screen when a text
+  field has the cursor. Two thumbs can overlap, holding a letter offers its accents, and the second page of keys
+  starts with Markdown's characters. "hide" puts it away; a tap in the text brings it back. Attaching the Folio
+  turns the page back to landscape. Settings > Screen can hold either orientation.
+- **Power and battery:** the power button works as usual, and the battery is at the right of the top bar.
+  Unused for 10 minutes, it sleeps by itself unless it's charging (Settings > Screen has other times). After a wake
+  Otso reopens the draft you were in. A newly installed version loads by itself after a
+  minute without use. "Switch to reMarkable", at the bottom of Settings, goes back to the tablet's own
+  interface.
 - **Calm screen:** black on white, no animation, a steady cursor that never blinks, and paging instead of
-  smooth scrolling.
+  smooth scrolling: a quick swipe turns a page.
 
 ## Signing in
 
@@ -39,8 +55,8 @@ You can also type a token on the tablet. The token is stored only on the tablet,
 
 ## Keyboard
 
-Ctrl+N new note · Ctrl+Enter publish · Ctrl+S save draft · Ctrl+D details · Ctrl+P draw · Ctrl+F search ·
-Ctrl+R refresh · Esc or Ctrl+W back · Ctrl+H home · Page Up/Down · Ctrl+Q quit
+Ctrl+N new article · Ctrl+Enter publish · Ctrl+S save draft · Ctrl+D details · Ctrl+P draw · Ctrl+F search ·
+Ctrl+R refresh · Ctrl+Up/Down move the chosen draft · Esc or Ctrl+W back · Ctrl+H home · Page Up/Down · Ctrl+Q quit
 
 ## Building
 
@@ -90,6 +106,11 @@ OTSO_DATA_DIR=/tmp/otso-demo OTSO_ALLOW_LOCAL_HTTP=1 build/otso
 
 Set `OTSO_SHOTS=<folder>` as well to save a screenshot of each screen and quit.
 
+## Versions and release notes
+
+The newest version in `release-notes.md` is the app's version, and its list opens once on the tablet after an update.
+A change people will notice starts a new version there, with a line saying what's new.
+
 ## Files on the tablet
 
 Everything lives in `~/.local/share/otso-remarkable` (`OTSO_DATA_DIR` overrides it): `account.json`
@@ -99,10 +120,21 @@ offline), `library.json`, `drafts/`, `media/` (drawings until they're uploaded),
 
 ## Environment
 
-- `OTSO_ROTATION`: 0, 90, 180 or 270. The default on the tablet is 90, landscape for the Type Folio.
+- `OTSO_ROTATION`: 0, 90, 180 or 270, instead of following the Type Folio (90, landscape, with it; 0 without).
+- `OTSO_KEYBOARD=off` and `OTSO_BATTERY=62` (`62+` for charging): on a computer, stand in for a detached Folio and
+  for the battery.
 - `OTSO_DATA_DIR`: where the app keeps its files.
 
 ## Notes
+
+The battery and the Folio's connector (`/sys/pogo/status/pogo_connected`) are read from the kernel in
+`src/core/tabletinfo.cpp`. So is a cover switch (an input device with `SW_LID`), but a reMarkable 2 on OS 3.30 has
+none: two recordings of its inputs, pins and interrupts showed nothing when the cover closed, and its own interface
+didn't sleep either. Where there is one, closing the cover sleeps. `otso.log` records each change.
+
+The on-screen keyboard is Otso's own (`ScreenKeyboard.qml`). reMarkable's SDK doesn't include one, Qt Virtual
+Keyboard is GPL or commercial and would have to be built and shipped with the app, and the MIT-licensed ones for Qt
+that we looked at (OpenVirtualKeyboard, cutekeyboard) are written for Qt 5 or don't say they support Qt 6.
 
 The fast refresh uses `EPScreenModeItem`, an undocumented part of reMarkable's e-paper plugin, looked up
 at run time. If a future OS removes it, drawing still works with the normal refresh.

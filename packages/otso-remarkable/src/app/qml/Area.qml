@@ -73,6 +73,65 @@ Column {
         return true
     }
 
+    // Offers while writing: the site's posts after "[[" (`links`) and followed accounts after "@" (`mentions`, limited to
+    // `networks` when given). They show in the slash menu's place and work the same way: Up, Down, Return or a tap, Escape.
+    property bool links: false
+    property bool mentions: false
+    property var networks: []
+    property var offers: []
+    property int offerChosen: 0
+    property int offerDismissed: -1
+    readonly property bool offering: offers.length > 0
+    // Only the text just before the cursor is read, and only a "[[" or an "@" in it asks for anything, so
+    // ordinary typing costs next to nothing.
+    function findOffers() {
+        const p = edit.cursorPosition
+        if (!(root.links || root.mentions) || !edit.activeFocus || edit.selectionStart !== edit.selectionEnd) return []
+        const base = Math.max(0, p - 260), before = edit.getText(base, p)
+        const at = Math.max(root.links ? before.lastIndexOf("[[") : -1, root.mentions ? before.lastIndexOf("@") : -1)
+        if (at < 0 || before.indexOf("\n", at) >= 0) { root.offerDismissed = -1; return [] }
+        if (base + at === root.offerDismissed) return []
+        const text = before + edit.getText(p, Math.min(edit.length, p + 2))
+        let found = root.links ? App.linkOffers(text, before.length) : []
+        if (found.length === 0 && root.mentions) found = App.mentionOffers(text, before.length, root.networks)
+        return found.map(function (o) { o.start += base; o.end += base; o.caret += base; return o })
+    }
+    function refreshOffers() {
+        const found = root.findOffers()
+        if (found.length === 0 && root.offers.length === 0) return
+        // The rows are drawn again only when they differ: each redraw shows on e-ink.
+        const same = found.length === root.offers.length && found.every(function (o, i) { return o.title === root.offers[i].title && o.detail === root.offers[i].detail })
+        if (!same) { root.offerChosen = 0; root.offers = found }
+    }
+    function replaceText(o) {
+        edit.remove(o.start, o.end)
+        edit.insert(o.start, o.text)
+        edit.cursorPosition = Math.min(o.caret, edit.length)
+    }
+    function runOffer(i) {
+        const o = root.findOffers()[i]   // worked out again: the text may have grown since the row was drawn
+        root.offers = []
+        if (o) root.replaceText(o)
+    }
+    function offerKey(e) {
+        if (!root.offering) return false
+        const n = root.offers.length
+        if (e.key === Qt.Key_Down) root.offerChosen = (root.offerChosen + 1) % n
+        else if (e.key === Qt.Key_Up) root.offerChosen = (root.offerChosen + n - 1) % n
+        else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Tab) root.runOffer(root.offerChosen)
+        else if (e.key === Qt.Key_Escape) { root.offerDismissed = root.findOffers()[0].start; root.offers = [] }
+        else return false
+        return true
+    }
+    // "]]" typed after a post's exact name makes the link.
+    function closeLink() {
+        const p = edit.cursorPosition
+        if (!root.links || p < 2 || edit.getText(p - 2, p) !== "]]") return
+        const base = Math.max(0, p - 260)
+        const o = App.closedLink(edit.getText(base, p), p - base)
+        if (o.text !== undefined) root.replaceText({ start: o.start + base, end: o.end + base, text: o.text, caret: o.caret + base })
+    }
+
     // A list edit from App.format: applied when it applies, else false so the key does its usual thing.
     function listEdit(op, start, end) {
         if (!root.lists) return false
@@ -131,6 +190,7 @@ Column {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             flickDeceleration: 100000   // stop where the finger stops: no momentum on e-ink
+            onHeightChanged: if (edit.activeFocus) ensureVisible(edit.cursorRectangle)   // the on-screen keyboard came up
             // When the cursor leaves the view, jump so it sits a third of the way in, instead of
             // scrolling one line at a time: each scroll redraws the whole box, the slowest thing on e-ink.
             function ensureVisible(r) {
@@ -151,6 +211,8 @@ Column {
                 activeFocusOnTab: true
                 cursorDelegate: Cursor {}
                 onCursorRectangleChanged: flick.ensureVisible(cursorRectangle)
+                onCursorPositionChanged: root.refreshOffers()
+                onActiveFocusChanged: root.refreshOffers()
                 // Down on the last line goes to the end, Up on the first line to the start, as on a Mac.
                 // Elsewhere the keys move by a line as usual. With Shift, the selection extends.
                 function jump(to, e) {
@@ -181,8 +243,17 @@ Column {
                     while (i < t.length && /[\p{L}\p{N}_']/u.test(t[i])) i++
                     return i
                 }
+                // The handlers for single keys below run before this one, so each asks the open menu first.
+                function menuKey(e) {
+                    if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier) || !(root.offerKey(e) || root.slashKey(e))) return false
+                    e.accepted = true
+                    return true
+                }
+                // Escape closes the menu here, instead of the page through its shortcut.
+                Keys.onShortcutOverride: (e) => { e.accepted = e.key === Qt.Key_Escape && (root.offering || root.slashMatches.length > 0) }
                 Keys.onPressed: (e) => {
-                    if (!(e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && root.slashKey(e)) { e.accepted = true; return }
+                    if (menuKey(e)) return
+                    if (e.text === "]" && root.links) Qt.callLater(root.closeLink)
                     const word = e.modifiers & (Qt.ControlModifier | Qt.AltModifier)
                     if (!word || (e.key !== Qt.Key_Backspace && e.key !== Qt.Key_Delete)) return
                     e.accepted = true
@@ -192,21 +263,24 @@ Column {
                     else { const end = wordAhead(p); if (end > p) remove(p, end) }
                 }
                 Keys.onDownPressed: (e) => {
+                    if (menuKey(e)) return
                     if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) { root.moveLines("down"); return }
                     if (positionToRectangle(cursorPosition).y >= positionToRectangle(length).y) jump(length, e)
                     else e.accepted = false
                 }
                 Keys.onUpPressed: (e) => {
+                    if (menuKey(e)) return
                     if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) { root.moveLines("up"); return }
                     if (positionToRectangle(cursorPosition).y <= positionToRectangle(0).y) jump(0, e)
                     else e.accepted = false
                 }
                 Keys.onReturnPressed: (e) => {
+                    if (menuKey(e)) return
                     e.accepted = !(e.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier))
                         && selectionStart === selectionEnd && root.listEdit("newline", cursorPosition, cursorPosition)
                 }
                 Keys.onEnterPressed: (e) => Keys.returnPressed(e)
-                Keys.onTabPressed: (e) => { e.accepted = root.listEdit("indent", selectionStart, selectionEnd) }
+                Keys.onTabPressed: (e) => { if (!menuKey(e)) e.accepted = root.listEdit("indent", selectionStart, selectionEnd) }
                 Keys.onBacktabPressed: (e) => { e.accepted = root.listEdit("outdent", selectionStart, selectionEnd) }
                 // A tap on a checklist item's "- [ ]" ticks or unticks it.
                 TapHandler {
@@ -268,13 +342,13 @@ Column {
                 }
             }
         }
-        // The slash menu, just below the cursor (above it near the bottom of the box).
+        // The slash menu, or the posts or people offered, just below the cursor (above it near the bottom of the box).
         Rectangle {
             id: slashMenu
-            visible: root.slashMatches.length > 0
+            visible: root.offering || root.slashMatches.length > 0
             z: 20
             readonly property rect at: { edit.cursorRectangle; flick.contentY; return Qt.rect(edit.cursorRectangle.x + flick.x, edit.cursorRectangle.y - flick.contentY + flick.y, 0, edit.cursorRectangle.height) }
-            width: 420
+            width: root.offering ? Math.min(760, parent.width) : 420
             height: slashCol.implicitHeight + 16
             x: Math.max(0, Math.min(parent.width - width, at.x))
             y: at.y + at.height + 8 + height <= parent.height ? at.y + at.height + 8 : Math.max(0, at.y - height - 8)
@@ -294,6 +368,33 @@ Column {
                             color: index === root.slashChosen ? Theme.paper : Theme.ink
                         }
                         MouseArea { anchors.fill: parent; onClicked: root.runSlash(index) }
+                    }
+                }
+                Repeater {
+                    model: root.offers
+                    Rectangle {
+                        readonly property color ink: index === root.offerChosen ? Theme.paper : Theme.ink
+                        width: slashCol.width; height: 72; radius: 6
+                        color: index === root.offerChosen ? Theme.ink : "transparent"
+                        Text {
+                            id: offerTitle
+                            x: 20; anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, parent.width - 40 - Math.min(offerDetail.implicitWidth, 260) - 20)
+                            text: modelData.title; textFormat: Text.PlainText; elide: Text.ElideRight
+                            font.family: Theme.sans; font.pixelSize: Theme.small + 2
+                            color: parent.ink
+                        }
+                        Text {
+                            id: offerDetail
+                            anchors.left: offerTitle.right; anchors.leftMargin: 20
+                            anchors.right: parent.right; anchors.rightMargin: 20
+                            anchors.verticalCenter: parent.verticalCenter
+                            horizontalAlignment: Text.AlignRight
+                            text: modelData.detail; textFormat: Text.PlainText; elide: Text.ElideMiddle
+                            font.family: Theme.sans; font.pixelSize: Theme.small
+                            color: index === root.offerChosen ? Theme.paper : Theme.faint
+                        }
+                        MouseArea { anchors.fill: parent; onClicked: root.runOffer(index) }
                     }
                 }
             }

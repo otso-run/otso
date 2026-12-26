@@ -1,10 +1,14 @@
 #pragma once
+#include "draftorder.h"
+#include "mentions.h"
 #include "net.h"
 #include "outbox.h"
 #include "githubsync.h"
 #include "drafthubapp.h"
+#include "tablet.h"
 #include "setupserver.h"
 #include "store.h"
+#include <functional>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QObject>
@@ -26,6 +30,7 @@ class AppController : public QObject {
 
     Q_PROPERTY(GitHubSync *github READ github CONSTANT)
     Q_PROPERTY(DraftHubApp *hub READ hub CONSTANT)
+    Q_PROPERTY(Tablet *tablet READ tablet CONSTANT)
     Q_PROPERTY(bool signedIn READ signedIn NOTIFY accountChanged)
     Q_PROPERTY(QString site READ site NOTIFY accountChanged)
     Q_PROPERTY(bool canDelete READ canDelete NOTIFY accountChanged)
@@ -53,6 +58,10 @@ class AppController : public QObject {
 
     Q_PROPERTY(QVariantList drafts READ drafts NOTIFY draftsChanged)
     Q_PROPERTY(QString draftQuery READ draftQuery WRITE setDraftQuery NOTIFY draftsChanged)
+    // How the drafts are ordered ("updated", "alphabetical" or "custom"), every tag they have, and the ones picked to filter by.
+    Q_PROPERTY(QString draftSort READ draftSort WRITE setDraftSort NOTIFY draftsChanged)
+    Q_PROPERTY(QStringList draftTags READ draftTags NOTIFY draftsChanged)
+    Q_PROPERTY(QStringList draftFilter READ draftFilter NOTIFY draftsChanged)
     Q_PROPERTY(QVariantList receipts READ receipts NOTIFY draftsChanged)
     Q_PROPERTY(QVariantList outbox READ outbox NOTIFY outboxChanged)
     Q_PROPERTY(int pendingCount READ pendingCount NOTIFY outboxChanged)
@@ -73,8 +82,14 @@ class AppController : public QObject {
     Q_PROPERTY(QVariantMap prefs READ prefs NOTIFY prefsChanged)
 
     Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
-    Q_PROPERTY(int rotation READ rotation CONSTANT)
+    // How far the page is turned on the screen, whose own shape is portrait: landscape for the Type Folio,
+    // portrait without it (Settings > Screen can hold either).
+    Q_PROPERTY(int rotation READ rotation NOTIFY rotationChanged)
+    Q_PROPERTY(bool portrait READ portrait NOTIFY rotationChanged)
+    // Where the cursor is in the open draft's text, to put it back after a reload.
+    Q_PROPERTY(int caret MEMBER m_caret)
     Q_PROPERTY(QString version READ version CONSTANT)
+    Q_PROPERTY(QString builtAt READ builtAt NOTIFY prefsChanged)
     Q_PROPERTY(bool onTablet READ onTablet CONSTANT)
 
 public:
@@ -97,6 +112,10 @@ public:
     QString query() const { return m_query; }
     QString draftQuery() const { return m_draftQuery; }
     void setDraftQuery(const QString &q);
+    QString draftSort() const { return DraftOrder::key(m_draftSort); }
+    void setDraftSort(const QString &key);
+    QStringList draftTags() const;
+    QStringList draftFilter() const;
     QString monthOf(const QDateTime &t) const;
     void setQuery(const QString &q);
     QVariantList posts() const { return m_shown; }
@@ -120,6 +139,7 @@ public:
     QVariantMap draft() const;
     GitHubSync *github() { return &m_github; }
     DraftHubApp *hub() { return &m_hub; }
+    Tablet *tablet() { return &m_tablet; }
     bool editing() const { return m_current && !m_current->editUrl.isEmpty(); }
     bool loadingPost() const { return m_loadingPost; }
 
@@ -134,7 +154,9 @@ public:
 
     QString notice() const { return m_notice; }
     int rotation() const;
+    bool portrait() const;
     QString version() const;
+    QString builtAt() const;   // when this build was made, in the chosen time zone
     bool onTablet() const;
 
     // Sign-in
@@ -187,6 +209,29 @@ public:
     Q_INVOKABLE void discardDraft();
     Q_INVOKABLE void deleteDraft(const QString &id);
     Q_INVOKABLE void duplicateDraft(const QString &id);
+    // Moves a draft in the person's own order, right below `above`, or right above `below` when nothing is above it.
+    Q_INVOKABLE void moveDraft(const QString &id, const QString &above, const QString &below);
+    // To the top of the person's own order, which the list then shows.
+    Q_INVOKABLE void moveDraftToTop(const QString &id);
+    Q_INVOKABLE void toggleDraftFilter(const QString &tag);
+    Q_INVOKABLE void clearDraftFilter();
+    // One draft's tags, and all the tags to offer for it: its own, then other drafts' and the site's, most used first.
+    Q_INVOKABLE QVariantMap draftTagging(const QString &id) const;
+    Q_INVOKABLE void addDraftTags(const QString &id, const QString &tags);
+    Q_INVOKABLE void removeDraftTag(const QString &id, const QString &tag);
+    // The same for the post being written, and every tag to offer: the drafts' and the site's, most used first.
+    Q_INVOKABLE void addTags(const QString &tags);
+    Q_INVOKABLE void removeTag(const QString &tag);
+    Q_INVOKABLE QStringList knownTags() const;
+
+    // What to offer at the cursor while writing: the site's posts after "[[", and followed accounts after "@".
+    // Each is {title, detail, start, end, text, caret}; `networks` limits mentions to some networks (bluesky, mastodon).
+    Q_INVOKABLE QVariantList linkOffers(const QString &text, int caret);
+    Q_INVOKABLE QVariantList mentionOffers(const QString &text, int caret, const QStringList &networks) const;
+    // The link for brackets just typed shut around a post's exact name, or an empty map.
+    Q_INVOKABLE QVariantMap closedLink(const QString &text, int caret);
+    // Puts a post's address on the clipboard, for pasting in a draft.
+    Q_INVOKABLE void copyLink(const QString &url);
     // A post's picture from the local cache, as a file URL; empty until it is cached. When the site can
     // be reached it starts the download (shrunk and kept in greyscale), and imagesRevision changes when done.
     Q_INVOKABLE QString cachedImage(const QString &url);
@@ -223,8 +268,20 @@ public:
     Q_INVOKABLE void log(const QString &line);
     Q_INVOKABLE void quit();
     Q_INVOKABLE void reload();
+    // The draft that was open when Otso last reloaded (a wake from sleep does), opened again; false if none.
+    Q_INVOKABLE bool resumeDraft();
+    // A key of the on-screen keyboard, delivered to the focused field as if a real one were pressed.
+    Q_INVOKABLE void typeKey(int key, const QString &text);
+    // How long since a key, a finger or the pen was last used, for sleeping when nobody is. used() counts as use.
+    Q_INVOKABLE void used() { m_lastUsed.start(); }
+    Q_INVOKABLE double idleSeconds() const { return m_lastUsed.isValid() ? double(m_lastUsed.elapsed()) / 1000 : 0; }
+    // Another build has been installed over this one since it started, and nothing is being sent that a reload would cut off.
+    Q_INVOKABLE bool newBuildReady() const;
     static constexpr int kReloadCode = 75;
     // For screenshots on a computer: OTSO_SHOTS names a folder, and the interface walks through its screens.
+    // This version's release notes: `unseen`, only if they haven't been read yet (with any versions skipped since).
+    Q_INVOKABLE QVariantList releaseNotes(bool unseen) const;
+    Q_INVOKABLE void releaseNotesSeen();
     Q_INVOKABLE QString shotsDir() const { return qEnvironmentVariable("OTSO_SHOTS"); }
     // A typing benchmark on a computer (OTSO_TYPEBENCH=1): the composer opens with a long note and
     // main.cpp types into it, logging the same timings as on the tablet.
@@ -244,6 +301,9 @@ public:
 signals:
     void imagesChanged();
     void typed();          // a key was pressed: the composer switches to the fast refresh
+    void realKey();        // ... on a real keyboard, not the on-screen one
+    void touched(qreal x, qreal y);   // a finger went down, in window coordinates
+    void rotationChanged();
     void accountChanged();
     void setupChanged();
     void libraryChanged();
@@ -281,6 +341,9 @@ private:
     Outbox m_outbox;
     GitHubSync m_github;
     DraftHubApp m_hub;
+    Tablet m_tablet;
+    int m_caret = -1;
+    void noteKeyboard();
     int m_ticks = 0;
     SetupServer m_setup;
     std::optional<Account> m_account;
@@ -288,6 +351,13 @@ private:
     ServerConfig m_config;
     Preferences m_prefs;
     Library m_library;
+    std::optional<PostLinks> m_links;   // made from the library when first needed
+    const PostLinks &postLinks();
+    FollowStore m_followStore{&m_store};
+    QList<FollowedAccount> m_follows;
+    bool m_readingFollows = false;
+    void refreshFollows();
+    void readFollows(QList<SocialService> services);
     QTimeZone m_zone = QTimeZone::LocalTime;
     QVariantList m_shown;
     int m_matchCount = 0;
@@ -307,7 +377,8 @@ private:
     void watchInputs();
         // A held key: repeats that arrive while the last key's frame is still being drawn are held back
     // and applied together once it shows, so the screen catches up instead of lagging behind.
-    QElapsedTimer m_framePending, m_heldSince;
+    QElapsedTimer m_framePending, m_heldSince, m_lastUsed;
+    quint64 m_programFile = 0;   // the inode of the program this is running
     std::unique_ptr<QKeyEvent> m_held;
     QPointer<QWindow> m_heldWindow;
     int m_heldCount = 0;
@@ -317,6 +388,11 @@ private:
     qint64 m_syncedTotal = 0, m_renderStartTotal = 0, m_syncedAt = -1, m_renderStartAt = -1;
     int m_keyCount = 0;
     int m_syncLoaded = 0, m_syncExpected = 0;
+    DraftOrder::Sort m_draftSort = DraftOrder::Sort::Updated;
+    QStringList m_draftFilter;
+    std::optional<double> newPosition() const;
+    void placeDrafts(const QMap<QString, double> &positions);
+    void setDraftTags(const QString &id, const std::function<QString(const QString &)> &change);
     QString m_query, m_draftQuery, m_notice, m_setupStatus;
     bool m_listFresh = false;
     bool m_syncing = false, m_loadingPost = false, m_online = true;

@@ -39,7 +39,7 @@ Item {
 
     Item {
         anchors { top: bar.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
-        PenCanvas { id: pen; anchors.fill: parent }
+        PenCanvas { id: pen; anchors.fill: parent; onStatusChanged: App.used() }   // it reads the Marker itself, so say it's in use
         FastMode { id: fast; anchors.fill: parent; mode: App.prefs.drawingMode }
         Text {
             anchors.centerIn: parent

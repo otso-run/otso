@@ -1,4 +1,6 @@
 #include "appcontroller.h"
+#include "buildtime.h"
+#include "releasenotes.h"
 #include <sys/stat.h>
 #include <QFileSystemWatcher>
 #include "textboost.h"
@@ -6,7 +8,9 @@
 #include "markdown.h"
 #include "payload.h"
 #include "text.h"
+#include <QClipboard>
 #include <QCoreApplication>
+#include <QGuiApplication>
 #include <QDir>
 #include <QCryptographicHash>
 #include <QDirIterator>
@@ -30,13 +34,25 @@
 
 static QVariantMap mapOf(const QJsonObject &o) { return o.toVariantMap(); }
 
+// scripts/install.sh renames a new build into place, so the file at this program's path becomes another one.
+static quint64 programFile() {
+    struct stat st{};
+    return ::stat(QFile::encodeName(QCoreApplication::applicationFilePath()).constData(), &st) == 0 ? quint64(st.st_ino) : 0;
+}
+
 AppController::AppController(QObject *parent)
-    : QObject(parent), m_store(qEnvironmentVariable("OTSO_DATA_DIR")), m_outbox(&m_store, &m_http), m_github(&m_store, &m_http), m_hub(&m_store, &m_http), m_setup(&m_http) {
+    : QObject(parent), m_store(qEnvironmentVariable("OTSO_DATA_DIR")), m_outbox(&m_store, &m_http), m_github(&m_store, &m_http), m_hub(&m_store, &m_http),
+      m_tablet(onTablet(), m_store.readJson("ui.json")["keyboard"].toBool(false)), m_setup(&m_http) {
+    m_programFile = programFile();
+    used();
     m_log.setFileName(m_store.root() + "/otso.log");
     if (m_log.open(QIODevice::Append | QIODevice::Text) && m_log.size() > 2 * 1024 * 1024) m_log.resize(0);
     loadZone();
     log(QString("start, version %1").arg(version()));
     if (onTablet()) watchInputs();
+    connect(&m_tablet, &Tablet::logged, this, &AppController::log);
+    connect(&m_tablet, &Tablet::keyboardChanged, this, [this] { noteKeyboard(); emit rotationChanged(); });
+    noteKeyboard();
 
     m_prefs = m_store.preferences();
     m_config = m_store.config();
@@ -45,12 +61,16 @@ AppController::AppController(QObject *parent)
     m_account = m_store.account();
     if (m_account) m_token = m_store.token();
     if (m_account && m_token.isEmpty()) m_account.reset();
+    if (m_account) m_follows = m_followStore.load(m_account->me);
     m_outbox.setAccount(m_account, m_token);
     m_outbox.setConfig(m_config);
     m_outbox.setPreferences(m_prefs);
 
+    m_draftSort = DraftOrder::sortFromKey(m_store.readJson("ui.json")["draftSort"].toString());
+
     // Connected first, so the list is rebuilt before QML reads it.
     connect(this, &AppController::libraryChanged, this, &AppController::rebuildList);
+    connect(this, &AppController::libraryChanged, this, [this] { m_links.reset(); });
     rebuildList();
     connect(&m_outbox, &Outbox::changed, this, [this] { emit outboxChanged(); emit draftsChanged(); });
     connect(&m_outbox, &Outbox::online, this, [this](bool on) {
@@ -136,9 +156,40 @@ AppController *AppController::create(QQmlEngine *, QJSEngine *) {
 int AppController::rotation() const {
     bool ok = false;
     const int r = qEnvironmentVariableIntValue("OTSO_ROTATION", &ok);
-    return ok ? r : (onTablet() ? 90 : 0);
+    return ok ? r : (onTablet() && !portrait() ? 90 : 0);
+}
+bool AppController::portrait() const {
+    if (onTablet() && qEnvironmentVariableIsSet("OTSO_ROTATION")) return rotation() % 180 == 0;
+    const QString o = m_store.readJson("ui.json")["orientation"].toString();
+    return o == "portrait" || (o != "landscape" && !m_tablet.keyboard());
+}
+// Remembered, so a wake from sleep (which reloads Otso) starts the right way up before the keyboard is back.
+void AppController::noteKeyboard() {
+    if (!onTablet()) return;
+    QJsonObject ui = m_store.readJson("ui.json");
+    if (ui.contains("keyboard") && ui["keyboard"].toBool() == m_tablet.keyboard()) return;
+    ui["keyboard"] = m_tablet.keyboard();
+    m_store.writeJson("ui.json", ui);
 }
 QString AppController::version() const { return QStringLiteral(OTSO_VERSION " (" OTSO_BUILD ")"); }
+QString AppController::builtAt() const {
+    return QLocale().toString(QDateTime::fromSecsSinceEpoch(OTSO_BUILT_AT, m_zone), "MMM d, yyyy, h:mm ap");
+}
+QVariantList AppController::releaseNotes(bool unseen) const {
+    QFile f(":/release-notes.md");
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const QString seen = unseen ? m_store.readJson("ui.json")["notesSeen"].toString() : QString();
+    QVariantList out;
+    for (const ReleaseNotes &n : ReleaseNotes::unseen(ReleaseNotes::parse(QString::fromUtf8(f.readAll())), OTSO_VERSION, seen))
+        out << QVariantMap{{"version", n.version}, {"items", n.items}};
+    return out;
+}
+void AppController::releaseNotesSeen() {
+    QJsonObject ui = m_store.readJson("ui.json");
+    if (ui["notesSeen"].toString() == OTSO_VERSION) return;
+    ui["notesSeen"] = OTSO_VERSION;
+    m_store.writeJson("ui.json", ui);
+}
 bool AppController::onTablet() const { return QFile::exists("/usr/bin/xochitl") || qEnvironmentVariableIsSet("OTSO_TABLET"); }
 
 void AppController::log(const QString &line) {
@@ -198,7 +249,34 @@ void AppController::watchInputs() {
 void AppController::reload() {
     autosave();
     log("reload");
+    if (m_current && m_store.hasDraft(m_current->id)) m_store.writeJson("resume.json", {{"draft", m_current->id}, {"caret", m_caret}});
     QCoreApplication::exit(kReloadCode);   // run.sh starts Otso again on this code
+}
+
+bool AppController::newBuildReady() const {
+    const quint64 now = programFile();
+    return now && m_programFile && now != m_programFile && !m_outbox.busy();
+}
+
+bool AppController::resumeDraft() {
+    const QJsonObject o = m_store.readJson("resume.json");
+    if (o.isEmpty()) return false;
+    m_store.remove("resume.json");
+    const QString id = o["draft"].toString();
+    if (!m_store.hasDraft(id)) return false;
+    openDraft(id);
+    m_cursorHint = o["caret"].toInt(-1);
+    return m_current.has_value();
+}
+
+void AppController::typeKey(int key, const QString &text) {
+    QWindow *w = QGuiApplication::focusWindow();
+    if (!w) w = QGuiApplication::topLevelWindows().value(0);
+    if (!w) return;
+    QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier, text);
+    QCoreApplication::sendEvent(w, &press);
+    QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier, text);
+    QCoreApplication::sendEvent(w, &release);
 }
 
 bool AppController::grab(QObject *window, const QString &path) const {
@@ -210,8 +288,14 @@ bool AppController::grab(QObject *window, const QString &path) const {
 // on the tablet can be traced from otso.log.
 bool AppController::eventFilter(QObject *o, QEvent *e) {
     if (!qobject_cast<QWindow *>(o)) return QObject::eventFilter(o, e);
+    switch (e->type()) {
+    case QEvent::KeyPress: case QEvent::TouchBegin: case QEvent::TouchUpdate: case QEvent::TouchEnd:
+    case QEvent::MouseButtonPress: case QEvent::MouseMove: case QEvent::TabletPress: case QEvent::TabletMove: used(); break;
+    default: break;
+    }
     if (e->type() == QEvent::KeyPress) {
         auto *k = static_cast<QKeyEvent *>(e);
+        if (k->spontaneous()) emit realKey();
         // Alt+Q reloads Otso (a newly installed build starts); Alt+Shift+Q goes back to reMarkable.
         if ((k->modifiers() & (Qt::ControlModifier | Qt::AltModifier)) && k->key() == Qt::Key_Q) {
             if (k->modifiers() & Qt::ShiftModifier) quit(); else reload();
@@ -242,8 +326,11 @@ bool AppController::eventFilter(QObject *o, QEvent *e) {
         return true;   // the release half of a held-back repeat
     } else if (e->type() == QEvent::TouchBegin) {
         auto *t = static_cast<QTouchEvent *>(e);
-        if (!t->points().isEmpty())
+        if (!t->points().isEmpty()) {
+            const QPointF at = t->points().first().scenePosition();
+            emit touched(at.x(), at.y());
             log(QString("tap %1,%2").arg(int(t->points().first().scenePosition().x())).arg(int(t->points().first().scenePosition().y())));
+        }
     }
     return QObject::eventFilter(o, e);
 }
@@ -337,6 +424,7 @@ void AppController::signedInWith(const Account &a, const QString &token) {
     if (m_account && m_account->me != a.me) { m_library = Library(); m_store.deleteLibrary(); }
     m_account = a;
     m_token = token;
+    m_follows = m_followStore.load(a.me);
     m_outbox.setAccount(m_account, m_token);
     log("signed in to " + a.me.host());
     stopSetup();
@@ -351,6 +439,8 @@ void AppController::signedInWith(const Account &a, const QString &token) {
 void AppController::signOut() {
     m_store.clearAccount();
     m_store.deleteLibrary();
+    m_followStore.clear();
+    m_follows.clear();
     m_library = Library();
     m_account.reset();
     m_token.clear();
@@ -371,6 +461,7 @@ void AppController::refreshConfig() {
         m_store.saveConfig(m_config);
         m_outbox.setConfig(m_config);
         emit configChanged();
+        refreshFollows();
     });
 }
 
@@ -410,6 +501,7 @@ void AppController::sync() {
         m_store.saveLibrary(m_library);
         log(QString("sync: %1 posts from %2 in %3 s").arg(r.posts.size()).arg(r.source).arg(m_syncTimer.elapsed() / 1000));
         emit libraryChanged();
+        refreshFollows();   // the copies on these posts can say whose accounts to read, when the server doesn't
     });
 }
 
@@ -546,7 +638,7 @@ void AppController::rebuildList() {
             if (!e.isEmpty() && !title.startsWith(e.left(40).remove(QChar(0x2026)))) snippet = Highlight::mark(e, terms);
         }
         m_shown << QVariantMap{{"url", p.url.toString()}, {"title", terms.isEmpty() ? title.toHtmlEscaped() : Highlight::mark(title, terms)},
-                               {"snippet", snippet}, {"bold", !p.name.isEmpty()}, {"month", month}, {"index", index},
+                               {"snippet", snippet}, {"bold", !p.name.isEmpty()}, {"month", month}, {"index", index}, {"isDraft", p.isDraft},
                                {"meta", QStringList{Kind::title(p.kind), p.published.isValid() ? formatTime(p.published, true) : QString(),
                                                     p.isDraft ? QString("Draft") : QString(), copies.join(", ")}.filter(QRegularExpression(".")).join(" · ")}};
     }
@@ -681,6 +773,7 @@ void AppController::newDraft(const QString &kind) {
     prepareDraft(d, d.kind, m_prefs);
     if (m_account) d.accountUrl = m_account->me;
     d.created = QDateTime::currentDateTime().toTimeZone(m_zone).toString(Qt::ISODate);
+    d.position = newPosition();
     begin(d);
     emit draftChanged();
 }
@@ -973,6 +1066,7 @@ void AppController::duplicateDraft(const QString &id) {
         d.editUrl = QUrl();
         d.original.reset();
         d.created = QDateTime::currentDateTime().toTimeZone(m_zone).toString(Qt::ISODate);
+        d.position = newPosition();
         for (Attachment &a : d.attachments) {
             a.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
             if (a.path.isEmpty() || !QFile::exists(a.path)) continue;
@@ -1046,8 +1140,9 @@ QVariantList AppController::drafts() const {
     for (const OutboxItem &i : m_outbox.items()) queued << i.id;
     QVariantList out;
     const QStringList terms = Post::terms(m_draftQuery);
-    for (const Draft &d : m_store.drafts()) {
-        if (queued.contains(d.id)) continue;
+    const QStringList picked = draftFilter();
+    for (const Draft &d : DraftOrder::arrange(m_store.drafts(), m_draftSort)) {
+        if (queued.contains(d.id) || !Tags::matches(d.tags, picked)) continue;
         const QString title = d.displayTitle();
         QString snippet;
         if (!terms.isEmpty()) {
@@ -1062,9 +1157,194 @@ QVariantList AppController::drafts() const {
         out << QVariantMap{{"id", d.id}, {"title", terms.isEmpty() ? title.toHtmlEscaped() : Highlight::mark(title, terms)},
                            {"snippet", snippet}, {"kindTitle", Kind::title(d.kind)},
                            {"editing", !d.editUrl.isEmpty()},
-                           {"date", formatTime(d.modified)}, {"month", monthOf(d.modified)}};
+                           {"tags", Tags::list(d.tags).join(", ")}, {"date", formatTime(d.modified)},
+                           // The scrubber's months only make sense by date.
+                           {"month", m_draftSort == DraftOrder::Sort::Updated ? monthOf(d.modified) : QString()}};
     }
     return out;
+}
+
+void AppController::setDraftSort(const QString &key) {
+    const DraftOrder::Sort sort = DraftOrder::sortFromKey(key);
+    if (sort == m_draftSort) return;
+    m_draftSort = sort;
+    QJsonObject ui = m_store.readJson("ui.json");
+    ui["draftSort"] = DraftOrder::key(sort);
+    m_store.writeJson("ui.json", ui);
+    emit draftsChanged();
+}
+
+// A new draft goes first. With a hub, the time its document is made says so.
+std::optional<double> AppController::newPosition() const {
+    if (m_hub.isOn()) return std::nullopt;
+    return double(QDateTime::currentMSecsSinceEpoch());
+}
+
+void AppController::moveDraft(const QString &id, const QString &above, const QString &below) {
+    placeDrafts(DraftOrder::moving(id, above, below, DraftOrder::places(m_store.drafts()), QDateTime::currentMSecsSinceEpoch()));
+}
+
+void AppController::moveDraftToTop(const QString &id) {
+    setDraftSort("custom");
+    placeDrafts(DraftOrder::movingToTop(id, DraftOrder::places(m_store.drafts()), QDateTime::currentMSecsSinceEpoch()));
+}
+
+// Keeps new positions. Moving a draft isn't an edit, so when it last changed stays as it was.
+void AppController::placeDrafts(const QMap<QString, double> &positions) {
+    if (positions.isEmpty()) return;
+    for (Draft d : m_store.drafts()) {
+        // Without a hub, a draft from before positions were kept holds its place from now on, rather than
+        // moving up each time it is edited. With one, its place comes from the hub.
+        if (positions.contains(d.id)) d.position = positions[d.id];
+        else if (!m_hub.isOn() && !d.position) d.position = d.place();
+        else continue;
+        m_store.saveDraft(d, false);
+        if (m_current && m_current->id == d.id) m_current->position = d.position;
+    }
+    emit draftsChanged();
+    m_hub.soon();
+}
+
+QStringList AppController::draftTags() const {
+    QStringList all;
+    for (const Draft &d : m_store.drafts()) all << Tags::list(d.tags);
+    return Tags::ranked(all);
+}
+
+QStringList AppController::draftFilter() const {
+    return m_draftFilter.isEmpty() ? QStringList() : Tags::active(m_draftFilter, draftTags());
+}
+
+void AppController::toggleDraftFilter(const QString &tag) {
+    m_draftFilter = draftFilter();
+    if (!m_draftFilter.removeOne(tag)) m_draftFilter << tag;
+    emit draftsChanged();
+}
+
+void AppController::clearDraftFilter() {
+    if (m_draftFilter.isEmpty()) return;
+    m_draftFilter.clear();
+    emit draftsChanged();
+}
+
+QStringList AppController::knownTags() const {
+    QStringList all = draftTags(), site;
+    for (const Post &p : m_library.posts) site << p.categories;
+    for (const QString &tag : Tags::ranked(site)) if (!Tags::contains(all, tag)) all << tag;
+    return all;
+}
+
+QVariantMap AppController::draftTagging(const QString &id) const {
+    for (const Draft &d : m_store.drafts()) {
+        if (d.id != id) continue;
+        return {{"title", d.displayTitle()}, {"own", Tags::list(d.tags)}};
+    }
+    return {};
+}
+
+void AppController::setDraftTags(const QString &id, const std::function<QString(const QString &)> &change) {
+    for (Draft d : m_store.drafts()) {
+        if (d.id != id) continue;
+        const QString tags = change(d.tags);
+        if (Tags::list(tags) == Tags::list(d.tags)) return;
+        d.tags = tags;
+        m_store.saveDraft(d);
+        if (m_current && m_current->id == id) m_current->tags = tags;
+        emit draftsChanged();
+        m_hub.soon();
+        return;
+    }
+}
+
+void AppController::addDraftTags(const QString &id, const QString &tags) {
+    setDraftTags(id, [&](const QString &had) { return Tags::add(tags, had); });
+}
+
+void AppController::removeDraftTag(const QString &id, const QString &tag) {
+    setDraftTags(id, [&](const QString &had) { return Tags::remove(tag, had); });
+}
+
+void AppController::addTags(const QString &tags) {
+    if (!m_current) return;
+    m_current->tags = Tags::add(tags, m_current->tags);
+    m_autosave.start();
+    emit draftChanged();
+}
+
+void AppController::removeTag(const QString &tag) {
+    if (!m_current) return;
+    m_current->tags = Tags::remove(tag, m_current->tags);
+    m_autosave.start();
+    emit draftChanged();
+}
+
+// MARK: Links and mentions while writing
+
+static QVariantMap mapOf(const TextEdit &e) { return {{"start", e.start}, {"end", e.end}, {"text", e.text}, {"caret", e.caret}}; }
+static QVariantList listOf(const QList<Suggestion> &offers) {
+    QVariantList out;
+    for (const Suggestion &s : offers) {
+        QVariantMap m = mapOf(s.edit);
+        m["title"] = s.title;
+        m["detail"] = s.detail;
+        out << m;
+    }
+    return out;
+}
+static constexpr int kOffers = 5;   // few enough to read at a glance and to redraw quickly
+
+const PostLinks &AppController::postLinks() {
+    if (!m_links) {
+        QElapsedTimer t; t.start();
+        m_links.emplace(m_library.posts);
+        log(QString("post names for links read in %1 ms").arg(t.elapsed()));
+    }
+    return *m_links;
+}
+
+QVariantList AppController::linkOffers(const QString &text, int caret) {
+    if (!m_current || !PostLinks::query(text, caret)) return {};
+    return listOf(postLinks().suggestions(text, caret, m_current->format() == ContentFormat::Markdown, kOffers));
+}
+
+QVariantMap AppController::closedLink(const QString &text, int caret) {
+    if (!m_current) return {};
+    const auto e = postLinks().closed(text, caret, m_current->format() == ContentFormat::Markdown);
+    return e ? mapOf(*e) : QVariantMap();
+}
+
+QVariantList AppController::mentionOffers(const QString &text, int caret, const QStringList &networks) const {
+    return listOf(Mentions::suggestions(text, caret, m_follows, networks, kOffers));
+}
+
+void AppController::copyLink(const QString &url) {
+    QGuiApplication::clipboard()->setText(QUrl(url).toString(QUrl::FullyEncoded));
+    say("Link copied.");
+}
+
+// Reads who the person follows again, from each network not read in the last day. One that can't be read
+// keeps the accounts already here.
+void AppController::refreshFollows() {
+    if (!m_account || m_readingFollows) return;
+    m_readingFollows = true;
+    readFollows(m_followStore.due(m_account->me, QDateTime::currentMSecsSinceEpoch()));
+}
+
+void AppController::readFollows(QList<SocialService> services) {
+    if (services.isEmpty() || !m_account) { m_readingFollows = false; return; }
+    const SocialService service = services.takeFirst();
+    const auto account = SocialAccount::find(service, m_config.targets, m_library.posts);
+    if (!account) { readFollows(services); return; }
+    const QUrl me = m_account->me;
+    SocialFollows::fetch(&m_http, *account, [this, me, service, services](std::optional<QList<FollowedAccount>> found) {
+        if (!m_account || m_account->me != me) { m_readingFollows = false; return; }   // signed out or changed meanwhile
+        log(QString("%1: %2").arg(Social::name(service), found ? QString("%1 followed accounts").arg(found->size()) : "couldn't read follows"));
+        if (found) {
+            m_followStore.keep(me, service, *found, QDateTime::currentMSecsSinceEpoch());
+            m_follows = m_followStore.load(me);
+        }
+        readFollows(services);
+    });
 }
 
 QVariantList AppController::receipts() const {
@@ -1132,6 +1412,9 @@ QVariantMap AppController::prefs() const {
     m["scrollMode"] = ui["scrollMode"].toString("Animation");
     m["uiMode"] = ui["uiMode"].toString("default");
     // Off by default: a black flash on every screen change costs two full-screen refreshes (Alt+Shift+R still clears ghosting).
+    m["orientation"] = ui["orientation"].toString("auto");
+    m["coverSleep"] = ui["coverSleep"].toBool(true);
+    m["sleepAfter"] = ui["sleepAfter"].toDouble(10);   // minutes without use; 0 never
     m["fullRefresh"] = ui["fullRefresh"].toBool(false);
     m["timeZone"] = ui["timeZone"].toString();
     m["timeZoneName"] = QString::fromUtf8(m_zone.id());
@@ -1139,14 +1422,19 @@ QVariantMap AppController::prefs() const {
 }
 
 void AppController::setPref(const QString &name, const QVariant &value) {
-    if (name == "fullRefresh") {
+    if (name == "fullRefresh" || name == "coverSleep") {
         QJsonObject ui = m_store.readJson("ui.json");
         ui[name] = value.toBool();
         m_store.writeJson("ui.json", ui);
-    } else if (name == "typingMode" || name == "drawingMode" || name == "drawingStyle" || name == "scrollMode" || name == "uiMode" || name == "timeZone") {
+    } else if (name == "sleepAfter") {
+        QJsonObject ui = m_store.readJson("ui.json");
+        ui[name] = value.toDouble();
+        m_store.writeJson("ui.json", ui);
+    } else if (name == "typingMode" || name == "drawingMode" || name == "drawingStyle" || name == "scrollMode" || name == "uiMode" || name == "timeZone" || name == "orientation") {
         QJsonObject ui = m_store.readJson("ui.json");
         ui[name] = value.toString();
         m_store.writeJson("ui.json", ui);
+        if (name == "orientation") emit rotationChanged();
         if (name == "timeZone") { loadZone(); rebuildList(); emit libraryChanged(); emit draftsChanged(); }
     } else {
         if (name == "slugField") m_prefs.slugField = value.toString();

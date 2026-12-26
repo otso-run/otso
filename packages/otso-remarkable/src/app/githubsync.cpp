@@ -302,6 +302,8 @@ void GitHubSync::readFolder(const QJsonDocument &doc) {
                         }
                         e.digest = DraftExport::digest(m_mirror.markdownFor(*d));
                         e.synced = QDateTime::currentDateTimeUtc();
+                        // The file doesn't hold the draft's place in the list, so it keeps the one it had here.
+                        for (const Draft &had : m_store->drafts()) if (had.id == id) d->position = had.position;
                         m_store->deleteDraft(id);
                         m_store->saveDraft(*d);
                         ++m_pulled;

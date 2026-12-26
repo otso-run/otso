@@ -12,7 +12,9 @@ Rectangle {
     property string key: ""          // shortcut hint, shown on primary buttons only, such as "Ctrl+Enter"
     property string icon: ""         // a line icon from icons/, such as "trash"; with no text, a square icon button
     property string name: text       // what the log calls it, for icon buttons with no text
+    property bool holds: false       // a long press does something else: held(), and no clicked()
     signal clicked()
+    signal held()
     // Icons are black lines, so a pressed icon button shows a box instead of turning black.
     readonly property bool dark: icon !== "" ? primary : primary !== area.pressed
     implicitHeight: Theme.tap
@@ -20,7 +22,8 @@ Rectangle {
     implicitWidth: Math.max(implicitHeight, (icon !== "" ? glyph + (text !== "" ? 14 : 0) : 0) + label.implicitWidth
                             + 2 * (primary || outlined || icon !== "" ? (text !== "" ? Theme.pad - 6 : 0) : 14))
     radius: 8
-    color: !enabled ? Theme.paper : dark ? Theme.ink : Theme.paper
+    // A plain text button has no background to draw: Settings has a hundred of them, redrawn at every step of a scroll.
+    color: enabled && dark ? Theme.ink : outlined ? Theme.paper : "transparent"
     border.width: (primary || outlined || (icon !== "" && area.pressed)) && enabled ? Theme.border : 0
     border.color: Theme.ink
     Image {
@@ -57,5 +60,6 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: -6
         onClicked: { App.log("tapped " + (root.name || root.icon)); root.clicked() }
+        onPressAndHold: (m) => { if (root.holds) { App.log("held " + (root.name || root.icon)); root.held() } else m.accepted = false }
     }
 }

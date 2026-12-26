@@ -1,5 +1,4 @@
 #pragma once
-#include <QElapsedTimer>
 #include <QObject>
 #include <QTimer>
 #include <qqml.h>
@@ -29,8 +28,7 @@ private:
     int m_fd = -1;
     QSocketNotifier *m_notifier = nullptr;
     QTimer m_single, m_hold, m_resumeCheck;
-    QElapsedTimer m_clock;
-    qint64 m_lastTick = 0;
+    qint64 m_asleepBefore = 0;
     int m_presses = 0;
     bool m_held = false;
 };

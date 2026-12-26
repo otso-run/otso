@@ -190,6 +190,7 @@ std::optional<Draft> DraftDoc::read(const QString &id, const Draft *local) const
     if (modified > 0) d.modified = QDateTime::fromMSecsSinceEpoch(modified, QTimeZone::UTC);
     if (d.created.isEmpty() && o["created"].toDouble() > 0)
         d.created = QDateTime::fromMSecsSinceEpoch(qint64(o["created"].toDouble())).toOffsetFromUtc(QDateTime::currentDateTime().offsetFromUtc()).toString(Qt::ISODate);
+    if (o["position"].isDouble()) d.position = o["position"].toDouble();
     return d;
 }
 
@@ -270,7 +271,9 @@ QJsonObject meta(const Draft &d) {
 }
 
 QJsonObject json(const Draft &d) {
-    return {{"id", d.id}, {"type", Kind::key(d.kind)}, {"title", d.title}, {"body", d.content}, {"meta", meta(d)}};
+    QJsonObject o{{"id", d.id}, {"type", Kind::key(d.kind)}, {"title", d.title}, {"body", d.content}, {"meta", meta(d)}};
+    if (d.position) o["position"] = *d.position;
+    return o;
 }
 
 bool same(const Draft &a, const Draft &b) { return json(a) == json(b); }
@@ -278,6 +281,7 @@ bool same(const Draft &a, const Draft &b) { return json(a) == json(b); }
 QJsonObject fingerprint(const Draft &d) {
     QJsonObject o = json(d);
     o.remove("id");
+    o.remove("position");
     return o;
 }
 

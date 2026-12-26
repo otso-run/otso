@@ -108,7 +108,7 @@ Page {
         Row {
             spacing: Theme.gap
             Toggle { width: 360; text: modelData.title; checked: !modelData.hidden; onToggled: (c) => App.setKindHidden(modelData.key, !c) }
-            Choice { width: 900; visible: modelData.formats.length > 1; options: modelData.formats; current: modelData.format
+            Choice { width: root.flick.width - 360 - 2 * Theme.gap; visible: modelData.formats.length > 1; options: modelData.formats; current: modelData.format
                      onChosen: (key) => App.setKindFormat(modelData.key, key) }
         }
     }
@@ -142,6 +142,21 @@ Page {
 
     Rectangle { width: parent.width; height: 1; color: Theme.rule }
     Text { text: "Screen"; font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true }
+    Choice {
+        width: parent.width
+        label: "Orientation (automatic is landscape with the Type Folio, and portrait with an on-screen keyboard without it)"
+        options: [{ key: "auto", title: "Automatic" }, { key: "portrait", title: "Portrait" }, { key: "landscape", title: "Landscape" }]
+        current: root.pr.orientation
+        onChosen: (key) => App.setPref("orientation", key)
+    }
+    Choice {
+        width: parent.width
+        label: "Sleep when Otso isn't used for this many minutes (it stays awake on its charging cable)"
+        options: ["5", "10", "20", "60", { key: "0", title: "Never" }]
+        current: String(root.pr.sleepAfter)
+        onChosen: (key) => App.setPref("sleepAfter", Number(key))
+    }
+    Toggle { visible: App.tablet.hasCover; text: "Sleep when the cover closes"; checked: root.pr.coverSleep; onToggled: (c) => App.setPref("coverSleep", c) }
     Choice {
         width: parent.width
         label: "Refresh while drawing (Pen is fastest)"
@@ -183,11 +198,12 @@ Page {
     Text { text: "Keyboard"; font.family: Theme.sans; font.pixelSize: Theme.large; font.bold: true }
     Text {
         width: parent.width; wrapMode: Text.Wrap
-        text: Theme.keys("Ctrl+N new note · Ctrl+Enter publish · Ctrl+S save draft · Ctrl+D details · Ctrl+P draw · Ctrl+F search · Ctrl+R refresh · Esc or Ctrl+W back · Ctrl+H home · Page Up/Down · Ctrl+Q reload · Ctrl+Shift+Q back to reMarkable")
+        text: Theme.keys("Ctrl+N new article · Ctrl+Enter publish · Ctrl+S save draft · Ctrl+D details · Ctrl+P draw · Ctrl+F search · Ctrl+R refresh · Esc or Ctrl+W back · Ctrl+H home · Page Up/Down · Ctrl+Q reload · Ctrl+Shift+Q back to reMarkable")
         font.family: Theme.sans; font.pixelSize: Theme.small
     }
-    Text { text: "Otso for reMarkable " + App.version; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
 
     Rectangle { width: parent.width; height: 1; color: Theme.rule }
-    Btn { text: "Quit Otso and return to reMarkable"; outlined: true; onClicked: App.quit() }
+    Btn { text: "Switch to reMarkable"; outlined: true; small: true; onClicked: root.nav.leave() }
+    Btn { small: true; text: "What's new"; onClicked: root.nav.whatsNew() }
+    Text { text: "Otso for reMarkable " + App.version + "\nBuilt " + App.builtAt; font.family: Theme.sans; font.pixelSize: Theme.small; color: Theme.faint }
 }

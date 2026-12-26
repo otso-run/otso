@@ -80,7 +80,7 @@ Page {
                     font.family: Theme.sans; font.pixelSize: Theme.small
                 }
             }
-            MouseArea { id: kindTap; anchors.fill: parent; enabled: !root.editing; onClicked: root.choosingKind = !root.choosingKind }
+            MouseArea { id: kindTap; anchors.fill: parent; enabled: !root.editing; onClicked: { kindMenu.more = false; root.choosingKind = !root.choosingKind } }
         }
     ]
     // The menu: over the page, under the bar; a tap outside closes it.
@@ -165,6 +165,7 @@ Page {
     function slashCommand(op) {
         const e = content.edit, p = e.cursorPosition, t = e.text
         if (op === "draw") { root.draw(); return }
+        if (op === "paste") { e.paste(); return }   // the on-screen keyboard has no key for it
         if (op === "hr" || op === "codeblock") {
             // On a line of its own, after a blank line, so Markdown reads it as a block.
             const ls = t.lastIndexOf("\n", p - 1) + 1, nl = t.indexOf("\n", p), lineEnd = nl < 0 ? t.length : nl
@@ -201,7 +202,7 @@ Page {
     // Where you are writing goes to the other devices with this draft open (the drafts hub).
     Connections {
         target: content.edit
-        function onCursorPositionChanged() { if (content.edit.activeFocus) App.hub.caretMoved(content.edit.cursorPosition) }
+        function onCursorPositionChanged() { App.caret = content.edit.cursorPosition; if (content.edit.activeFocus) App.hub.caretMoved(content.edit.cursorPosition) }
         function onActiveFocusChanged() { if (content.edit.activeFocus) App.hub.caretMoved(content.edit.cursorPosition) }
     }
     Connections {
@@ -302,7 +303,7 @@ Page {
                 Row {
                     spacing: Theme.gap
                     Text { anchors.verticalCenter: parent.verticalCenter; text: "Leg " + (index + 1); font.family: Theme.sans; font.pixelSize: Theme.body; font.bold: true }
-                    Choice { width: 900; options: ["air", "train", "bus", "boat", "car"]; current: modelData.transitType || "air"
+                    Choice { width: root.flick.width - 420; options: ["air", "train", "bus", "boat", "car"]; current: modelData.transitType || "air"
                              onChosen: (key) => { App.setField("legs." + leg + ".transitType", key); current = key } }
                     Btn { small: true; text: "Remove"; visible: (d.legs || []).length > 1; onClicked: App.removeLeg(leg) }
                 }
@@ -331,6 +332,8 @@ Page {
         frameless: true
         markdown: d.format === "markdown"
         lists: d.format !== "html" && (d.formats || []).indexOf("markdown") >= 0
+        links: d.format !== "html" && k !== "code"
+        mentions: links
         onFormatted: if (d.format === "plain") App.setField("format", "markdown")
         visible: root.hasContent && !App.loadingPost
         images: k === "article" ? (d.images || []).filter(function (i) { return i.inText }) : []
@@ -350,7 +353,8 @@ Page {
             { op: "h3", label: "Heading 3", keys: "h3" }, { op: "h0", label: "Body text", keys: "paragraph normal" },
             { op: "list", label: "List", keys: "bullet unordered" }, { op: "num", label: "Ordered list", keys: "numbered" },
             { op: "task", label: "Checklist", keys: "todo task checkbox" }, { op: "quote", label: "Quote", keys: "blockquote" },
-            { op: "hr", label: "Divider", keys: "hr rule line horizontal" }, { op: "codeblock", label: "Code block", keys: "pre fence" }
+            { op: "hr", label: "Divider", keys: "hr rule line horizontal" }, { op: "codeblock", label: "Code block", keys: "pre fence" },
+            { op: "paste", label: "Paste", keys: "clipboard link" }
         ].concat(d.takesDrawings === true ? [{ op: "draw", label: "Drawing", keys: "picture image sketch" }] : [])
         onCommand: (op) => root.slashCommand(op)
         onEdited: publishBar.typed()
