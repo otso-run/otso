@@ -1,6 +1,6 @@
 # Otso Drafts for the Light Phone III
 
-A small tool for the Light Phone III that writes and edits your Otso drafts, and nothing else. Drafts sync through
+A small tool for the Light Phone III that writes and edits your Otso drafts and the posts on your site. Drafts sync through
 your drafts hub (`packages/otso-drafts-hub`), live while one is open: words typed on the phone show up on the other
 devices with the draft open as they're typed, and theirs appear on the phone.
 
@@ -13,6 +13,11 @@ build service wouldn't take it, because it uses Automerge, which isn't on the SD
   their handles. Your own order is the same on every device. Tap a draft to open it, or **NEW** to start one.
 - **Tags:** hold a draft and choose **Tags** to add tags, new ones included, or take them off. The tag icon under the
   list picks tags to filter by, and the list shows the drafts that have all of them.
+- **Posts:** **POSTS** lists what's published on your site, newest first, with search. They're kept on the phone, so
+  they can be read offline; likes and reposts are left out. Tap a post to read it as it is on the site now, and **EDIT**
+  to change its title, text or tags. The edit is a draft like any other, on all your devices, until you choose **Update
+  the post** in its options; leave without changing anything and no draft stays behind. Hold a post in the list, or tap
+  **COPY LINK**, to copy its address. Events, reviews and other forms can be read but not edited.
 - **Editing:** the draft's title sits in the top bar (tap it to edit) and its text below in reading size, typed on the
   Light keyboard. There is no save button: every keystroke is kept on the phone and sent to the hub. **DONE** or back
   returns to the list.
@@ -45,8 +50,8 @@ for sideloading only. A draft's title, or its first words, can be read on the lo
 
 ## Signing in
 
-The tool needs your hub's address and a token your site makes with the `create` scope (on your site's account page,
-**Make token**). The hub checks the token with your site, as it does for the other apps. Tokens last as long as your
+The tool needs your hub's address and a token your site makes with the `create` and `update` scopes (on your
+site's account page, **Make token**). `create` syncs and posts drafts; `update` reads and edits the posts on your site. The hub checks the token with your site, as it does for the other apps. Tokens last as long as your
 site says (30 days by default), so make a new one when the tool says the hub didn't accept it.
 
 From a computer, with the phone's Tool Manager open: choose **Otso Drafts**, then **Sign in**, paste the address and
@@ -91,7 +96,8 @@ new `versionName`, also add its notes to `tool/src/main/resources/release-notes.
 
 - `tool/src/main/kotlin/run/otso/lightphone/`: `DraftText` reads and writes the title and text of a draft's
   Automerge document, `DraftStore` keeps the documents and runs sync rounds with the hub, `LiveEditor` is the live
-  editing socket, `Otso` holds the sign-in and the list, `Screens` has the list and sign-in screens, `Editor` the
+  editing socket, `SitePosts` keeps the site's posts,
+  `Otso` holds the sign-in and the lists, `Screens` has the drafts list and sign-in screens, `PostScreens` the posts, `Editor` the
   editor, `Dictation` runs the microphone into the speech recognizer, and `DictationText` places what it hears in the
   text.
 - `tool/src/test/`: unit tests, run by `./build.sh`.

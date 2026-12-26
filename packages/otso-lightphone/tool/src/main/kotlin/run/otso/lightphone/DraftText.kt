@@ -24,6 +24,8 @@ data class DraftSummary(
     val tags: List<String> = emptyList(),
     /** Where the draft goes in the person's own order, the same on every device: the highest first. */
     val position: Double = modified.toDouble(),
+    /** The published post this draft edits, or null for a new post. */
+    val edits: String? = null,
 ) {
     /** The title, or else the first line of the text. */
     val heading: String get() = title.ifBlank { body.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty() }.ifBlank { "Empty draft" }
@@ -70,7 +72,16 @@ object DraftText {
         if (DraftDocs.isEmpty(doc) || DraftDocs.isDeleted(doc)) return null
         val kind = (doc.get(root, "type").orElse(null) as? AmValue.Str)?.value ?: "note"
         val modified = DraftDocs.modified(doc)
-        return DraftSummary(id, title(doc), body(doc), kind, modified, tags(doc), DraftDocs.position(doc) ?: modified.toDouble())
+        return DraftSummary(id, title(doc), body(doc), kind, modified, tags(doc), DraftDocs.position(doc) ?: modified.toDouble(), edits(doc))
+    }
+
+    private fun edits(doc: Read): String? {
+        val meta = (doc.get(root, "meta").orElse(null) as? AmValue.Map)?.id ?: return null
+        return when (val value = doc.get(meta, "edits").orElse(null)) {
+            is AmValue.Str -> value.value
+            is AmValue.Text -> doc.text(value.id).orElse("")
+            else -> ""
+        }.ifBlank { null }
     }
 
     fun tags(doc: Read): List<String> {

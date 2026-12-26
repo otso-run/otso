@@ -362,7 +362,7 @@ export const FEATURES: FeatureGroup[] = [
 					['yes', 'text posts'],
 					'yes',
 					['no', 'edits a post named in edits'],
-					'no',
+					['yes', 'text posts'],
 				),
 			},
 			{

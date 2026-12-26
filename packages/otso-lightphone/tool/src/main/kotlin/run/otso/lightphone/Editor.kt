@@ -97,7 +97,7 @@ import com.thelightphone.sdk.ui.defaultKeyboardOptions
 import run.otso.core.MarkdownSpan
 import run.otso.core.MarkdownStyle
 
-class EditorViewModel(id: String, audio: LightAudio, filesDir: File) : LightViewModel<Unit>() {
+class EditorViewModel(private val id: String, typing: Boolean, audio: LightAudio, filesDir: File) : LightViewModel<Unit>() {
     val body = TextFieldState()
     val title = MutableStateFlow("")
     val status = MutableStateFlow(LiveEditor.Status.Connecting)
@@ -126,7 +126,7 @@ class EditorViewModel(id: String, audio: LightAudio, filesDir: File) : LightView
         CrashLog.step("opened a draft")
         title.value = live.title
         body.setTextAndPlaceCursorAtEnd(live.body)
-        editing.value = live.body.isBlank()
+        editing.value = typing || live.body.isBlank()
         // Every change to the text goes to the document, and from there to the other devices, as it is typed.
         viewModelScope.launch { snapshotFlow { body.text.toString() }.collect { live.edit(title.value, it) } }
         // Where the caret is goes to the other devices with this draft open, so they can show it.
@@ -238,6 +238,7 @@ class EditorViewModel(id: String, audio: LightAudio, filesDir: File) : LightView
         dictation.close()
         live.close()
         CrashLog.step("left the editor")
+        Otso.dropIfUnchanged(id)
         Otso.refresh()
         Otso.schedule()
         super.onCleared()
@@ -329,14 +330,18 @@ private class EditorKeys(
  * is what makes the editing live. The keyboard's microphone key starts voice typing on the phone ([Dictation]); the
  * words appear at the caret as they're recognized.
  */
-class EditorScreen(private val sealedActivity: SealedLightActivity, private val id: String) : LightScreen<Unit, EditorViewModel>(sealedActivity) {
+class EditorScreen(
+    private val sealedActivity: SealedLightActivity, private val id: String,
+    /** Opens with the keyboard up, for a post whose text was just read. */
+    private val typing: Boolean = false,
+) : LightScreen<Unit, EditorViewModel>(sealedActivity) {
     override val viewModelClass: Class<EditorViewModel>
         get() = EditorViewModel::class.java
 
-    override fun createViewModel() = EditorViewModel(id, DefaultLightAudio(sealedActivity), lightContext.filesDir)
+    override fun createViewModel() = EditorViewModel(id, typing, DefaultLightAudio(sealedActivity), lightContext.filesDir)
 
     private var keyboard: Lp3KeyboardViewModel<*>? = null
-    private var typing: TextFieldKeyboardCallback? = null
+    private var keys: TextFieldKeyboardCallback? = null
     private var askForMicrophone: (() -> Unit)? = null
 
     private fun editTitle() {
@@ -376,7 +381,7 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
             onHaptic = ::haptic,
             onCapsModeChange = { caps -> keyboard?.setCapsMode(caps) },
         )
-        typing = text
+        keys = text
         val callback = EditorKeys(text, ::haptic, ::dictate) { Otso.smartQuotes.value }
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -390,7 +395,10 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
     }
 
     private fun showOptions() {
-        navigateTo({ DraftOptionsScreen(it, id, inEditor = true) }) { deleted -> if (deleted == true) goBack() }
+        navigateTo({ DraftOptionsScreen(it, id, inEditor = true) }) { deleted ->
+            // With the keyboard up, going back would only put it away.
+            if (deleted == true) { viewModel.stopEditing(); goBack() }
+        }
     }
 
     @Composable
@@ -433,7 +441,7 @@ class EditorScreen(private val sealedActivity: SealedLightActivity, private val 
 
         // The keyboard capitalizes at the start of a sentence after a tap moves the caret. Typing updates it itself.
         LaunchedEffect(keyboard) {
-            snapshotFlow { body.selection }.collect { typing?.updateCapsMode() }
+            snapshotFlow { body.selection }.collect { keys?.updateCapsMode() }
         }
 
         val text = body.text.toString()

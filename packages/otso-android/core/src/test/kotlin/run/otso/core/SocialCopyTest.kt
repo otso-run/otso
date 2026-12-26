@@ -175,11 +175,22 @@ class SocialCopyTest {
         val local = Draft(id = "0A1B2C3D-0000-4000-8000-000000000002", kind = PostKind.NOTE, content = "Hi", socialCopy = SocialCopy(shared = listOf("Mine")))
         val doc = Document()
         DraftDocs.write(doc, local.copy(socialCopy = null))
+        assertEquals(local.socialCopy, DraftDocs.read(doc, local.id, local)!!.socialCopy)
+    }
+
+    @Test fun aDraftWithoutSocialTextIsntChangedByReadingIt() {
+        val draft = Draft(id = "0A1B2C3D-0000-4000-8000-000000000003", kind = PostKind.NOTE, content = "Hi", socialCopy = SocialCopy(shared = listOf("Mine")))
+        val doc = Document()
+        DraftDocs.write(doc, draft)
+        // Obsidian takes an empty social-copy out of the draft. Putting it back would be an edit nobody made, and an
+        // edit brings back a draft deleted elsewhere.
         doc.startTransaction().use { tx ->
             val meta = (tx.get(org.automerge.ObjectId.ROOT, "meta").get() as org.automerge.AmValue.Map).id
             tx.delete(meta, "social-copy"); tx.commit()
         }
-        assertEquals(local.socialCopy, DraftDocs.read(doc, local.id, local)!!.socialCopy)
+        DraftDocs.delete(doc)
+        assertFalse(DraftDocs.write(doc, DraftDocs.read(doc, draft.id)!!))
+        assertTrue(DraftDocs.isDeleted(doc))
     }
 
     @Test fun socialTextAloneChangesTheMirrorDigest() {

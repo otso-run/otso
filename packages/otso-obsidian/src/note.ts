@@ -18,7 +18,8 @@ export const ID_KEY = 'otso-id';
 export interface NoteDraft { id?: string; fields: Omit<DraftFields, 'id'> }
 
 const LISTS = new Set(['tags', 'syndicate-to']);
-const SYNCED_KEY = /^[a-z][a-z0-9-]*$/;
+/** The front matter keys that sync; any other stays in its note. */
+export const SYNCED_KEY = /^[a-z][a-z0-9-]*$/;
 
 /** Splits a note into its front matter (null when it has none) and its body. */
 export function split(text: string): { yaml: string | null; body: string } {

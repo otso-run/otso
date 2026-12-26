@@ -2,11 +2,18 @@
 
 The top version is the tool's version, the same as versionName in lighttool.toml. Each `-` line shows in the tool under What's new.
 
-## 0.12.0
+## 0.14.0
 
 - Voice typing goes on when you lock the phone. The lock screen shows it with a pause button, then stop or go on.
 - A draft you leave open shows on the lock screen as Continue editing. Tap it to go back to it, or stop to take it off.
 - The screen stays on while voice typing listens. After ten minutes without a word, it pauses.
+
+## 0.13.0
+
+- POSTS above your drafts lists the posts on your site. Search them and read them, offline too.
+- Tap EDIT on a post to change it. It becomes a draft on all your devices until you choose Update the post.
+- Copy a post's link: hold it in the list, or tap COPY LINK.
+- Reading and editing posts needs a token with the create and update scopes.
 
 ## 0.11.0
 

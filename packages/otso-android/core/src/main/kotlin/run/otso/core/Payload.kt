@@ -16,7 +16,8 @@ object Payload {
             throw OtsoException("A photo or recording on this draft was added on another device and isn’t uploaded yet. Publish from that device, or remove it here.")
         when (d.kind) {
             PostKind.NOTE -> require(d.content, "Write something before publishing.")
-            PostKind.PHOTO -> if (d.attachments.none { !it.isAudio } && d.field("photo-url").isEmpty()) throw OtsoException("Add a photo first.")
+            // A photo post being edited keeps its photo on the site, which the draft doesn't hold.
+            PostKind.PHOTO -> if (d.editURL == null && d.attachments.none { !it.isAudio } && d.field("photo-url").isEmpty()) throw OtsoException("Add a photo first.")
             PostKind.REPLY, PostKind.BOOKMARK, PostKind.LIKE, PostKind.REPOST -> WebUrl.parse(d.target)
             PostKind.ARTICLE -> if (d.attachments.isEmpty() && d.field("photo-url").isEmpty()) require(d.content, "Add content before publishing.")
             PostKind.CODE -> require(d.content, "Add content before publishing.")
