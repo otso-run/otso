@@ -11,6 +11,9 @@ struct MarkdownEditor: UIViewRepresentable {
     var others: [OtherCursor] = []
     /// This device's caret moved, as a UTF-16 offset.
     var caretMoved: (Int) -> Void = { _ in }
+    /// Posts to link to and people to mention, shown in `offers` while one is typed.
+    var help: WritingHelp?
+    var offers: Offers?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -55,6 +58,8 @@ struct MarkdownEditor: UIViewRepresentable {
         weak var view: UITextView?
         /// Kept while the link alert has focus, so the link goes where the selection was.
         private var selection = NSRange(location: 0, length: 0)
+        /// A bracket is being typed, which may finish a `[[link]]`.
+        private var closing = false
 
         init(_ parent: MarkdownEditor) { self.parent = parent }
 
@@ -62,19 +67,23 @@ struct MarkdownEditor: UIViewRepresentable {
             if parent.text != textView.text { parent.text = textView.text }
             restyle()
             (textView as? CursorTextView)?.placeOthers()
+            if closing { closing = false; if textView.linkClosedBrackets(parent.help) { return } }
+            parent.offers?.update(textView, help: parent.help)
         }
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-            !textView.continueList(range, text)
+            closing = text.hasSuffix("]")
+            return !textView.continueList(range, text)
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
             guard textView.isFirstResponder else { return }
             selection = textView.selectedRange
             if textView.markedTextRange == nil { parent.caretMoved(NSMaxRange(textView.selectedRange)) }
+            parent.offers?.update(textView, help: parent.help)
         }
 
-        func textViewDidEndEditing(_ textView: UITextView) { restyle() }
+        func textViewDidEndEditing(_ textView: UITextView) { restyle(); parent.offers?.clear() }
 
         // MARK: Styling
 

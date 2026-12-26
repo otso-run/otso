@@ -32,6 +32,9 @@ struct ComposerView: View {
     @State private var live: DraftHubState.Live?
     /// Where other devices with this draft open are typing.
     @State private var others: [OtherCursor] = []
+    /// Posts and people offered while a `[[link]]` or an @mention is typed.
+    @State private var offers = Offers()
+    @State private var links = PostLinks([])
     @FocusState private var focus: Field?
     /// The body is a UIKit text view, so it has the keyboard through this rather than `focus`.
     @State private var bodyFocused = false
@@ -41,7 +44,12 @@ struct ComposerView: View {
     var body: some View {
         content
             .disabled(sending)
-            .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 8) {
+                    OffersList(offers: offers).frame(maxWidth: 700).padding(.horizontal, 16)
+                    actionBar
+                }
+            }
             .navigationTitle(draft.kind.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarTitleMenu {
@@ -112,6 +120,11 @@ struct ComposerView: View {
                 if !Task.isCancelled, !finished { live?.edit(draft) }
             }
             .task(id: draft.target) { await lookUpLink() }
+            .task { await store.refreshFollows(for: SocialService.allCases) }
+            .task(id: store.library.posts.count) {
+                let posts = store.library.posts
+                links = await Task.detached { PostLinks(posts) }.value
+            }
             .onChange(of: picked) { _, items in Task { await importPhotos(items) } }
             .onChange(of: location.coordinate?.latitude) { _, _ in
                 if let c = location.coordinate { withAnimation(.snappy) { draft.location = "geo:\(c.latitude),\(c.longitude)" } }
@@ -178,12 +191,12 @@ struct ComposerView: View {
                 if draft.kind == .article && draft.isHTML && !htmlSource {
                     RichEditor(html: $draft.content, controller: rich)
                 } else if draft.kind == .article && draft.format == .markdown {
-                    MarkdownEditor(text: $draft.content, controller: rich, others: others, caretMoved: caretMoved)
+                    MarkdownEditor(text: $draft.content, controller: rich, others: others, caretMoved: caretMoved, help: help, offers: offers)
                 } else {
                     PlainTextEditor(text: $draft.content, monospaced: true, plainInput: true,
                                     continuesLists: draft.kind == .article && !draft.isHTML,
                                     accessibilityLabel: draft.kind == .code ? "Code" : (draft.isHTML ? "HTML" : (draft.fields["p3k-content-type"] == "text/markdown" ? "Markdown" : "Text")),
-                                    focused: $bodyFocused, others: others, caretMoved: caretMoved)
+                                    focused: $bodyFocused, others: others, caretMoved: caretMoved, help: help, offers: offers)
                 }
                 photoStrip.composerColumn().padding(.vertical, 8)
             }
@@ -200,7 +213,7 @@ struct ComposerView: View {
                     if draft.kind.hasText {
                         PlainTextEditor(text: $draft.content, prompt: draft.kind.prompt, grows: true, continuesLists: true,
                                         accessibilityLabel: draft.kind.prompt, focused: $bodyFocused,
-                                        others: others, caretMoved: caretMoved)
+                                        others: others, caretMoved: caretMoved, help: help, offers: offers)
                     }
                     photoStrip
                     chips
@@ -307,13 +320,18 @@ struct ComposerView: View {
         }
     }
 
+    /// Links and mentions are for words: not for code, or for HTML written by hand.
+    private var help: WritingHelp? {
+        draft.kind == .code || draft.isHTML ? nil : WritingHelp(links: links, follows: store.follows.accounts, markdown: draft.format == .markdown)
+    }
+
     /// What has been set in Details, at a glance.
     @ViewBuilder private var chips: some View {
         let items = summary
         if !items.isEmpty {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
-                    ForEach(items, id: \.text) { item in
+                    ForEach(items) { item in
                         Button { showDetails = true } label: {
                             Label(item.text, systemImage: item.symbol)
                                 .font(.footnote)
@@ -440,15 +458,21 @@ struct ComposerView: View {
         draft.editURL == nil && !store.config.targets.isEmpty && (draft.visibility.isEmpty || draft.visibility == "public")
     }
 
-    private var summary: [(symbol: String, text: String)] {
+    private struct SummaryChip: Identifiable {
+        var symbol: String
+        var text: String
+        var id: String { symbol + text }
+    }
+
+    private var summary: [SummaryChip] {
         var items: [(String, String)] = []
         if !draft.location.isEmpty { items.append(("location.fill", draft.location.hasPrefix("geo:") ? "Current Location" : draft.location)) }
-        if !draft.tags.isEmpty { items.append(("number", draft.tags)) }
+        items += Tags.list(draft.tags).map { ("number", $0) }
         if let date = ISO8601DateFormatter().date(from: draft.published) { items.append(("calendar", date.formatted(date: .abbreviated, time: .shortened))) }
         if draft.remoteDraft { items.append(("doc", "Draft")) }
         if let rsvp = draft.fields["rsvp"], !rsvp.isEmpty { items.append(("checkmark.circle", "RSVP \(rsvp.capitalized)")) }
         if !draft.visibility.isEmpty && draft.visibility != "public" { items.append(("eye.slash", draft.visibility.capitalized)) }
-        return items.map { (symbol: $0.0, text: $0.1) }
+        return items.map { SummaryChip(symbol: $0.0, text: $0.1) }
     }
 
     private func field(_ name: String) -> Binding<String> {

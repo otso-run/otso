@@ -10,15 +10,20 @@ struct ComposerDetails: View {
     @Binding var htmlSource: Bool
     @State private var dated = false
     @State private var loadingLatest = false
+    @State private var tagInput = ""
+    /// Tags used on the site's posts and in drafts, most used first.
+    @State private var knownTags: [String] = []
 
     var body: some View {
         Form {
             Section {
-                LabeledContent("Tags") {
-                    TextField("one, two", text: $draft.tags)
-                        .multilineTextAlignment(.trailing)
-                        .textInputAutocapitalization(.never)
-                        .accessibilityIdentifier("details.tags")
+                let tags = Tags.list(draft.tags)
+                if !tags.isEmpty { TagPills(tags: tags, symbol: "xmark", verb: "Remove") { draft.tags = Tags.remove($0, from: draft.tags) } }
+                TagField(tags: $draft.tags, input: $tagInput)
+                    .accessibilityIdentifier("details.tags")
+                let suggestions = Tags.suggestions(for: tagInput, current: draft.tags, known: knownTags, limit: 6)
+                if !suggestions.isEmpty {
+                    TagPills(tags: suggestions, symbol: "plus", verb: "Add") { draft.tags = Tags.add($0, to: draft.tags); tagInput = "" }
                 }
                 LabeledContent("Slug") {
                     TextField("Automatic", text: $draft.slug)
@@ -114,7 +119,16 @@ struct ComposerDetails: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
         }
-        .onAppear { dated = !draft.published.isEmpty }
+        .onAppear {
+            dated = !draft.published.isEmpty
+            knownTags = store.knownTags()
+        }
+        .task {
+            await store.refreshTags()
+            withAnimation(.snappy) { knownTags = store.knownTags() }
+        }
+        // A tag still in the field counts too.
+        .onDisappear { if !tagInput.isEmpty { draft.tags = Tags.add(tagInput, to: draft.tags); tagInput = "" } }
     }
 
     private var coordinate: CLLocationCoordinate2D? {

@@ -2,6 +2,12 @@
 
 The top version is the app's version: run `python3 scripts/generate_project.py` after adding one. Each `-` line shows in the app under What's New.
 
+## 1.5
+
+- Link to your own posts: type [[ and part of a post's name and pick it from the list. Closing the brackets on an exact name links it, too.
+- Type @ in a post to mention someone you follow on Bluesky or Mastodon.
+- Tags in Details are pills, with your site's tags suggested as you type.
+
 ## 1.4
 
 - Tagging a draft suggests your site's tags even when posts aren't kept on this device.

@@ -77,6 +77,13 @@ final class AppStore {
             try? Keychain.save("fixture-token", for: me.absoluteString)
             syncEnabled = !ProcessInfo.processInfo.arguments.contains("--sync-off")
         }
+        if ProcessInfo.processInfo.arguments.contains("--follows-fixture") {
+            follows = FollowCache()
+            follows.store([FollowedAccount(service: .bluesky, handle: "robin.example.com", name: "Robin Marsh"), FollowedAccount(service: .bluesky, handle: "wren.example.net", name: "Wren Adler")],
+                          for: SocialAccount(service: .bluesky, handle: "me.example"))
+            follows.store([FollowedAccount(service: .mastodon, handle: "robyn@social.example", name: "Robyn Vale")],
+                          for: SocialAccount(service: .mastodon, handle: "me", instance: URL(string: "https://social.example")!))
+        }
         if ProcessInfo.processInfo.arguments.contains("--otso-fixture") { otso.useFixture() }
         if ProcessInfo.processInfo.arguments.contains("--github-expired-fixture") { github.useExpiredFixture() }
         #endif

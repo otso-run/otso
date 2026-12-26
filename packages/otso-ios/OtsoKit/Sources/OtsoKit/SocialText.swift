@@ -101,11 +101,14 @@ public enum SocialText {
 
     /// Followed accounts on one network that match what was typed, best first.
     public static func suggestions(_ query: String, in accounts: [FollowedAccount], service: SocialService, limit: Int = 8) -> [FollowedAccount] {
-        let matches = accounts.filter { $0.service == service && (query.isEmpty || "\($0.handle) \($0.name)".lowercased().contains(query)) }
-        return Array(matches.sorted { a, b in
-            let x = a.handle.lowercased().hasPrefix(query), y = b.handle.lowercased().hasPrefix(query)
-            return x != y ? x : a.handle.lowercased() < b.handle.lowercased()
-        }.prefix(limit))
+        suggestions(query, in: accounts, services: [service], limit: limit)
+    }
+
+    /// Followed accounts on any of `services` that match: handles that start with it first, then names that do.
+    public static func suggestions(_ query: String, in accounts: [FollowedAccount], services: [SocialService], limit: Int = 8) -> [FollowedAccount] {
+        let matches = accounts.filter { services.contains($0.service) && (query.isEmpty || "\($0.handle) \($0.name)".lowercased().contains(query)) }
+        func rank(_ a: FollowedAccount) -> Int { a.handle.lowercased().hasPrefix(query) ? 0 : a.name.lowercased().hasPrefix(query) ? 1 : 2 }
+        return Array(matches.map { (rank($0), $0.handle.lowercased(), $0) }.sorted { ($0.0, $0.1) < ($1.0, $1.1) }.map(\.2).prefix(limit))
     }
 
     /// The post's title and text, shortened with an ellipsis to fit, then a link back to it.

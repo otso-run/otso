@@ -27,6 +27,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Added
 
+- Link to your own posts with `[[` in the iPhone, iPad and Mac app, too: type part of a post's name and pick it, or close the brackets on its exact name. `@` in a post suggests the people you follow on Bluesky and Mastodon, as the social text already did, and tags in Details are pills with your site's tags suggested. [#PRNUM](https://github.com/otso-run/otso/pull/PRNUM)
 - Link to your own posts on Android the way a wiki does: type `[[` and part of a post's name, and pick the post from the list above the keyboard. It becomes an ordinary Markdown link, or the post's address in a plain-text post, so your site needs nothing new. Closing the brackets on a post's exact name links it, too, and `[[name|other words]]` sets the link's text. [#191](https://github.com/otso-run/otso/pull/191)
 - Type `@` in a post or its social text on Android to pick someone you follow on Bluesky or Mastodon. The people you follow are read from the networks' public APIs once a day and kept for offline use. [#191](https://github.com/otso-run/otso/pull/191)
 - Tags in a post's Details on Android are pills you tap to remove, with your site's tags suggested as you type. [#191](https://github.com/otso-run/otso/pull/191)
