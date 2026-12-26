@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +78,7 @@ internal fun Themed(content: @Composable () -> Unit) {
 /**
  * Every draft, in the order the sort icon picks (newest changes, A to Z, or your own). Tapping one opens it, holding one
  * shows what else it can do, and in your own order each has a handle to drag it to a new place. The tag icon picks tags to
- * list. NEW starts an article, and holding it asks for the type first.
+ * list. NEW starts an article, and holding it asks for the type first. POSTS lists what's on the site already.
  */
 @InitialScreen
 class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(sealedActivity) {
@@ -115,7 +116,10 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
         val crashed by CrashLog.shown.collectAsState()
         val sort by Otso.sort.collectAsState()
         val posted by Otso.posted.collectAsState()
-        posted?.let { return Posted(it) }
+        // The list is the tool's first screen, so going back from it closes the tool.
+        val leaving by Otso.leaving.collectAsState()
+        LaunchedEffect(leaving) { if (leaving) { Otso.leave(false); goBack() } }
+        posted?.let { return PostedNotice(it, back = "Back to drafts") { goBack() } }
         // While a draft is dragged by its handle: which one, how far it is from its place now, and the order so far.
         var dragged by remember { mutableStateOf<String?>(null) }
         var shift by remember { mutableFloatStateOf(0f) }
@@ -152,6 +156,7 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
         Themed {
             Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
                 LightTopBar(
+                    leftButton = LightBarButton.Text("POSTS", contentDescription = "Posts on your site", onClick = { navigateTo({ PostsScreen(it) }) }),
                     center = LightTopBarCenter.Text("Drafts"),
                     rightButton = LightBarButton.LightIcon(LightIcons.SETTINGS, onClick = { navigateTo({ SignInScreen(it) }) }),
                 )
@@ -200,8 +205,9 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
                                     .padding(start = 1f.gridUnitsAsDp(), end = if (custom) 0.dp else 1f.gridUnitsAsDp(), top = 0.75f.gridUnitsAsDp(), bottom = 0.75f.gridUnitsAsDp()),
                             ) {
                                 LightText(draft.heading, LightTextVariant.Copy, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                if (draft.tags.isNotEmpty()) {
-                                    LightText(draft.tags.joinToString(", "), LightTextVariant.Detail, lighten = true, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val about = listOfNotNull("Edits a post".takeIf { draft.edits != null }, draft.tags.joinToString(", ").ifEmpty { null })
+                                if (about.isNotEmpty()) {
+                                    LightText(about.joinToString(" · "), LightTextVariant.Detail, lighten = true, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                             if (custom) {
@@ -237,25 +243,24 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
             }
         }
     }
+}
 
-    /** Says a draft was just posted, and where; from here, back to the drafts or out to the home screen. */
-    @Composable
-    private fun Posted(posted: Otso.Posted) {
-        val pad = Modifier.padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp())
-        Themed {
-            Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
-                LightTopBar(center = LightTopBarCenter.Text("Posted"))
-                LightScrollView(Modifier.weight(1f).fillMaxWidth()) {
-                    LightText("Posted to ${posted.site}.", LightTextVariant.Heading, modifier = pad)
-                    LightText(posted.url.removePrefix("https://"), LightTextVariant.Detail, lighten = true, modifier = pad)
-                    if (posted.shared.isNotEmpty()) {
-                        LightText("Your site shares it to ${posted.shared.joinToString(" and ")}.", LightTextVariant.Copy, modifier = pad)
-                    }
-                    LightText("The draft is gone from your drafts on every device.", LightTextVariant.Copy, lighten = true, modifier = pad)
-                    OptionRow("Back to drafts") { Otso.donePosting() }
-                    // The list is the tool's first screen, so going back from it closes the tool.
-                    OptionRow("Go to the home screen") { Otso.donePosting(); goBack() }
+/** Says a draft was just posted, or a post updated, and where; from here, [back] or out to the home screen. */
+@Composable
+internal fun PostedNotice(posted: Otso.Posted, back: String, leave: () -> Unit) {
+    val pad = Modifier.padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp())
+    Themed {
+        Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
+            LightTopBar(center = LightTopBarCenter.Text(if (posted.updated) "Updated" else "Posted"))
+            LightScrollView(Modifier.weight(1f).fillMaxWidth()) {
+                LightText(if (posted.updated) "Updated on ${posted.site}." else "Posted to ${posted.site}.", LightTextVariant.Heading, modifier = pad)
+                LightText(posted.url.removePrefix("https://"), LightTextVariant.Detail, lighten = true, modifier = pad)
+                if (posted.shared.isNotEmpty()) {
+                    LightText("Your site shares it to ${posted.shared.joinToString(" and ")}.", LightTextVariant.Copy, modifier = pad)
                 }
+                LightText("The draft is gone from your drafts on every device.", LightTextVariant.Copy, lighten = true, modifier = pad)
+                OptionRow(back) { Otso.donePosting() }
+                OptionRow("Go to the home screen") { Otso.donePosting(); leave() }
             }
         }
     }
@@ -334,7 +339,7 @@ class SignInScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit
                 )
                 LightScrollView(Modifier.weight(1f).fillMaxWidth()) {
                     LightText(
-                        if (signIn == null) "Easiest from a computer: open the Tool Manager, choose Otso Drafts, then Sign in, and paste your hub’s address and a token from your site’s account page with the create scope."
+                        if (signIn == null) "Easiest from a computer: open the Tool Manager, choose Otso Drafts, then Sign in, and paste your hub’s address and a token from your site’s account page with the create and update scopes."
                         else "Syncing with ${signIn!!.url.removePrefix("https://")}.",
                         LightTextVariant.Detail, modifier = pad,
                     )
@@ -383,6 +388,8 @@ class DraftOptionsScreen(sealedActivity: SealedLightActivity, private val id: St
         val changed by Otso.changed.collectAsState()
         val draft = remember(drafts, changed) { Otso.summary(id) }
         var confirming by remember { mutableStateOf(false) }
+        var copied by remember { mutableStateOf(false) }
+        val copyLink = rememberCopyLink()
         var posting by remember { mutableStateOf(Posting.Idle) }
         var problem by remember { mutableStateOf<String?>(null) }
         val scope = rememberCoroutineScope()
@@ -402,10 +409,11 @@ class DraftOptionsScreen(sealedActivity: SealedLightActivity, private val id: St
                         return@LightScrollView
                     }
                     val site = signIn?.siteURL()?.removePrefix("https://")
+                    val edits = draft.edits
                     OptionRow(when (posting) {
-                        Posting.Idle -> "Post to ${site ?: "your site"}"
-                        Posting.Confirming -> "Tap again to post now"
-                        Posting.Sending -> "Posting…"
+                        Posting.Idle -> if (edits != null) "Update the post on ${site ?: "your site"}" else "Post to ${site ?: "your site"}"
+                        Posting.Confirming -> if (edits != null) "Tap again to update it now" else "Tap again to post now"
+                        Posting.Sending -> if (edits != null) "Updating…" else "Posting…"
                     }) {
                         when (posting) {
                             Posting.Idle -> { problem = null; posting = Posting.Confirming }
@@ -429,15 +437,22 @@ class DraftOptionsScreen(sealedActivity: SealedLightActivity, private val id: St
                     problem?.let {
                         LightText(it, LightTextVariant.Detail, modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp()))
                     }
-                    OptionRow("Type: ${kindLabel(draft?.kind ?: "note")}") {
+                    // An update changes a post's title, text and tags. The rest stays as it was posted.
+                    if (edits == null) OptionRow("Type: ${kindLabel(draft.kind)}") {
                         navigateTo({ KindScreen(it, "Type", draft.kind) }) { kind -> if (kind != null) Otso.setType(id, kind) }
                     }
                     OptionRow("Tags: ${draft.tags.joinToString(", ").ifEmpty { "None" }}") { navigateTo({ TagsScreen(it, id) }) }
-                    OptionRow("Post settings") { navigateTo({ DetailsScreen(it, id) }) }
+                    if (edits == null) OptionRow("Post settings") { navigateTo({ DetailsScreen(it, id) }) }
+                    if (edits != null) {
+                        OptionRow(if (copied) "Link copied" else "Copy the post’s link") { copyLink(edits); copied = true }
+                    }
                     if (!inEditor) {
                         OptionRow("Move to top") { Otso.moveToTop(id); goBack(false) }
                     }
-                    OptionRow(if (confirming) "Tap again to delete everywhere" else "Delete draft") {
+                    OptionRow(when {
+                        edits != null -> if (confirming) "Tap again to discard them. The post stays." else "Discard these changes"
+                        else -> if (confirming) "Tap again to delete everywhere" else "Delete draft"
+                    }) {
                         if (!confirming) confirming = true
                         else { Otso.delete(id); goBack(true) }
                     }

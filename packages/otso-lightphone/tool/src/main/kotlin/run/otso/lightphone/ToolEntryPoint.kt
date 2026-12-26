@@ -21,7 +21,7 @@ object ToolEntryPoint : LightEntryPoint {
                 FormSpec(
                     label = "Sign in",
                     path = HubSignIn.FORM_PATH,
-                    headerText = "Your drafts hub’s address, and a token from your site’s account page with the create scope.",
+                    headerText = "Your drafts hub’s address, and a token from your site’s account page with the create and update scopes.",
                     items = listOf(
                         FormItem(id = HubSignIn.FIELD_URL, label = "Hub address", hint = "drafts.example.com", required = true),
                         FormItem(id = HubSignIn.FIELD_TOKEN, label = "Token", hidden = true, required = true),
