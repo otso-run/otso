@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <application>
+        <service
+            android:name=".MicrophoneService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+        <!-- Only hands LockScreen the application's context when the tool starts. -->
+        <provider
+            android:name=".StartProvider"
+            android:authorities="${applicationId}.otso-voice"
+            android:exported="false" />
+    </application>
+</manifest>

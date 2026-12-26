@@ -77,8 +77,14 @@ import com.thelightphone.sdk.rememberPermissionRequestLauncher
 import com.thelightphone.sdk.shared.LightServiceMethod
 import com.thelightphone.sdk.shared.asKotlinResult
 import java.io.File
+import androidx.compose.ui.keepScreenOn
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import run.otso.voice.LockScreen
 import run.otso.core.ContentFormat
 import run.otso.core.PostKind
 import run.otso.core.PostLinks
@@ -88,7 +94,6 @@ import run.otso.core.TextEdit
 import run.otso.core.WritingHelp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.AnnotatedString
@@ -112,6 +117,17 @@ class EditorViewModel(private val id: String, newKind: String, typing: Boolean, 
     /** Whether the keyboard is up. A draft with text opens for reading, like Notes; tapping the text starts editing. */
     val editing = MutableStateFlow(false)
     private val dictated = DictationText()
+    /** Voice typing was paused, from the lock screen or by a long silence, and can go on from there. */
+    val paused = MutableStateFlow(false)
+    /** The person took this draft off the lock screen; it comes back the next time the draft is on screen. */
+    private val dismissed = MutableStateFlow(false)
+    /** Pauses voice typing after a long silence, and ends a pause nobody comes back from. */
+    private var waiting: Job? = null
+    private val controls = object : LockScreen.Controls {
+        override fun pause() = pauseDictation()
+        override fun resume() { if (paused.value) startDictation() }
+        override fun stop() { dismissed.value = true; stopDictation() }
+    }
     /** What `[[` and `@` offer, or null in code and in HTML written by hand. */
     val help = MutableStateFlow<WritingHelp?>(null)
     /** The other devices with this draft open, and where they are in it. */
@@ -147,6 +163,7 @@ class EditorViewModel(private val id: String, newKind: String, typing: Boolean, 
             var active = false
             for (heard in dictation.heard) {
                 if (heard == null) { active = false; continue }
+                if (dictation.listening) waitForWords()
                 if (!active) { dictated.begin(body.selection.start); active = true }
                 val edit = dictated.place(body.text.toString(), body.selection.start, heard) ?: continue
                 body.edit {
@@ -155,21 +172,66 @@ class EditorViewModel(private val id: String, newKind: String, typing: Boolean, 
                 }
             }
         }
+        // The draft on the lock screen, for as long as it's open.
+        LockScreen.onProblem = { CrashLog.step("voice: can't go on when locked: $it") }
+        viewModelScope.launch {
+            val name = combine(title, snapshotFlow { body.text.toString() }) { title, body -> OnLockScreen.name(title, body) }
+            combine(dictation.state, paused, dismissed, name, OnLockScreen::of).distinctUntilChanged().collect { shown ->
+                if (shown == null) LockScreen.hide() else LockScreen.show(shown.mode, shown.heading, shown.title, controls)
+            }
+        }
+        // Voice typing that stopped by itself doesn't need the microphone kept.
+        viewModelScope.launch { dictation.problem.collect { if (it != null) stopDictation() } }
     }
 
     /** The microphone key: starts listening, or stops. */
     fun toggleDictation() {
         notice.value = null
-        if (dictation.listening) dictation.stop() else dictation.start(viewModelScope)
+        if (dictation.listening) stopDictation() else startDictation()
     }
 
-    override fun onScreenHide(screen: SimpleLightScreen<Unit>) {
+    /** Listens until told to stop, also with the phone locked. */
+    private fun startDictation() {
+        paused.value = false
+        LockScreen.keepMicrophone()
+        dictation.start(viewModelScope)
+        waitForWords()
+    }
+
+    private fun stopDictation() {
+        waiting?.cancel()
+        paused.value = false
         dictation.stop()
+        LockScreen.releaseMicrophone()
+    }
+
+    /** Stops listening but keeps the right to the microphone, which can't be had again while the phone is locked. */
+    private fun pauseDictation() {
+        if (!dictation.listening) return
+        paused.value = true
+        dictation.stop()
+        waiting?.cancel()
+        waiting = viewModelScope.launch { delay(PAUSE_ENDS); stopDictation() }
+    }
+
+    /** Starts the silence over: a microphone forgotten in a pocket shouldn't stay on all day. */
+    private fun waitForWords() {
+        waiting?.cancel()
+        waiting = viewModelScope.launch { delay(SILENCE); pauseDictation() }
+    }
+
+    override fun onScreenShow(screen: SimpleLightScreen<Unit>) {
+        dismissed.value = false
+    }
+
+    /** Another screen of the tool opened. Locking the phone isn't this, so voice typing goes on then. */
+    override fun onScreenHide(screen: SimpleLightScreen<Unit>) {
+        stopDictation()
     }
 
     /** The keyboard goes away and the text can be read and scrolled. Everything typed is already kept. */
     fun stopEditing() {
-        dictation.stop()
+        stopDictation()
         editing.value = false
     }
 
@@ -198,6 +260,8 @@ class EditorViewModel(private val id: String, newKind: String, typing: Boolean, 
     }
 
     override fun onCleared() {
+        stopDictation()
+        LockScreen.hide()
         dictation.close()
         live.close()
         CrashLog.step("left the editor")
@@ -205,6 +269,11 @@ class EditorViewModel(private val id: String, newKind: String, typing: Boolean, 
         Otso.refresh()
         Otso.schedule()
         super.onCleared()
+    }
+
+    private companion object {
+        const val SILENCE = 10 * 60_000L
+        const val PAUSE_ENDS = 15 * 60_000L
     }
 }
 
@@ -376,6 +445,7 @@ class EditorScreen(
         val status by viewModel.status.collectAsState()
         val notice by viewModel.notice.collectAsState()
         val listening by viewModel.dictation.state.collectAsState()
+        val paused by viewModel.paused.collectAsState()
         val voiceProblem by viewModel.dictation.problem.collectAsState()
         val permission = rememberPermissionRequestLauncher(Manifest.permission.RECORD_AUDIO)
         askForMicrophone = permission?.let { launcher -> { launcher.launch() } }
@@ -535,7 +605,9 @@ class EditorScreen(
             }
         }
 
-        Column(Modifier.fillMaxSize().background(colors.background)) {
+        // The screen stays on while listening; the power button still locks the phone, and voice typing goes on.
+        val awake = if (listening == Dictation.State.Idle) Modifier else Modifier.keepScreenOn()
+        Column(Modifier.fillMaxSize().then(awake).background(colors.background)) {
             LightTopBar(
                 // Back puts the keyboard away first (see the view model), then leaves.
                 leftButton = LightBarButton.LightIcon(LightIcons.BACK, onClick = { goBack() }),
@@ -546,7 +618,7 @@ class EditorScreen(
             val voice = when (listening) {
                 Dictation.State.Loading -> "Getting voice typing ready…"
                 Dictation.State.Listening -> "● Listening. Tap the mic to stop."
-                else -> null
+                else -> if (paused) "Voice typing paused. Tap the mic to go on." else null
             }
             if (voice != null) {
                 LightText(
