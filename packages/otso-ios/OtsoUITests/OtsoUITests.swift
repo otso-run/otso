@@ -465,7 +465,6 @@ final class OtsoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["compose"].waitForExistence(timeout: 5))
     }
 
-    /// Articles are written in Markdown, styled in place, and typing keeps the cursor where it is.
     /// Links to a post with `[[`, mentions with `@`, and tags as pills in Details. Screenshots are test attachments.
     func testLinksMentionsAndTagsAreSuggested() {
         func capture(_ app: XCUIApplication, _ name: String) {
@@ -499,21 +498,24 @@ final class OtsoUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap(); field.typeText("garden,fo"); capture(app, "details-tags")
         XCTAssertTrue(app.buttons["Remove garden"].exists)
-        app.buttons["Add food"].tap()
+        // A form reports a lone pill as wide as its row, so tap the word on it, as a finger would.
+        app.buttons["Add food"].staticTexts["food"].tap()
         XCTAssertTrue(app.buttons["Remove food"].waitForExistence(timeout: 3))
-        // A tag still in the field counts too.
+        // A tag still in the field counts too. The keyboard has a Done key as well, so name the bar's button.
         field.tap(); field.typeText("mist")
-        app.buttons["Done"].firstMatch.tap(); capture(app, "tag-pills")
+        app.navigationBars["Details"].buttons["Done"].tap(); capture(app, "tag-pills")
         for tag in ["garden", "food", "mist"] { XCTAssertTrue(app.buttons[tag].waitForExistence(timeout: 3), tag) }
     }
 
+    /// Articles are written in Markdown, styled in place, and typing keeps the cursor where it is.
     func testMarkdownArticleStylesAsYouType() throws {
         let app = launch(route("article"))
         let editor = app.textViews["article.content"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.tap()
         let typed = "## Heading\nSome **bold** and *italic* and a [link](https://example.com)\n> quote\n- item\n"
-        editor.typeText(typed)
+        // Return continues a quote or a list, and a second one ends it.
+        editor.typeText(typed.replacingOccurrences(of: "> quote\n- item\n", with: "> quote\n\n- item\n\n"))
         XCTAssertEqual(editor.value as? String, typed, "Typing should land in order, without the cursor jumping")
 
         // With nothing selected, each button leaves the cursor between its marks, so italic nests inside the bold.
