@@ -465,6 +465,48 @@ final class OtsoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["compose"].waitForExistence(timeout: 5))
     }
 
+    /// Links to a post with `[[`, mentions with `@`, and tags as pills in Details. Screenshots are test attachments.
+    func testLinksMentionsAndTagsAreSuggested() {
+        func capture(_ app: XCUIApplication, _ name: String) {
+            sleep(1)
+            let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
+        }
+        var app = launch(["--follows-fixture"] + route("article"))
+        let editor = app.textViews["article.content"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        // The posts load from the fixture server.
+        sleep(3)
+        editor.tap()
+        editor.typeText("More in [[mic")
+        let post = app.buttons.matching(identifier: "suggestion").firstMatch
+        XCTAssertTrue(post.waitForExistence(timeout: 5)); capture(app, "link-suggestions")
+        post.tap()
+        let linked = "More in [Notes on Micropub](http://localhost:8765/posts/notes)"
+        XCTAssertEqual(editor.value as? String, linked)
+        editor.typeText(" and [[party]]")
+        XCTAssertEqual(editor.value as? String, linked + " and [Party](http://localhost:8765/posts/party)"); capture(app, "linked")
+        editor.typeText(" with @ro")
+        let person = app.buttons.matching(identifier: "suggestion").element(boundBy: 1)
+        XCTAssertTrue(person.waitForExistence(timeout: 5)); capture(app, "mention-suggestions")
+        person.tap()
+        XCTAssertEqual(editor.value as? String, linked + " and [Party](http://localhost:8765/posts/party) with @robyn@social.example ")
+        app.terminate()
+
+        app = launch(route("note", ["text": "Tagged \(Int(Date().timeIntervalSince1970))"]))
+        XCTAssertTrue(app.buttons["details"].waitForExistence(timeout: 5)); app.buttons["details"].tap()
+        let field = app.textFields["details.tags"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap(); field.typeText("garden,fo"); capture(app, "details-tags")
+        XCTAssertTrue(app.buttons["Remove garden"].exists)
+        // A form reports a lone pill as wide as its row, so tap the word on it, as a finger would.
+        app.buttons["Add food"].staticTexts["food"].tap()
+        XCTAssertTrue(app.buttons["Remove food"].waitForExistence(timeout: 3))
+        // A tag still in the field counts too. The keyboard has a Done key as well, so name the bar's button.
+        field.tap(); field.typeText("mist")
+        app.navigationBars["Details"].buttons["Done"].tap(); capture(app, "tag-pills")
+        for tag in ["garden", "food", "mist"] { XCTAssertTrue(app.buttons[tag].waitForExistence(timeout: 3), tag) }
+    }
+
     /// Articles are written in Markdown, styled in place, and typing keeps the cursor where it is.
     func testMarkdownArticleStylesAsYouType() throws {
         let app = launch(route("article"))
@@ -472,7 +514,8 @@ final class OtsoUITests: XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.tap()
         let typed = "## Heading\nSome **bold** and *italic* and a [link](https://example.com)\n> quote\n- item\n"
-        editor.typeText(typed)
+        // Return continues a quote or a list, and a second one ends it.
+        editor.typeText(typed.replacingOccurrences(of: "> quote\n- item\n", with: "> quote\n\n- item\n\n"))
         XCTAssertEqual(editor.value as? String, typed, "Typing should land in order, without the cursor jumping")
 
         // With nothing selected, each button leaves the cursor between its marks, so italic nests inside the bold.

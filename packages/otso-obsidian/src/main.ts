@@ -17,7 +17,10 @@ import {
 	discover, finishSignIn, KINDS, MAIN_KINDS, OtsoError, publish, startSignIn,
 	type Account, type Http as WebHttp, type PendingSignIn
 } from './micropub';
+import { PostLinks } from './links';
 import { changeType, ID_KEY, noteType, readNote, TARGET_KINDS, writeNote } from './note';
+import { emptySite, refreshSite, siteTags, type SiteData } from './site';
+import { LinkSuggest, MentionSuggest, TagsModal, type Sources } from './suggest';
 
 interface Settings {
 	me: string;
@@ -50,6 +53,8 @@ const RENAME_DELAY = 2500;
 const FULL_SYNC_EVERY = 5 * 60_000;
 /** How long the caret rests before it is sent, so a held arrow key sends one frame, not dozens. */
 const CARET_DELAY = 80;
+/** How often the plugin sees whether the site's posts and the people followed are due to be read again. */
+const SITE_EVERY = 30 * 60_000;
 
 /** `requestUrl` (not held to CORS, and on mobile too) in the shape the sync and Micropub code use. */
 async function request(params: { url: string; method: string; headers: Record<string, string>; body?: ArrayBuffer | string }) {
@@ -89,6 +94,9 @@ export default class OtsoPlugin extends Plugin {
 	private stopped = false;
 	private editors = new Set<EditorView>();
 	private caretTimer: number | null = null;
+	private site: SiteData = emptySite('');
+	private links = new PostLinks([]);
+	private refreshing = false;
 
 	async onload(): Promise<void> {
 		const saved = (await this.loadData()) as Partial<Data> | null;
@@ -110,6 +118,25 @@ export default class OtsoPlugin extends Plugin {
 				return true;
 			}
 		});
+		this.addCommand({
+			id: 'tags', name: 'Edit this draft’s tags',
+			checkCallback: checking => {
+				const file = this.app.workspace.getActiveFile();
+				if (!file || !this.isDraft(file)) return false;
+				if (!checking) void this.editTags(file);
+				return true;
+			}
+		});
+		this.addCommand({
+			id: 'copy-link', name: 'Copy link to this post',
+			checkCallback: checking => {
+				const file = this.app.workspace.getActiveFile();
+				const url = file && this.postURL(file);
+				if (!url) return false;
+				if (!checking) void this.copyLink(url);
+				return true;
+			}
+		});
 		this.addCommand({ id: 'sync', name: 'Sync drafts now', callback: () => { void this.syncNow(true); } });
 		this.addCommand({ id: 'create-base', name: 'Create drafts Base', callback: () => { void this.createBase(); } });
 
@@ -117,15 +144,21 @@ export default class OtsoPlugin extends Plugin {
 		// Base row's, and the one in the note's text. Several selected drafts change type together.
 		const draftMenu = (menu: Menu, file: TFile) => {
 			menu.addItem(item => item.setTitle('Publish with Otso').setIcon('send').onClick(() => { void this.publishFile(file); }));
+			menu.addItem(item => item.setTitle('Tags…').setIcon('tags').onClick(() => { void this.editTags(file); }));
 			this.addTypeMenu(menu, [file]);
 		};
+		// "Copy link to post" on a published note.
+		const postMenu = (menu: Menu, file: TFile) => {
+			const url = this.postURL(file);
+			if (url) menu.addItem(item => item.setTitle('Copy link to post').setIcon('link').onClick(() => { void this.copyLink(url); }));
+		};
 		this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
-			if (file instanceof TFile && this.isDraft(file)) draftMenu(menu, file);
+			if (file instanceof TFile) { if (this.isDraft(file)) draftMenu(menu, file); else postMenu(menu, file); }
 			// "New post" on the drafts folder and the folders inside it.
 			if (file instanceof TFolder && this.holdsDrafts(file)) this.addKindMenu(menu, 'New post', 'square-pen', kind => { void this.newDraft(kind, file.path); });
 		}));
 		this.registerEvent(this.app.workspace.on('editor-menu', (menu, _editor, info) => {
-			if (info.file && this.isDraft(info.file)) draftMenu(menu, info.file);
+			if (info.file) { if (this.isDraft(info.file)) draftMenu(menu, info.file); else postMenu(menu, info.file); }
 		}));
 		this.registerEvent(this.app.workspace.on('files-menu', (menu, files) => {
 			const drafts = files.filter((file): file is TFile => file instanceof TFile && this.isDraft(file));
@@ -134,6 +167,14 @@ export default class OtsoPlugin extends Plugin {
 
 		// Other devices' carets in the editor, and this device's sent as it moves.
 		this.registerEditorExtension(cursorExtension(this.editors, (path, offset) => this.caretMoved(path, offset)));
+
+		// The site's posts after [[ and the people followed after @, in drafts.
+		const sources: Sources = { isDraft: file => this.isDraft(file), links: () => this.links, follows: () => this.site.follows };
+		const suggests = [new LinkSuggest(this.app, sources), new MentionSuggest(this.app, sources)];
+		for (const suggest of suggests) this.registerEditorSuggest(suggest);
+		// Obsidian asks its lists in order, its own [[ first; that isn't in its published types. Without it, Obsidian's shows.
+		const order = (this.app.workspace as unknown as { editorSuggest?: { suggests?: unknown[] } }).editorSuggest?.suggests;
+		if (Array.isArray(order)) order.sort((a, b) => Number((suggests as unknown[]).includes(b)) - Number((suggests as unknown[]).includes(a)));
 
 		// A draft's file name follows its title or slug a moment after they change, and its first
 		// words once the person has left the note.
@@ -150,7 +191,11 @@ export default class OtsoPlugin extends Plugin {
 			if (left && left !== file) void this.tidyName(left);
 		}));
 
-		this.app.workspace.onLayoutReady(() => { void this.start().then(() => this.tidyNames()); });
+		this.app.workspace.onLayoutReady(() => {
+			void this.start().then(() => this.tidyNames());
+			void this.loadSite().then(() => this.refreshSite());
+			this.registerInterval(window.setInterval(() => { void this.refreshSite(); }, SITE_EVERY));
+		});
 	}
 
 	onunload(): void {
@@ -201,6 +246,7 @@ export default class OtsoPlugin extends Plugin {
 			await this.save();
 			new Notice(`Signed in to ${new URL(account.me).host}.`);
 			await this.restart();
+			void this.refreshSite();
 		} catch (error) {
 			new Notice(error instanceof Error ? error.message : String(error));
 		}
@@ -210,8 +256,58 @@ export default class OtsoPlugin extends Plugin {
 		this.stopSync();
 		this.app.secretStorage.setSecret(SECRET, '');
 		this.settings.me = this.settings.micropub = this.settings.scope = '';
+		this.setSite(emptySite(''));
+		if (await this.app.vault.adapter.exists(this.sitePath())) await this.app.vault.adapter.remove(this.sitePath());
 		await this.save();
 		this.setStatus('');
+	}
+
+	// What the site knows: its posts, tags and the people followed
+
+	private pluginDir(): string { return this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`; }
+	private sitePath(): string { return normalizePath(`${this.pluginDir()}/site.json`); }
+
+	private setSite(data: SiteData): void { this.site = data; this.links = new PostLinks(data.posts); }
+
+	private async loadSite(): Promise<void> {
+		try {
+			const saved = JSON.parse(await this.app.vault.adapter.read(this.sitePath())) as SiteData;
+			if (saved.me && saved.me === this.settings.me) this.setSite({ ...emptySite(saved.me), ...saved });
+		} catch { /* nothing kept yet */ }
+	}
+
+	/** Reads again what is old. `now` looks for new posts even if it just did. */
+	private async refreshSite(now = false): Promise<void> {
+		const account = this.account();
+		if (!account || this.refreshing) return;
+		this.refreshing = true;
+		try {
+			const before = now ? { ...this.site, checked: 0 } : this.site;
+			const data = await refreshSite(before, account, webHttp, Date.now(), error => console.warn('Otso:', error));
+			// Signed out, or in to another site, while it was read.
+			if (this.settings.me !== account.me || JSON.stringify(data) === JSON.stringify(this.site)) return;
+			this.setSite(data);
+			await this.app.vault.adapter.write(this.sitePath(), JSON.stringify(data));
+		} catch (error) { console.warn('Otso:', error); } finally { this.refreshing = false; }
+	}
+
+	/** The address of the post a note was published as, from its `url` property. */
+	private postURL(file: TFile): string | null {
+		const url: unknown = this.app.metadataCache.getFileCache(file)?.frontmatter?.url;
+		if (typeof url !== 'string' || !/^https?:\/\//.test(url) || this.isDraft(file)) return null;
+		// Other notes keep a url too, such as web clippings: only the site's own are posts.
+		try { return this.settings.me && new URL(url).host === new URL(this.settings.me).host ? url : null; } catch { return null; }
+	}
+
+	private async copyLink(url: string): Promise<void> {
+		await navigator.clipboard.writeText(url);
+		new Notice('Copied the post’s link.');
+	}
+
+	/** The post a wiki link in `file` names: a published note's, or the site's only post with that name. */
+	private findPost(target: string, file: TFile): string | undefined {
+		const note = this.app.metadataCache.getFirstLinkpathDest(target, file.path);
+		return (note && this.postURL(note)) || (note ? undefined : this.links.named(target)?.url);
 	}
 
 	// Sync
@@ -407,7 +503,7 @@ export default class OtsoPlugin extends Plugin {
 
 	private docStore(): DocStore {
 		const adapter = this.app.vault.adapter;
-		const dir = normalizePath(`${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/drafts`);
+		const dir = normalizePath(`${this.pluginDir()}/drafts`);
 		const path = (id: string) => `${dir}/${id}.automerge`;
 		return {
 			load: async id => (await adapter.exists(path(id))) ? new Uint8Array(await adapter.readBinary(path(id))) : null,
@@ -504,16 +600,37 @@ export default class OtsoPlugin extends Plugin {
 	private async setType(files: TFile[], kind: string): Promise<void> {
 		for (const file of files) {
 			try {
-				// Typing Obsidian hasn't saved yet goes to the file first, since that is what changes.
-				const open = this.app.workspace.getLeavesOfType('markdown').map(leaf => leaf.view)
-					.find((view): view is MarkdownView => view instanceof MarkdownView && view.file?.path === file.path);
-				await open?.save();
+				await this.saveOpen(file);
 				await this.app.fileManager.processFrontMatter(file, (front: Record<string, unknown>) => changeType(front, kind));
 				await this.tidyName(file, true);
 			} catch (error) {
 				new Notice(`Couldn’t change the type of “${file.basename}”. ${error instanceof Error ? error.message : String(error)}`, 10_000);
 			}
 		}
+	}
+
+	/** Edits a draft's tags in a window, with the site's to pick from. */
+	private async editTags(file: TFile): Promise<void> {
+		const text = await this.notes().read(file.path);
+		if (text === null) return;
+		const { tags } = readNote(text).fields.meta;
+		const current = (Array.isArray(tags) ? tags : typeof tags === 'string' ? tags.split(',') : []).map(tag => String(tag).trim()).filter(Boolean);
+		new TagsModal(this.app, file.basename, current, siteTags(this.site), next => { void this.setTags(file, next); }).open();
+	}
+
+	private async setTags(file: TFile, tags: string[]): Promise<void> {
+		try {
+			await this.saveOpen(file);
+			await this.app.fileManager.processFrontMatter(file, (front: Record<string, unknown>) => { front.tags = tags; });
+		} catch (error) {
+			new Notice(`Couldn’t change the tags of “${file.basename}”. ${error instanceof Error ? error.message : String(error)}`, 10_000);
+		}
+	}
+
+	/** Typing Obsidian hasn't saved yet goes to the file first, for a change made to the file. */
+	private async saveOpen(file: TFile): Promise<void> {
+		await this.app.workspace.getLeavesOfType('markdown').map(leaf => leaf.view)
+			.find((view): view is MarkdownView => view instanceof MarkdownView && view.file?.path === file.path)?.save();
 	}
 
 	private async publishActive(): Promise<void> {
@@ -534,6 +651,7 @@ export default class OtsoPlugin extends Plugin {
 		try {
 			const url = await publish(draft, {
 				account, http: webHttp, options: { markdown: this.settings.markdown },
+				findPost: target => this.findPost(target, file),
 				readFile: async (source, attachment) => {
 					const target = attachment
 						? this.app.vault.getAbstractFileByPath(normalizePath(`${file.parent?.path ?? this.folder()}/${source}`))
@@ -545,6 +663,7 @@ export default class OtsoPlugin extends Plugin {
 			notice.hide();
 			await this.engine?.notePosted(file.path);
 			await this.afterPublish(file, url);
+			void this.refreshSite(true);
 			const shown = new Notice('', 8000);
 			shown.messageEl.createSpan({ text: 'Published. ' });
 			shown.messageEl.createEl('a', { text: 'Open the post', href: url });

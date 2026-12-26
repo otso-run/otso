@@ -28,3 +28,36 @@
 	user-select: none;
 	z-index: 10;
 }
+
+/* The Tags window. */
+
+.otso-tags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-2);
+	margin-bottom: var(--size-4-3);
+}
+
+.otso-tags:empty { display: none; }
+
+.otso-tags-input {
+	width: 100%;
+	margin-bottom: var(--size-4-3);
+}
+
+button.otso-tag {
+	height: auto;
+	padding: var(--size-2-1) var(--size-4-2);
+	border-radius: var(--pill-radius);
+	font-size: var(--font-ui-small);
+}
+
+button.otso-tag.is-on {
+	background: var(--pill-background);
+	color: var(--pill-color);
+}
+
+.otso-tag-remove {
+	margin-inline-start: var(--size-2-3);
+	color: var(--pill-color-remove);
+}

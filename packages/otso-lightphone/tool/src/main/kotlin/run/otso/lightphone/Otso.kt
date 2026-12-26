@@ -21,6 +21,8 @@ import run.otso.core.SiteTags
 import run.otso.core.Tags
 import run.otso.core.DraftHubSignIn
 import run.otso.core.Discovery
+import run.otso.core.FollowStore
+import run.otso.core.FollowedAccount
 import run.otso.core.HttpRequest
 import run.otso.core.HttpResponse
 import run.otso.core.MicropubClient
@@ -93,6 +95,8 @@ object Otso {
         _signIn.value = signIns.load()
         siteTagsFile = SiteTags(File(filesDir, "site-tags.json"))
         _siteTags.value = _signIn.value?.let { siteTagsFile.load(it.siteURL()) }.orEmpty()
+        followsFile = FollowStore(File(filesDir, "follows.json"))
+        _follows.value = _signIn.value?.let { followsFile.load(it.siteURL()) }.orEmpty()
         sitePosts = SitePosts(File(filesDir, "posts")) { _posts.value = it }
         baselines = Baselines(File(filesDir, "originals"))
         importSignIn()
@@ -132,6 +136,10 @@ object Otso {
         tagsJob = null
         if (signIn == null) siteTagsFile.clear()
         _siteTags.value = signIn?.let { siteTagsFile.load(it.siteURL()) }.orEmpty()
+        followsJob?.cancel()
+        followsJob = null
+        if (signIn == null) followsFile.clear()
+        _follows.value = signIn?.let { followsFile.load(it.siteURL()) }.orEmpty()
         stopListening()
         if (signIn != null) { schedule(0); listen() }
     }
@@ -329,6 +337,30 @@ object Otso {
         }
     }
 
+    // Who the person follows on Bluesky and Mastodon, to mention, kept on the phone too.
+
+    private lateinit var followsFile: FollowStore
+    private var followsJob: Job? = null
+    private val _follows = MutableStateFlow<List<FollowedAccount>>(emptyList())
+    val follows: StateFlow<List<FollowedAccount>> = _follows
+
+    /** Reads who the person follows from the networks' public APIs, at most once a day. */
+    fun refreshFollows() {
+        val signIn = _signIn.value ?: return
+        val site = signIn.siteURL()
+        if (followsJob?.isActive == true || !followsFile.due(site)) return
+        followsJob = scope.launch {
+            try {
+                _follows.value = withContext(Dispatchers.IO) {
+                    val client = micropub(site, signIn.token)
+                    val targets = _config.value?.targets ?: client.configuration().targets
+                    followsFile.refresh(site, client, targets, _posts.value)
+                }
+                CrashLog.step("fetched who to mention")
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { CrashLog.step("couldn't fetch who to mention") }
+        }
+    }
+
     private val _filter = MutableStateFlow<Set<String>>(emptySet())
     /** The list shows only drafts with all of these tags. */
     val filter: StateFlow<Set<String>> = _filter
@@ -342,6 +374,9 @@ object Otso {
     fun clearFilter() { _filter.value = emptySet() }
 
     fun setTags(id: String, tags: List<String>) { setMeta(id, "tags", tags); refresh() }
+
+    /** Takes one tag off the draft as it is now, so tags added meanwhile, here or on another device, stay. */
+    fun removeTag(id: String, tag: String) = setTags(id, summary(id)?.tags.orEmpty().filterNot { it.equals(tag, ignoreCase = true) })
 
     /** Adds what was typed or picked, one tag or several with commas between. */
     fun addTags(id: String, text: String) {

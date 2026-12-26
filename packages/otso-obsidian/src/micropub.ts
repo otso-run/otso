@@ -2,8 +2,10 @@
  * Signing in to a website with IndieAuth and posting drafts to it with Micropub, ported from the
  * Android app's core (Auth.kt, Discovery.kt, Payload.kt, Micropub.kt) so a draft posts the same
  * from every Otso app. Obsidian's own Markdown is what gets sent: embedded pictures are uploaded
- * to the site's media endpoint first, and wiki links become plain text.
+ * to the site's media endpoint first, and wiki links become links to the posts they
+ * name, or plain text.
  */
+import { markdownLink } from './links';
 import type { DraftFields, JSONValue } from './note';
 
 export const CLIENT_ID = 'https://www.otso.run/app/';
@@ -248,9 +250,10 @@ export function embeddedPictures(body: string): Picture[] {
 
 /**
  * Obsidian's Markdown as plain Markdown: embedded pictures become uploaded links (or are taken
- * out, for posts that carry them as photos), wiki links become their text, and comments go.
+ * out, for posts that carry them as photos), wiki links become links to the posts `post` finds for
+ * them or else their text, and comments go.
  */
-export function publishableMarkdown(body: string, pictures: Picture[], inline: boolean): string {
+export function publishableMarkdown(body: string, pictures: Picture[], inline: boolean, post: (target: string) => string | undefined = () => undefined): string {
 	const url = (source: string) => pictures.find(picture => picture.source === source)?.url;
 	const escape = (value: string) => value.replace(/]/g, '\\]').replace(/\n/g, ' ');
 	let result = body.replace(/%%[\s\S]*?%%/g, '');
@@ -264,7 +267,11 @@ export function publishableMarkdown(body: string, pictures: Picture[], inline: b
 		const link = url(decodeURI(source));
 		return inline && link ? `![${alt}](${link}${title})` : '';
 	});
-	result = result.replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (_all, target: string, label?: string) => label ?? target.split('/').pop()!.trim());
+	result = result.replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (_all, target: string, label?: string) => {
+		const name = label || target.split('/').pop()!.trim();
+		const address = post(target.trim());
+		return address ? markdownLink(name, address) : name;
+	});
 	return result.replace(/\n{3,}/g, '\n\n').trim();
 }
 
@@ -413,6 +420,8 @@ export interface PublishDeps {
 	/** A picture's file, from an embed's link or an attachment's path in the drafts folder. */
 	readFile(source: string, attachment: boolean): Promise<{ name: string; type: string; data: ArrayBuffer } | null>;
 	options: PostOptions;
+	/** The address of the published post a wiki link names, if it names one. */
+	findPost?(target: string): string | undefined;
 }
 
 /**
@@ -445,7 +454,7 @@ export async function publish(draft: DraftFields, deps: PublishDeps): Promise<st
 	// A Micropub update replaces properties rather than adding photos, so an edit keeps its
 	// pictures in the text, as an article does.
 	const article = draft.type === 'article' || editing;
-	let content = publishableMarkdown(draft.body, embeds, article);
+	let content = publishableMarkdown(draft.body, embeds, article, draft.meta.html === true ? undefined : deps.findPost);
 	if (article) {
 		const images = attachments.filter(picture => picture.url).map(picture => `![${picture.alt.replace(/]/g, '\\]')}](${picture.url})`);
 		content = [content, ...images].filter(Boolean).join('\n\n');
