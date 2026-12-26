@@ -46,6 +46,7 @@ import run.otso.core.SocialCopy
 import run.otso.core.SocialCounter
 import run.otso.core.SocialDestination
 import run.otso.core.SocialText
+import run.otso.core.PostKind
 import run.otso.core.Tags
 import run.otso.core.socialSource
 import com.thelightphone.sdk.SealedLightActivity
@@ -77,7 +78,7 @@ internal fun Themed(content: @Composable () -> Unit) {
 /**
  * Every draft, in the order the sort icon picks (newest changes, A to Z, or your own). Tapping one opens it, holding one
  * shows what else it can do, and in your own order each has a handle to drag it to a new place. The tag icon picks tags to
- * list. NEW starts one, and POSTS lists what's on the site already.
+ * list. NEW starts an article, and holding it asks for the type first. POSTS lists what's on the site already.
  */
 @InitialScreen
 class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>(sealedActivity) {
@@ -95,6 +96,13 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
     override fun willHide() { Otso.stopListening() }
 
     private fun open(id: String) = navigateTo({ EditorScreen(it, id) })
+
+    private fun new(kind: String) = navigateTo({ EditorScreen(it, Otso.store.newId(), kind) })
+
+    private fun chooseNew() {
+        sealedActivity.vibrator.click()
+        navigateTo({ KindScreen(it, "New") }) { kind -> if (kind != null) new(kind) }
+    }
 
     @Composable
     override fun Content() {
@@ -221,11 +229,17 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
                         }
                     }
                 }
-                LightBottomBar(listOf(
-                    LightBarButton.Icon(rememberVectorPainter(sortIcon(sort)), onClick = { Otso.nextSort() }, contentDescription = sort.label),
-                    LightBarButton.Text("NEW", onClick = { open(Otso.store.newId()) }),
-                    LightBarButton.Icon(rememberVectorPainter(tagIcon()), onClick = { navigateTo({ TagFilterScreen(it) }) }, contentDescription = "Filter by tags"),
-                ))
+                Box(contentAlignment = Alignment.Center) {
+                    LightBottomBar(listOf(
+                        LightBarButton.Icon(rememberVectorPainter(sortIcon(sort)), onClick = { Otso.nextSort() }, contentDescription = sort.label),
+                        LightBarButton.Text("NEW", onClick = null),
+                        LightBarButton.Icon(rememberVectorPainter(tagIcon()), onClick = { navigateTo({ TagFilterScreen(it) }) }, contentDescription = "Filter by tags"),
+                    ))
+                    // The bar's buttons only take taps, so NEW's tap and hold are caught over it.
+                    Box(Modifier.size(width = 8f.gridUnitsAsDp(), height = 4f.gridUnitsAsDp()).pointerInput(Unit) {
+                        detectTapGestures(onTap = { sealedActivity.vibrator.click(); new(DraftText.NEW_KIND) }, onLongPress = { chooseNew() })
+                    })
+                }
             }
         }
     }
@@ -388,7 +402,7 @@ class DraftOptionsScreen(sealedActivity: SealedLightActivity, private val id: St
                 )
                 LightScrollView(Modifier.weight(1f).fillMaxWidth()) {
                     // A draft with nothing typed isn't made yet, so there is nothing to set: the type chosen now would be
-                    // lost when typing creates it as a note.
+                    // lost when typing creates it.
                     if (draft == null) {
                         LightText("Type something first, then its type and post settings can be set here.", LightTextVariant.Copy, lighten = true,
                             modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp(), vertical = 1f.gridUnitsAsDp()))
@@ -424,7 +438,9 @@ class DraftOptionsScreen(sealedActivity: SealedLightActivity, private val id: St
                         LightText(it, LightTextVariant.Detail, modifier = Modifier.padding(horizontal = 1f.gridUnitsAsDp()))
                     }
                     // An update changes a post's title, text and tags. The rest stays as it was posted.
-                    if (edits == null) OptionRow("Type: ${kindLabel(draft.kind)}") { navigateTo({ TypeScreen(it, id) }) }
+                    if (edits == null) OptionRow("Type: ${kindLabel(draft.kind)}") {
+                        navigateTo({ KindScreen(it, "Type", draft.kind) }) { kind -> if (kind != null) Otso.setType(id, kind) }
+                    }
                     OptionRow("Tags: ${draft.tags.joinToString(", ").ifEmpty { "None" }}") { navigateTo({ TagsScreen(it, id) }) }
                     if (edits == null) OptionRow("Post settings") { navigateTo({ DetailsScreen(it, id) }) }
                     if (edits != null) {
@@ -446,22 +462,24 @@ class DraftOptionsScreen(sealedActivity: SealedLightActivity, private val id: St
     }
 }
 
-/** The kinds of post a draft can be, as the other apps name them. */
-class TypeScreen(sealedActivity: SealedLightActivity, private val id: String) : SimpleLightScreen<Unit>(sealedActivity) {
+/** Picks a kind of post, as the other apps name them: the main ones, with the rest under More. The result is the one tapped. */
+class KindScreen(sealedActivity: SealedLightActivity, private val title: String, private val current: String? = null) :
+    SimpleLightScreen<String>(sealedActivity) {
     @Composable
     override fun Content() {
-        val drafts by Otso.drafts.collectAsState()
-        val current = remember(drafts) { Otso.summary(id)?.kind } ?: "note"
+        var more by remember { mutableStateOf(false) }
         Themed {
             Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
                 LightTopBar(
-                    leftButton = LightBarButton.LightIcon(LightIcons.BACK, onClick = { goBack() }),
-                    center = LightTopBarCenter.Text("Type"),
+                    leftButton = LightBarButton.LightIcon(LightIcons.BACK, onClick = { goBack(null) }),
+                    center = LightTopBarCenter.Text(title),
                 )
                 LightScrollView(Modifier.weight(1f).fillMaxWidth()) {
                     for (kind in KINDS) {
-                        OptionRow((if (kind == current) "• " else "") + kindLabel(kind)) { Otso.setType(id, kind); goBack() }
+                        if (!more && kind !in MAIN_KINDS && kind != current) continue
+                        OptionRow((if (kind == current) "• " else "") + kindLabel(kind)) { goBack(kind) }
                     }
+                    if (!more) OptionRow("More…") { more = true }
                 }
             }
         }
@@ -760,7 +778,8 @@ private fun Preview(text: String, link: String?, onClick: () -> Unit) {
 
 private enum class Posting { Idle, Confirming, Sending }
 
-private val KINDS = listOf("note", "article", "photo", "reply", "bookmark", "like", "repost", "event", "review", "code")
+private val MAIN_KINDS = PostKind.main.map { it.raw }
+private val KINDS = MAIN_KINDS + listOf("reply", "bookmark", "like", "repost", "event", "review", "code")
 
 private fun kindLabel(kind: String) = kind.replaceFirstChar { it.uppercase() }
 

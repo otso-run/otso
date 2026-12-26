@@ -1,11 +1,11 @@
 import SwiftUI
 import OtsoKit
 
-/// The app's two halves and search.
-enum AppTab: Hashable { case vault, publish, search }
+/// The website's drafts and its posts, the archive on the paired Mac, and search.
+enum AppTab: Hashable { case drafts, posts, vault, search }
 
-/// Vault and Publish, plus search: a Liquid Glass tab bar on iPhone, a sidebar on iPad and the Mac.
-/// Either half works on its own; a half that isn't set up yet shows how to add it.
+/// Drafts, Posts and Vault, plus search: a Liquid Glass tab bar on iPhone, a sidebar on iPad and the Mac.
+/// The website and the Vault each work on their own; one that isn't set up yet shows how to add it.
 struct MainTabs: View {
     @Environment(AppStore.self) private var store
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -15,8 +15,11 @@ struct MainTabs: View {
         @Bindable var store = store
         tabs
             .sheet(isPresented: $store.capturing) { CaptureView().environment(store) }
-            // Open on drafts and posts, or on the Vault when only that half is set up.
+            // Open on the drafts, or on the Vault when only that half is set up: without a website there is no Drafts tab.
             .onAppear { if store.account == nil && store.otso.isConnected { store.tab = .vault } }
+            .onChange(of: store.account?.me) { _, me in
+                if me != nil { store.tab = .drafts } else if store.tab == .drafts { store.tab = .vault }
+            }
             // Show what was just set up.
             .onChange(of: store.otso.isConnected) { _, paired in if paired { store.tab = .vault } }
     }
@@ -25,11 +28,16 @@ struct MainTabs: View {
         @Bindable var store = store
         if #available(iOS 18.0, *) {
             TabView(selection: $store.tab) {
+                if store.account != nil {
+                    Tab("Drafts", systemImage: "pencil.and.scribble", value: AppTab.drafts) {
+                        NavigationStack { HomeView(tab: .drafts, zoom: zoom) }
+                    }
+                }
+                Tab("Posts", systemImage: "newspaper", value: AppTab.posts) {
+                    NavigationStack { PostsTab(zoom: zoom) }
+                }
                 Tab("Vault", systemImage: "archivebox", value: AppTab.vault) {
                     Columns { VaultTab(searchField: false) }
-                }
-                Tab("Publish", systemImage: "pencil.tip", value: AppTab.publish) {
-                    NavigationStack { PublishTab(zoom: zoom) }
                 }
                 Tab(value: AppTab.search, role: .search) {
                     // Always shown, not tucked under the large title until the list is pulled down.
@@ -41,12 +49,17 @@ struct MainTabs: View {
             .modifier(GlassTabBar(zoom: zoom))
         } else {
             TabView(selection: $store.tab) {
+                if store.account != nil {
+                    NavigationStack { HomeView(tab: .drafts, zoom: zoom) }
+                        .tabItem { Label("Drafts", systemImage: "pencil.and.scribble") }
+                        .tag(AppTab.drafts)
+                }
+                NavigationStack { PostsTab(zoom: zoom) }
+                    .tabItem { Label("Posts", systemImage: "newspaper") }
+                    .tag(AppTab.posts)
                 NavigationStack { VaultTab(searchField: true) }
                     .tabItem { Label("Vault", systemImage: "archivebox") }
                     .tag(AppTab.vault)
-                NavigationStack { PublishTab(zoom: zoom) }
-                    .tabItem { Label("Publish", systemImage: "pencil.tip") }
-                    .tag(AppTab.publish)
             }
         }
     }
@@ -75,7 +88,7 @@ func showsActionBar(_ sizeClass: UserInterfaceSizeClass?) -> Bool {
     return false
 }
 
-/// The main action of the tab on show: write a post in Publish, capture in the Vault.
+/// The main action of the tab on show: write a post in Drafts and Posts, capture in the Vault.
 /// When that half isn't set up, the other half's action stands in.
 @available(iOS 26.0, *)
 private struct ActionBar: View {
@@ -84,13 +97,13 @@ private struct ActionBar: View {
 
     private var publishes: Bool {
         let canPublish = store.account != nil, canCapture = store.otso.canCapture
-        return store.tab == .publish ? canPublish || !canCapture : !canCapture && canPublish
+        return store.tab == .drafts || store.tab == .posts ? canPublish || !canCapture : !canCapture && canPublish
     }
 
     var body: some View {
         HStack(spacing: 4) {
             if publishes {
-                ComposeMenu(title: "Write a Note")
+                ComposeMenu(title: "New \(store.preferences.newKind.title)")
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .disabled(store.account == nil)
                 if placement == .expanded, store.account != nil {
@@ -117,15 +130,17 @@ private struct ActionBar: View {
     }
 }
 
-/// New Post: tap for the first post type, touch and hold for every other kind.
+/// New Post: tap for the first post type, touch and hold to choose one, with the less common ones under More.
 struct ComposeMenu: View {
     @Environment(AppStore.self) private var store
     var title = "New Post"
 
     var body: some View {
         Menu {
-            ForEach(store.preferences.visibleKinds) { kind in
-                Button { store.compose(kind) } label: { Label(kind.title, systemImage: kind.symbol) }
+            let kinds = store.preferences.menuKinds()
+            ForEach(kinds.first, content: button)
+            if !kinds.more.isEmpty {
+                Menu { ForEach(kinds.more, content: button) } label: { Label("More", systemImage: "ellipsis") }
             }
             Divider()
             Button { store.composeVoiceNote() } label: { Label("Voice Note", systemImage: "mic") }
@@ -133,9 +148,13 @@ struct ComposeMenu: View {
         } label: {
             Label(title, systemImage: "square.and.pencil")
         } primaryAction: {
-            store.compose(store.preferences.visibleKinds.first ?? .note)
+            store.compose(store.preferences.newKind)
         }
         .accessibilityIdentifier("compose")
+    }
+
+    private func button(_ kind: PostKind) -> some View {
+        Button { store.compose(kind) } label: { Label(kind.title, systemImage: kind.symbol) }
     }
 }
 
@@ -180,13 +199,13 @@ struct SearchTab: View {
 }
 
 /// Posts on the website, or how to sign in to one.
-struct PublishTab: View {
+struct PostsTab: View {
     @Environment(AppStore.self) private var store
     let zoom: Namespace.ID
 
     var body: some View {
-        if store.account != nil { HomeView(zoom: zoom) }
-        else { SignInView().navigationTitle("Publish").navigationBarTitleDisplayMode(.inline).toolbar { SettingsButton() } }
+        if store.account != nil { HomeView(tab: .posts, zoom: zoom) }
+        else { SignInView().navigationTitle("Posts").navigationBarTitleDisplayMode(.inline).toolbar { SettingsButton() } }
     }
 }
 

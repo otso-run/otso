@@ -2,11 +2,17 @@
 
 The top version is the app's version: run `python3 scripts/generate_project.py` after adding one. Each `-` line shows in the app under What's New.
 
-## 1.5
+## 1.6
 
 - Link to your own posts: type [[ and part of a post's name and pick it from the list. Closing the brackets on an exact name links it, too.
 - Type @ in a post to mention someone you follow on Bluesky or Mastodon.
 - Tags in Details are pills, with your site's tags suggested as you type.
+
+## 1.5
+
+- The app opens on a new Drafts tab with nothing but your drafts. Posts, which was called Publish, has your drafts above your site's posts, as before.
+- New Post starts an article. Hold it to pick another type: article, note and photo come first, and the others are under More.
+- After you publish a draft, the app shows it in Posts.
 
 ## 1.4
 

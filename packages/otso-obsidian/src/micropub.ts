@@ -216,7 +216,9 @@ export async function upload(account: Account, mediaEndpoint: string, file: { na
 
 const TARGET_PROPERTY: Record<string, string> = { reply: 'in-reply-to', bookmark: 'bookmark-of', like: 'like-of', repost: 'repost-of' };
 const MARKDOWN_KINDS = new Set(['note', 'photo', 'reply', 'article', 'bookmark']);
-export const KINDS = ['note', 'article', 'photo', 'reply', 'bookmark', 'like', 'repost', 'event', 'review', 'itinerary', 'code', 'weight', 'exercise'] as const;
+/** Every kind of post, in the order menus show them: the first MAIN_KINDS up front, the rest under More. */
+export const KINDS = ['article', 'note', 'photo', 'reply', 'bookmark', 'like', 'repost', 'event', 'review', 'itinerary', 'code', 'weight', 'exercise'] as const;
+export const MAIN_KINDS = 3;
 
 const text = (value: JSONValue | undefined): string => typeof value === 'string' ? value : typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
 const list = (value: JSONValue | undefined): string[] => (Array.isArray(value) ? value.map(text) : text(value).split(',')).map(item => item.trim()).filter(Boolean);

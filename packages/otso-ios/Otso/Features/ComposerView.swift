@@ -54,8 +54,16 @@ struct ComposerView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarTitleMenu {
                 if draft.editURL == nil {
+                    let kinds = store.preferences.menuKinds(current: draft.kind)
                     Picker("Post Type", selection: kind) {
-                        ForEach(store.preferences.visibleKinds.contains(draft.kind) ? store.preferences.visibleKinds : PostKind.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
+                        ForEach(kinds.first) { Label($0.title, systemImage: $0.symbol).tag($0) }
+                    }
+                    if !kinds.more.isEmpty {
+                        Menu {
+                            ForEach(kinds.more) { other in
+                                Button { kind.wrappedValue = other } label: { Label(other.title, systemImage: other.symbol) }
+                            }
+                        } label: { Label("More", systemImage: "ellipsis") }
                     }
                 }
             }

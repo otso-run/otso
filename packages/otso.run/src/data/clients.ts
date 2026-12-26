@@ -307,7 +307,7 @@ export const FEATURES: FeatureGroup[] = [
 			},
 			{
 				name: 'List only drafts, without posts',
-				has: posting('no', 'no', ['yes', 'tap the title, Drafts Only'], 'no', ['yes', 'in the drafts Base'], ['yes', 'it only has drafts']),
+				has: posting(['yes', 'the Drafts tab'], ['yes', 'the Drafts tab'], ['yes', 'the Drafts tab'], 'no', ['yes', 'in the drafts Base'], ['yes', 'it only has drafts']),
 			},
 			{
 				name: 'Change a draft’s type from the list',
