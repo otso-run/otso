@@ -26,9 +26,11 @@ Window {
         function leave() { page.leave() }   // back to the reMarkable interface
         function whatsNew() { whatsNew.open(App.releaseNotes(false)) }
         function home() { stack = ["Home"]; args = [null]; load() }
+        // However a screen is left, what was typed there and not yet added counts, such as a tag. Shortcuts that open
+        // or close a draft call it first, so it goes to the draft it was typed for.
+        function keepTyped() { if (loader.item && loader.item.leaving) loader.item.leaving() }
         function load() {
-            // However a screen is left, what was typed there and not yet added counts, such as a tag.
-            if (loader.item && loader.item.leaving) loader.item.leaving()
+            keepTyped()
             // With full refresh on, the black frame is drawn first and the screen loads just after.
             if (App.prefs.fullRefresh !== false && App.onTablet) clearFlash.start()
             else loadNow()
@@ -420,7 +422,7 @@ Window {
         } }
     Shortcut { sequences: ["Ctrl+/", "Alt+/", "Ctrl+?", "Alt+?", "Ctrl+Shift+/", "Alt+Shift+/"]; onActivated: shortcuts.toggle() }
     Shortcut { sequences: ["Ctrl+Shift+R", "Alt+Shift+R"]; onActivated: { App.log("screen refresh"); clearFlash.refresh() } }
-    Shortcut { sequences: ["Ctrl+N", "Alt+N"]; enabled: App.signedIn; onActivated: { App.newDraft("article"); nav.show("Composer") } }
-    Shortcut { sequences: ["Ctrl+H", "Alt+H"]; onActivated: { App.closeDraft(); nav.home() } }
+    Shortcut { sequences: ["Ctrl+N", "Alt+N"]; enabled: App.signedIn; onActivated: { nav.keepTyped(); App.newDraft("article"); nav.show("Composer") } }
+    Shortcut { sequences: ["Ctrl+H", "Alt+H"]; onActivated: { nav.keepTyped(); App.closeDraft(); nav.home() } }
     Shortcut { sequences: ["Ctrl+,", "Alt+,"]; onActivated: nav.show("Settings") }
 }

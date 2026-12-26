@@ -501,6 +501,7 @@ void AppController::sync() {
         m_store.saveLibrary(m_library);
         log(QString("sync: %1 posts from %2 in %3 s").arg(r.posts.size()).arg(r.source).arg(m_syncTimer.elapsed() / 1000));
         emit libraryChanged();
+        refreshFollows();   // the copies on these posts can say whose accounts to read, when the server doesn't
     });
 }
 

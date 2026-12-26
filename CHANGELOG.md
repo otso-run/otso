@@ -37,10 +37,6 @@ All notable changes to Otso are recorded here. The format is based on
 - The iPhone, iPad and Mac app opens on a Welcome screen with its two ways in, pairing with otso for the Vault or signing in to your website to publish, instead of the sign-in form. Pair with otso shows the steps, scans the code `otso pair` shows with the camera, and takes a pasted link; the link is still shown for you to confirm before anything connects. [#132](https://github.com/otso-run/otso/pull/132)
 - The iPhone, iPad and Mac app is organised as two tabs, Vault (your archive on the Mac) and Publish (your website), plus a Search tab. You no longer have to sign in to a website first: until you sign in, Publish shows the sign-in form, and until you pair, Vault shows how to pair. On iPhone with iOS 26 the tabs are a Liquid Glass bar with Capture or New Post in a glass bar above it; on iPad and the Mac they become a sidebar. The share sheet's Keep in Archive button is now Save to Vault. [#122](https://github.com/otso-run/otso/pull/122)
 
-### Fixed
-
-- Up, Down and Escape work in the slash menu of Otso for reMarkable. Before, they moved the cursor or left the post. [#196](https://github.com/otso-run/otso/pull/196)
-
 ### Added
 
 - Otso for reMarkable links to your own posts as you write: type `[[` and part of a post's name and pick it, or close the brackets on its exact name. `@` suggests people you follow on Bluesky and Mastodon, in posts and in the social text. Tags in Details are pills, with the tags you've used before suggested as you type. Hold a post in the list to copy its link, and `/paste` pastes it. [#196](https://github.com/otso-run/otso/pull/196)
@@ -144,6 +140,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Fixed
 
+- Up, Down and Escape work in the slash menu of Otso for reMarkable. Before, they moved the cursor or left the post. [#196](https://github.com/otso-run/otso/pull/196)
 - With the drafts hub, Otso for reMarkable no longer doubles drafts that came from Drafts on GitHub. A draft it imported from a file that another device's copy already brought to the hub takes that draft over, and copies already on the hub become one. The tablet knows which file each of its drafts came from, so it also finds its own copies, whose ids don't match the other devices'. The copy that stays is the one the other devices match, with the most recent words; the others stay in the hub's history. Typing with the hub on also no longer starts a sync of every draft: while the open draft is shared live, its own changes travel over its socket, and drafts unchanged on the tablet and on the hub are skipped. [#160](https://github.com/otso-run/otso/pull/160)
 - With the drafts hub, Otso for reMarkable changes a draft's pictures one by one instead of rewriting the whole list, so describing or adding different pictures on two devices at the same time keeps both changes. [#154](https://github.com/otso-run/otso/pull/154)
 - When your site refuses a post, the iPhone, iPad and Mac app now says why, using the site's own Micropub error, instead of only "Your site returned HTTP 400". Form-encoded posts now send several values of a property as `name[]`, so a post to two syndication targets is no longer refused as structured data. [#136](https://github.com/otso-run/otso/pull/136)
