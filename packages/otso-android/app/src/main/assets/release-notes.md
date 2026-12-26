@@ -2,9 +2,13 @@
 
 The top version is the app's version. Each `-` line shows in the app under What's New.
 
-## 0.8
+## 0.9
 
 - Editing a photo post's caption or tags works again. It asked for a photo the post already had.
+
+## 0.8
+
+- A draft you delete no longer comes back when Otso for Obsidian syncs the same drafts.
 
 ## 0.7
 
