@@ -2,6 +2,12 @@
 
 The top version is the app's version. Each `-` line shows in the app under What's New.
 
+## 0.7
+
+- Link to your own posts: type [[ and part of a post's name and pick it from the list. Closing the brackets on an exact name links it, too.
+- Type @ to mention someone you follow on Bluesky or Mastodon, in a post or in its social text.
+- Tags in Details are pills, with your site's tags suggested as you type.
+
 ## 0.6
 
 - See only your drafts: tap the title at the top of the list and choose Drafts Only. The app opens that way until you change it back.
