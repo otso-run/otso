@@ -118,6 +118,25 @@ describe('sync engine', () => {
 		expect(String(hub.room(id).doc.body)).toBe('first, still wanted');
 	});
 
+	test('a draft deleted on a phone stays deleted when its note was never touched', async () => {
+		const hub = new FakeHub();
+		const id = nextId();
+		// The phone apps write an empty social-copy into every draft; a note has no way to say it.
+		await appDraft(hub, id, { title: 'Unwanted', body: 'x', meta: { tags: ['one'], 'social-copy': {} } });
+		const { notes, engine, state } = device(hub);
+		await engine.syncAll();
+		const path = state.paths[id]!;
+		const before = Automerge.getHeads(hub.room(id).doc);
+		await engine.noteChanged(path);
+		await engine.syncAll();
+		expect(Automerge.getHeads(hub.room(id).doc)).toEqual(before);
+
+		await hub.room(id).remove();
+		await engine.remoteChanged({ id, type: 'note', title: 'Unwanted', modified: 0, deleted: true, heads: Automerge.getHeads(hub.room(id).doc) });
+		expect(hub.room(id).doc.deleted).toBe(true);
+		expect(notes.trashed).toEqual([path]);
+	});
+
 	test('moving a note out of the folder (after publishing) removes the draft', async () => {
 		const hub = new FakeHub();
 		const { notes, engine, state } = device(hub);
