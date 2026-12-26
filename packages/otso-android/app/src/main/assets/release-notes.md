@@ -2,6 +2,10 @@
 
 The top version is the app's version. Each `-` line shows in the app under What's New.
 
+## 0.8
+
+- A draft you delete no longer comes back when Otso for Obsidian syncs the same drafts.
+
 ## 0.7
 
 - Link to your own posts: type [[ and part of a post's name and pick it from the list. Closing the brackets on an exact name links it, too.

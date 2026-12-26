@@ -86,10 +86,11 @@ object DraftDocs {
             changed = text(tx, "title", draft.title) or changed
             changed = text(tx, "body", draft.content) or changed
 
-            val wanted = meta(draft)
             val existing = tx.get(root, "meta").orElse(null) as? AmValue.Map
             val metaId = existing?.id ?: tx.set(root, "meta", ObjectType.MAP).also { changed = true }
             val current = existing?.let { json(tx, it) as? JsonObject } ?: JsonObject(emptyMap())
+            // No social text only needs saying to clear some: adding {} where there is none would be an edit nobody made.
+            val wanted = JsonObject(meta(draft).filterNot { (key, value) -> key == "social-copy" && key !in current && value == JsonObject(emptyMap()) })
             changed = update(tx, metaId, current, wanted) or changed
 
             if (changed && tx.get(root, "deleted").orElse(null).let { it is AmValue.Bool && it.value } && (number(tx.get(root, "posted").orElse(null)) ?: 0) <= 0) {
