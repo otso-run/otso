@@ -40,6 +40,8 @@ class LiveEditor(
     private val store: DraftStore,
     private val signIn: HubSignIn?,
     private val id: String,
+    /** The type the draft gets if it is new. */
+    private val newKind: String,
     /** Another device's change arrived: the title and text as they now read. */
     private val arrived: (title: String, body: String) -> Unit,
     private val status: (Status) -> Unit,
@@ -143,7 +145,7 @@ class LiveEditor(
         if (!open) return
         val fresh = DraftDocs.isEmpty(seen)
         if (fresh && title.isBlank() && body.isBlank()) return
-        if (fresh) DraftText.create(seen, id, Otso.newFormat.value)
+        if (fresh) DraftText.create(seen, id, Otso.newFormat.value, newKind)
         val changed = DraftText.setTitle(seen, title) or DraftText.setBody(seen, body)
         if (!changed && !fresh) return
         synchronized(doc) { doc.merge(seen) }

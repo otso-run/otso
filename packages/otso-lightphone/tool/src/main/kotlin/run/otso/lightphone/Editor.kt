@@ -97,7 +97,7 @@ import com.thelightphone.sdk.ui.defaultKeyboardOptions
 import run.otso.core.MarkdownSpan
 import run.otso.core.MarkdownStyle
 
-class EditorViewModel(private val id: String, typing: Boolean, audio: LightAudio, filesDir: File) : LightViewModel<Unit>() {
+class EditorViewModel(private val id: String, newKind: String, typing: Boolean, audio: LightAudio, filesDir: File) : LightViewModel<Unit>() {
     val body = TextFieldState()
     val title = MutableStateFlow("")
     val status = MutableStateFlow(LiveEditor.Status.Connecting)
@@ -120,7 +120,7 @@ class EditorViewModel(private val id: String, typing: Boolean, audio: LightAudio
     }
     /** The other devices with this draft open, and where they are in it. */
     val others get() = live.others
-    private val live = LiveEditor(viewModelScope, Otso.store, Otso.signIn.value, id, ::arrived) { status.value = it }
+    private val live = LiveEditor(viewModelScope, Otso.store, Otso.signIn.value, id, newKind, ::arrived) { status.value = it }
 
     init {
         CrashLog.step("opened a draft")
@@ -332,13 +332,15 @@ private class EditorKeys(
  */
 class EditorScreen(
     private val sealedActivity: SealedLightActivity, private val id: String,
+    /** The type the draft gets if it is new. */
+    private val newKind: String = DraftText.NEW_KIND,
     /** Opens with the keyboard up, for a post whose text was just read. */
     private val typing: Boolean = false,
 ) : LightScreen<Unit, EditorViewModel>(sealedActivity) {
     override val viewModelClass: Class<EditorViewModel>
         get() = EditorViewModel::class.java
 
-    override fun createViewModel() = EditorViewModel(id, typing, DefaultLightAudio(sealedActivity), lightContext.filesDir)
+    override fun createViewModel() = EditorViewModel(id, newKind, typing, DefaultLightAudio(sealedActivity), lightContext.filesDir)
 
     private var keyboard: Lp3KeyboardViewModel<*>? = null
     private var keys: TextFieldKeyboardCallback? = null

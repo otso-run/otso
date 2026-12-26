@@ -2,11 +2,16 @@
 
 The top version is the tool's version, the same as versionName in lighttool.toml. Each `-` line shows in the tool under What's new.
 
-## 0.14.0
+## 0.15.0
 
 - Voice typing goes on when you lock the phone. The lock screen shows it with a pause button, then stop or go on.
 - A draft you leave open shows on the lock screen as Continue editing. Tap it to go back to it, or stop to take it off.
 - The screen stays on while voice typing listens. After ten minutes without a word, it pauses.
+
+## 0.14.0
+
+- Hold NEW to pick the type of post before you write.
+- NEW starts an article. Article, note and photo come first in the list of types, and the others are under More.
 
 ## 0.13.0
 

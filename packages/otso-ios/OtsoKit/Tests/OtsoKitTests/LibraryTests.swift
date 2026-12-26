@@ -191,6 +191,20 @@ final class MarkdownTests: XCTestCase {
         var draft = Draft(kind: .article); draft.content = "<p>x</p>"; draft.isHTML = true
         XCTAssertNil(try Payload.create(draft).object?["properties"]?.object?["p3k-content-type"])
     }
+    func testMenusShowTheMainKindsFirst() {
+        var prefs = Preferences()
+        XCTAssertEqual(prefs.menuKinds().first, [.article, .note, .photo])
+        XCTAssertEqual(Set(prefs.menuKinds().first + prefs.menuKinds().more), Set(PostKind.allCases))
+        XCTAssertEqual(prefs.newKind, .article)
+        // A draft's own kind is in reach, even a hidden one.
+        XCTAssertEqual(prefs.menuKinds(current: .event).first, [.article, .note, .photo, .event])
+        prefs.hiddenKinds = [.like, .article]
+        XCTAssertEqual(prefs.newKind, .note)
+        XCTAssertTrue(prefs.menuKinds(current: .like).first.contains(.like))
+        // Without any main kind there is nothing to put the others behind.
+        prefs.hiddenKinds = PostKind.main
+        XCTAssertTrue(prefs.menuKinds().more.isEmpty)
+    }
     func testOldPreferencesStillLoad() throws {
         let prefs = try JSONDecoder().decode(Preferences.self, from: Data(#"{"weightUnit":"kg"}"#.utf8))
         XCTAssertEqual(prefs.weightUnit, "kg")

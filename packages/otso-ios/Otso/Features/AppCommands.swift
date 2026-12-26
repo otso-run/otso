@@ -6,7 +6,7 @@ struct AppCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Post") { store.tab = .publish; store.compose(store.preferences.visibleKinds.first ?? .note) }
+            Button("New Post") { if store.tab != .posts { store.tab = .drafts }; store.compose(store.preferences.newKind) }
                 .keyboardShortcut("n")
                 .disabled(store.account == nil)
             Button("Capture a Thought") { store.tab = .vault; store.capturing = true }
@@ -14,8 +14,9 @@ struct AppCommands: Commands {
                 .disabled(!store.otso.canCapture)
         }
         CommandMenu("Go") {
-            Button("Vault") { store.tab = .vault }.keyboardShortcut("1")
-            Button("Publish") { store.tab = .publish }.keyboardShortcut("2")
+            Button("Drafts") { store.tab = .drafts }.keyboardShortcut("1").disabled(store.account == nil)
+            Button("Posts") { store.tab = .posts }.keyboardShortcut("2")
+            Button("Vault") { store.tab = .vault }.keyboardShortcut("3")
             Button("Search") {
                 // Before iOS 18 there is no Search tab, and the Vault has the field.
                 if #available(iOS 18.0, *) { store.tab = .search } else { store.tab = .vault }
