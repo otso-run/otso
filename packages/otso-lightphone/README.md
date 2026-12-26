@@ -20,6 +20,11 @@ build service wouldn't take it, because it uses Automerge, which isn't on the SD
   and reach your other devices like typing. Tap it again to stop. It runs on the phone with no network, using
   [Moonshine](https://github.com/moonshine-ai/moonshine) Small Streaming (English). The first time, LightOS asks for
   the microphone, and the tool takes a few seconds to copy the model out.
+- **With the phone locked:** voice typing goes on when you press the power button. The lock screen shows the draft
+  the way it shows a podcast: **Listening** over its title, with pause, and once paused, stop and play. Tap the title
+  to go back to the draft. When you aren't talking, a draft you left open shows as **Continue editing**, with stop to
+  take it off the lock screen. The screen stays on while voice typing listens, and it pauses after ten minutes without
+  a word.
 - **Offline:** edits stay on the phone and merge when the hub can be reached again. The editor's heading says
   "offline" while it can't reach the hub.
 
@@ -30,6 +35,13 @@ keystroke to the tool as it is typed. Neither keyboard offers dictation to tools
 apps), so the tool brings its own: the Light SDK's microphone capture feeds Moonshine's streaming recognizer. The
 model (about 140 MB, listed in `moonshine-model.txt`) is downloaded by `build.sh` and bundled into the APK, which makes
 it about 220 MB.
+
+LightOS's lock screen shows only media sessions, so the draft is published as one. LightOS chooses the buttons (stop
+appears once it's paused) and hides the two lines of text when **Audio Details** is off in its Home Screen settings.
+Android silences the microphone behind the lock screen unless the app runs a foreground service of the microphone
+type. The Light SDK has neither a way to ask for that service nor one for a session without playback, and it forbids
+both in a tool's own sources, so they live in a separate Android module, `voice/`. That's another reason this build is
+for sideloading only. A draft's title, or its first words, can be read on the lock screen.
 
 ## Signing in
 
