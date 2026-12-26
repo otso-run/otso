@@ -23,8 +23,21 @@ final class OtsoUITests: XCTestCase {
         return view.waitForExistence(timeout: 3) ? view : app.textFields["composer.content"]
     }
 
+    /// Holds New Post and picks a type.
+    private func compose(_ kind: String, in app: XCUIApplication) {
+        app.buttons["compose"].press(forDuration: 1)
+        let item = app.buttons[kind].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5)); item.tap()
+    }
+
     private func row(_ text: String, in app: XCUIApplication) -> XCUIElement {
         app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    /// The app opens on Drafts; most of these look at the Posts tab, which has the drafts and the site's posts.
+    private func showPosts(_ app: XCUIApplication) {
+        let tab = app.buttons["Posts"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 5)); tab.tap()
     }
 
     /// Before anything is set up, the Welcome screen offers both ways in.
@@ -88,7 +101,7 @@ final class OtsoUITests: XCTestCase {
         let text = "A thought saved on this device \(Int(Date().timeIntervalSince1970))"
         let app = launch()
         XCTAssertTrue(app.buttons["compose"].waitForExistence(timeout: 5))
-        app.buttons["compose"].tap()
+        compose("Note", in: app)
         let field = content(in: app)
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap(); field.typeText(text)
@@ -146,6 +159,37 @@ final class OtsoUITests: XCTestCase {
         XCTAssertGreaterThan(row(first, in: app).frame.minY, row(second, in: app).frame.minY)
         capture(app, "drafts-own-order")
         app.buttons["drafts.sort"].tap(); capture(app, "drafts-sort-menu")
+    }
+
+    /// The app opens on Drafts, without the site's posts; New Post starts an article, and publishing shows it in Posts.
+    func testOpensOnDraftsAndNewPostIsAnArticle() {
+        let text = "Tomatoes by the south wall \(Int(Date().timeIntervalSince1970))"
+        let app = launch()
+        func capture(_ name: String) {
+            sleep(1)
+            let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
+        }
+        XCTAssertTrue(app.navigationBars["Drafts"].waitForExistence(timeout: 5))
+        app.buttons["compose"].press(forDuration: 1)
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 5)); capture("new-menu")
+        XCTAssertTrue(app.buttons["Article"].exists && app.buttons["Note"].exists && app.buttons["Photo"].exists)
+        XCTAssertFalse(app.buttons["Bookmark"].exists)
+        app.buttons["More"].tap()
+        XCTAssertTrue(app.buttons["Bookmark"].waitForExistence(timeout: 5)); capture("new-menu-more")
+        app.terminate(); app.launch()
+        XCTAssertTrue(app.buttons["compose"].waitForExistence(timeout: 5)); app.buttons["compose"].tap()
+        let editor = app.textViews["article.content"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5)); editor.tap(); editor.typeText(text)
+        app.buttons["close"].tap()
+        XCTAssertTrue(row(text, in: app).waitForExistence(timeout: 5)); capture("drafts-tab")
+        XCTAssertFalse(row("A heron on the river", in: app).exists)
+        showPosts(app)
+        XCTAssertTrue(row(text, in: app).waitForExistence(timeout: 5)); capture("posts-tab")
+        app.buttons["Drafts"].firstMatch.tap()
+        row(text, in: app).tap()
+        XCTAssertTrue(app.buttons["publish"].waitForExistence(timeout: 5)); app.buttons["publish"].tap()
+        XCTAssertTrue(app.buttons["posts.kind.all"].waitForExistence(timeout: 15), "Is scripts/fixture_server.py running?")
+        XCTAssertTrue(row(text, in: app).waitForExistence(timeout: 5)); capture("after-publishing")
     }
 
     func testBlankNoteCannotPostAndLeavesNoDraft() {
@@ -247,8 +291,9 @@ final class OtsoUITests: XCTestCase {
         app.buttons["Done"].tap()
     }
 
-    /// Filters the list, since posts sit below any drafts and lists only build rows on screen.
+    /// Filters the Posts tab, since posts sit below any drafts and lists only build rows on screen.
     private func search(_ text: String, in app: XCUIApplication) {
+        showPosts(app)
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -277,6 +322,7 @@ final class OtsoUITests: XCTestCase {
 
     func testKindChipsNarrowThePosts() throws {
         let app = launch()
+        showPosts(app)
         XCTAssertTrue(row("A heron on the river", in: app).waitForExistence(timeout: 15), "Is scripts/fixture_server.py running?")
         let photos = app.buttons["posts.kind.photo"]
         XCTAssertTrue(photos.waitForExistence(timeout: 5))
@@ -349,6 +395,7 @@ final class OtsoUITests: XCTestCase {
         let app = launch()
         setting("Like", in: app, postType: true, on: false)
         app.buttons["compose"].press(forDuration: 1)
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 5)); app.buttons["More"].tap()
         XCTAssertTrue(app.buttons["Repost"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Like"].exists)
         app.buttons["Repost"].tap()
@@ -370,7 +417,7 @@ final class OtsoUITests: XCTestCase {
         let app = launch()
         format("Markdown", in: app)
         defer { app.terminate(); let again = launch(); format("Plain Text", in: again) }
-        app.buttons["compose"].tap()
+        compose("Note", in: app)
         let field = content(in: app)
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap(); field.typeText(text)
@@ -521,7 +568,7 @@ final class OtsoUITests: XCTestCase {
         }
         app = launch()
         XCTAssertTrue(app.buttons["compose"].waitForExistence(timeout: 5)); capture(app, "home-light")
-        app.buttons["compose"].tap()
+        compose("Note", in: app)
         XCTAssertTrue(content(in: app).waitForExistence(timeout: 5)); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         capture(app, "composer-light"); app.terminate()
         app = launch(["--dark"])

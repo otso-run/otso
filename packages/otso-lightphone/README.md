@@ -10,7 +10,8 @@ build service wouldn't take it, because it uses Automerge, which isn't on the SD
 ## What it does
 
 - **Drafts:** every draft on the hub, newest changes first, by title, or in your own order, where you drag drafts by
-  their handles. Your own order is the same on every device. Tap a draft to open it, or **NEW** to start one.
+  their handles. Your own order is the same on every device. Tap a draft to open it, or **NEW** to start an article. Hold **NEW** to
+  pick another type first.
 - **Tags:** hold a draft and choose **Tags** to add tags, new ones included, or take them off. The tag icon under the
   list picks tags to filter by, and the list shows the drafts that have all of them.
 - **Editing:** the draft's title sits in the top bar (tap it to edit) and its text below in reading size, typed on the

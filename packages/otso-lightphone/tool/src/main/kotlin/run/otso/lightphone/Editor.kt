@@ -91,7 +91,7 @@ import com.thelightphone.sdk.ui.defaultKeyboardOptions
 import run.otso.core.MarkdownSpan
 import run.otso.core.MarkdownStyle
 
-class EditorViewModel(id: String, audio: LightAudio, filesDir: File) : LightViewModel<Unit>() {
+class EditorViewModel(id: String, newKind: String, audio: LightAudio, filesDir: File) : LightViewModel<Unit>() {
     val body = TextFieldState()
     val title = MutableStateFlow("")
     val status = MutableStateFlow(LiveEditor.Status.Connecting)
@@ -103,7 +103,7 @@ class EditorViewModel(id: String, audio: LightAudio, filesDir: File) : LightView
     private val dictated = DictationText()
     /** The other devices with this draft open, and where they are in it. */
     val others get() = live.others
-    private val live = LiveEditor(viewModelScope, Otso.store, Otso.signIn.value, id, ::arrived) { status.value = it }
+    private val live = LiveEditor(viewModelScope, Otso.store, Otso.signIn.value, id, newKind, ::arrived) { status.value = it }
 
     init {
         CrashLog.step("opened a draft")
@@ -259,11 +259,12 @@ private class EditorKeys(
  * is what makes the editing live. The keyboard's microphone key starts voice typing on the phone ([Dictation]); the
  * words appear at the caret as they're recognized.
  */
-class EditorScreen(private val sealedActivity: SealedLightActivity, private val id: String) : LightScreen<Unit, EditorViewModel>(sealedActivity) {
+/** A draft, open to read or edit. [newKind] is the type it gets if it is new. */
+class EditorScreen(private val sealedActivity: SealedLightActivity, private val id: String, private val newKind: String = DraftText.NEW_KIND) : LightScreen<Unit, EditorViewModel>(sealedActivity) {
     override val viewModelClass: Class<EditorViewModel>
         get() = EditorViewModel::class.java
 
-    override fun createViewModel() = EditorViewModel(id, DefaultLightAudio(sealedActivity), lightContext.filesDir)
+    override fun createViewModel() = EditorViewModel(id, newKind, DefaultLightAudio(sealedActivity), lightContext.filesDir)
 
     private var keyboard: Lp3KeyboardViewModel<*>? = null
     private var typing: TextFieldKeyboardCallback? = null

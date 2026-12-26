@@ -2,6 +2,11 @@
 
 The top version is the tool's version, the same as versionName in lighttool.toml. Each `-` line shows in the tool under What's new.
 
+## 0.12.0
+
+- Hold NEW to pick the type of post before you write.
+- NEW starts an article. Article, note and photo come first in the list of types, and the others are under More.
+
 ## 0.11.0
 
 - Tagging a draft also lists the tags on your site's posts. They're kept on the phone, so they're there offline.

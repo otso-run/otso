@@ -2,6 +2,12 @@
 
 The top version is the app's version. Each `-` line shows in the app under What's New.
 
+## 0.7
+
+- The app opens on a Drafts tab with nothing but your drafts. The Posts tab has your drafts above your site's posts, as before. The tabs replace the title's Drafts Only choice.
+- New Post starts an article. Hold it to pick another type: article, note and photo come first, and the others are under More.
+- After you publish a draft, the app shows it in Posts.
+
 ## 0.6
 
 - See only your drafts: tap the title at the top of the list and choose Drafts Only. The app opens that way until you change it back.

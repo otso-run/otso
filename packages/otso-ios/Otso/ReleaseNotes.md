@@ -2,6 +2,12 @@
 
 The top version is the app's version: run `python3 scripts/generate_project.py` after adding one. Each `-` line shows in the app under What's New.
 
+## 1.5
+
+- The app opens on a new Drafts tab with nothing but your drafts. Posts, which was called Publish, has your drafts above your site's posts, as before.
+- New Post starts an article. Hold it to pick another type: article, note and photo come first, and the others are under More.
+- After you publish a draft, the app shows it in Posts.
+
 ## 1.4
 
 - Tagging a draft suggests your site's tags even when posts aren't kept on this device.

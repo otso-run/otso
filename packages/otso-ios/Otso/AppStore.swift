@@ -30,9 +30,8 @@ final class AppStore {
     /// The on-screen element the composer zooms out of: a draft row, or the compose button.
     var composerSource = AppStore.composeSource
     var showSettings = false
-    /// The tab on show: Vault (the archive on the paired Mac), Publish (the website) or Search.
-    /// The app opens on Publish, with its drafts and posts.
-    var tab: AppTab = .publish
+    /// The tab on show: Drafts, Posts (the website), Vault (the archive on the paired Mac) or Search. The app opens on Drafts.
+    var tab: AppTab = .drafts
     /// The capture sheet for the Vault, from its action bar or toolbar.
     var capturing = false
     /// What the Search tab is looking for; the field belongs to the tab, the results to its archive view.
@@ -488,6 +487,8 @@ final class AppStore {
         library.upsert(post)
         recentlySent.insert(post.url)
         saveLibrary()
+        // It left the drafts, so show where it went.
+        if tab == .drafts && !post.isDraft { tab = .posts }
     }
 
     private func forget(url: URL) {

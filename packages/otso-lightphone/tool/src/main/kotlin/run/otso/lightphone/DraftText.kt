@@ -16,6 +16,7 @@ import kotlinx.serialization.json.booleanOrNull
 import run.otso.core.ContentFormat
 import run.otso.core.SocialCopy
 import run.otso.core.DraftDocs
+import run.otso.core.PostKind
 import run.otso.core.TextDiff
 
 /** A draft as the list shows it. */
@@ -40,19 +41,23 @@ data class DraftSummary(
 object DraftText {
     private val root = ObjectId.ROOT
 
+    /** What NEW starts when no type is chosen. */
+    const val NEW_KIND = "article"
+
     /**
-     * A new note. Like every app, the device that makes a draft writes its fields in its own first change, so the hub
+     * A new draft of [type]. Like every app, the device that makes a draft writes its fields in its own first change, so the hub
      * never holds two first versions of one draft.
      */
-    fun create(doc: Document, id: String, format: ContentFormat = ContentFormat.MARKDOWN, now: Long = System.currentTimeMillis()) {
+    fun create(doc: Document, id: String, format: ContentFormat = ContentFormat.MARKDOWN, type: String = NEW_KIND, now: Long = System.currentTimeMillis()) {
         doc.startTransaction().use { tx ->
             tx.set(root, "id", id)
-            tx.set(root, "type", "note")
+            tx.set(root, "type", type)
             tx.set(root, "title", ObjectType.TEXT)
             tx.set(root, "body", ObjectType.TEXT)
             val meta = tx.set(root, "meta", ObjectType.MAP)
             // The format as the other apps mark it: Quill's content type for Markdown, `html` for HTML.
-            when (format) {
+            // An article can't be plain text, so it takes the nearest format it can have.
+            when (PostKind.fromRaw(type)?.let { format.fitted(it) } ?: format) {
                 ContentFormat.MARKDOWN -> tx.set(tx.set(meta, "fields", ObjectType.MAP), CONTENT_TYPE, MARKDOWN)
                 ContentFormat.HTML -> tx.set(meta, "html", true)
                 ContentFormat.PLAIN -> Unit

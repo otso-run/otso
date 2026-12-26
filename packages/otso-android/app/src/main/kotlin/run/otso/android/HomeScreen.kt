@@ -8,7 +8,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -35,7 +34,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Inventory2
@@ -70,9 +68,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -181,7 +181,7 @@ fun HomeScreen(store: AppStore, openSettings: () -> Unit, openArchive: (() -> Un
     }
 
     val hidden = store.preferences.hiddenKinds.toSet()
-    // Drafts saved on the site come with its posts, and stay when only drafts are listed.
+    // Drafts saved on the site come with its posts, and are on the Drafts tab too.
     val posts = store.library.search(search).filter { it.kind !in hidden && (!store.draftsOnly || it.isDraft && Tags.matches(it.categories, filter)) }
     // How far the posts have synced has no place among drafts.
     val syncProgress = store.syncProgress.takeIf { !store.draftsOnly }
@@ -192,7 +192,7 @@ fun HomeScreen(store: AppStore, openSettings: () -> Unit, openArchive: (() -> Un
 
     fun show(draftsOnly: Boolean) {
         if (draftsOnly == store.draftsOnly) return
-        store.showDraftsOnly(draftsOnly)
+        store.draftsOnly = draftsOnly
         list.requestScrollToItem(0)
     }
 
@@ -212,7 +212,7 @@ fun HomeScreen(store: AppStore, openSettings: () -> Unit, openArchive: (() -> Un
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         } else Column {
-                            ViewTitle(store.account?.host ?: "Posts", store.draftsOnly, ::show)
+                            Text(store.account?.host ?: "Otso", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             syncProgress?.let { Text(syncText(it), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                     },
@@ -224,6 +224,7 @@ fun HomeScreen(store: AppStore, openSettings: () -> Unit, openArchive: (() -> Un
                     },
                     scrollBehavior = scroll,
                 )
+                HomeTabs(store.draftsOnly, ::show)
                 syncProgress?.let { progress ->
                     if (progress.fraction != null) LinearProgressIndicator(progress = { progress.fraction.toFloat() }, modifier = Modifier.fillMaxWidth())
                     else if (progress.count > 0) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -323,6 +324,7 @@ private fun EmptyState(store: AppStore, empty: Boolean, search: String) {
             store.draftsOnly && store.drafts.isEmpty() && store.library.posts.none { it.isDraft } -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Outlined.EditNote, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("No Drafts", style = MaterialTheme.typography.titleLarge)
+                Text("Anything you start and don’t publish waits here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             store.drafts.isEmpty() && store.library.posts.isEmpty() && store.syncing -> CircularProgressIndicator()
             store.drafts.isEmpty() && store.library.posts.isEmpty() -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -350,29 +352,17 @@ private val DraftSort.icon get() = when (this) {
     DraftSort.CUSTOM -> Icons.Outlined.DragHandle
 }
 
-/** The home screen's title, which opens a menu to list drafts and posts or only drafts. */
+/** Drafts, with nothing but drafts, and Posts, with the drafts above the site's posts. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ViewTitle(site: String, draftsOnly: Boolean, onPick: (Boolean) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    Box {
-        Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Choose What to List") { menu = true }.testTag("home-view"),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(if (draftsOnly) "Drafts" else site, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Icon(Icons.Outlined.ArrowDropDown, null)
-        }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            for ((only, title) in listOf(false to "Drafts and Posts", true to "Drafts Only")) {
-                DropdownMenuItem(
-                    text = { Text(title) },
-                    trailingIcon = if (only == draftsOnly) ({ Icon(Icons.Outlined.Check, "Selected") }) else null,
-                    onClick = { menu = false; onPick(only) },
-                )
-            }
-        }
+private fun HomeTabs(draftsOnly: Boolean, onPick: (Boolean) -> Unit) {
+    PrimaryTabRow(selectedTabIndex = if (draftsOnly) 0 else 1) {
+        Tab(selected = draftsOnly, onClick = { onPick(true) }, text = { Text("Drafts") }, modifier = Modifier.testTag("tab-drafts"))
+        Tab(selected = !draftsOnly, onClick = { onPick(false) }, text = { Text("Posts") }, modifier = Modifier.testTag("tab-posts"))
     }
 }
 
-/** The Drafts heading, with the order the drafts are in and a menu to change it. When only drafts are listed, the title says so already. */
+/** The Drafts heading, with the order the drafts are in and a menu to change it. On the Drafts tab, the tab says so already. */
 @Composable
 private fun DraftsHeader(store: AppStore) {
     var menu by remember { mutableStateOf(false) }
@@ -445,7 +435,7 @@ private fun TagsDialog(draft: Draft, known: List<String>, onDismiss: () -> Unit,
     )
 }
 
-/** Tap for the first post type. Touch and hold for every other kind of post. */
+/** Tap for the first post type. Touch and hold to choose one, with the less common ones under More. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ComposeButton(store: AppStore, onEditPost: () -> Unit) {
@@ -455,7 +445,7 @@ private fun ComposeButton(store: AppStore, onEditPost: () -> Unit) {
         FloatingActionButton(onClick = {}, modifier = Modifier.testTag("compose")) {
             Box(
                 Modifier.size(56.dp).combinedClickable(
-                    onClick = { store.compose(store.preferences.visibleKinds.firstOrNull() ?: run.otso.core.PostKind.NOTE) },
+                    onClick = { store.compose(store.preferences.newKind) },
                     onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true },
                     onClickLabel = "New Post", onLongClickLabel = "Choose Post Type",
                 ),
@@ -463,12 +453,11 @@ private fun ComposeButton(store: AppStore, onEditPost: () -> Unit) {
             ) { Icon(Icons.Outlined.Edit, "New Post") }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            for (kind in store.preferences.visibleKinds) {
-                DropdownMenuItem(text = { Text(kind.title) }, leadingIcon = { Icon(kind.icon, null) }, onClick = { menu = false; store.compose(kind) })
+            KindMenuItems(store.preferences, onPick = { kind -> menu = false; store.compose(kind) }) {
+                HorizontalDivider()
+                DropdownMenuItem(text = { Text("Voice Note") }, leadingIcon = { Icon(Icons.Outlined.Mic, null) }, onClick = { menu = false; store.composeVoiceNote() })
+                DropdownMenuItem(text = { Text("Edit Post…") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { menu = false; onEditPost() })
             }
-            HorizontalDivider()
-            DropdownMenuItem(text = { Text("Voice Note") }, leadingIcon = { Icon(Icons.Outlined.Mic, null) }, onClick = { menu = false; store.composeVoiceNote() })
-            DropdownMenuItem(text = { Text("Edit Post…") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { menu = false; onEditPost() })
         }
     }
 }

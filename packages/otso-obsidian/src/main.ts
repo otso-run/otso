@@ -14,7 +14,7 @@ import { SyncEngine, type DocStore, type EngineState, type Notes } from './engin
 import { HubClient, HubError, type DraftSummary, type Http as HubHttp, type Socket } from './hub';
 import { betterName, freeName, givenName, namesIn, pathParts } from './name';
 import {
-	discover, finishSignIn, KINDS, OtsoError, publish, startSignIn,
+	discover, finishSignIn, KINDS, MAIN_KINDS, OtsoError, publish, startSignIn,
 	type Account, type Http as WebHttp, type PendingSignIn
 } from './micropub';
 import { changeType, ID_KEY, noteType, readNote, TARGET_KINDS, writeNote } from './note';
@@ -479,16 +479,24 @@ export default class OtsoPlugin extends Plugin {
 		this.addKindMenu(menu, 'Post type', 'shapes', kind => { void this.setType(files, kind); }, current);
 	}
 
-	/** A menu item that opens every kind of post, `current` ticked. */
+	/** A menu item that opens the kinds of post, `current` ticked: the main ones, then the rest under More. */
 	private addKindMenu(menu: Menu, title: string, icon: string, choose: (kind: string) => void, current?: string): void {
 		menu.addItem(item => {
 			item.setTitle(title).setIcon(icon);
 			// Submenus work in Obsidian but aren't in its published types; without them, ask in a list.
-			const submenu = (item as MenuItem & { setSubmenu?(): Menu }).setSubmenu?.();
+			const submenuOf = (item: MenuItem) => (item as MenuItem & { setSubmenu?(): Menu }).setSubmenu?.();
+			const submenu = submenuOf(item);
 			if (!submenu) { item.onClick(() => new KindModal(this.app, choose).open()); return; }
-			for (const kind of KINDS) {
-				submenu.addItem(choice => choice.setTitle(kindName(kind)).setChecked(kind === current).onClick(() => choose(kind)));
-			}
+			const add = (to: Menu, kind: string) => {
+				to.addItem(choice => choice.setTitle(kindName(kind)).setChecked(kind === current).onClick(() => choose(kind)));
+			};
+			const main = KINDS.filter((kind, index) => index < MAIN_KINDS || kind === current);
+			for (const kind of main) add(submenu, kind);
+			submenu.addSeparator();
+			submenu.addItem(more => {
+				const rest = submenuOf(more.setTitle('More'));
+				for (const kind of KINDS) if (rest && !main.includes(kind)) add(rest, kind);
+			});
 		});
 	}
 

@@ -54,9 +54,8 @@ class AppStore(context: Context) {
     /** How this device lists drafts. The person's own order is part of the drafts, so it syncs. */
     var draftSort by mutableStateOf(storage.read(DraftSort.serializer(), "draftSort") ?: DraftSort.UPDATED)
         private set
-    /** Whether the home screen lists only drafts, leaving posts out. Kept on this device, so the app opens the same way. */
-    var draftsOnly by mutableStateOf(storage.bool("draftsOnly") ?: false)
-        private set
+    /** Whether the home screen shows its Drafts tab, with only drafts, or its Posts tab. The app opens on Drafts. */
+    var draftsOnly by mutableStateOf(true)
     var receipts by mutableStateOf(storage.read(ListSerializer(Receipt.serializer()), "receipts") ?: emptyList())
         private set
     /** Posts from the site, kept on device for browsing, search and editing. */
@@ -397,11 +396,6 @@ class AppStore(context: Context) {
         reloadDrafts()
     }
 
-    fun showDraftsOnly(on: Boolean) {
-        draftsOnly = on
-        storage.setBool("draftsOnly", on)
-    }
-
     fun sortDrafts(sort: DraftSort) {
         draftSort = sort
         storage.write(DraftSort.serializer(), "draftSort", sort)
@@ -486,6 +480,8 @@ class AppStore(context: Context) {
         library = library.upserting(post)
         recentlySent += post.url
         saveLibrary()
+        // It left the drafts, so show where it went.
+        if (!post.isDraft) draftsOnly = false
         sent++
     }
 
