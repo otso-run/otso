@@ -27,6 +27,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Added
 
+- Voice typing in Otso Drafts for the Light Phone III 0.12.0 goes on when you lock the phone. The lock screen shows the draft the way it shows a podcast, with pause, then stop or play, and tapping its title goes back to it. A draft you leave open shows there too, as Continue editing. The screen stays on while voice typing listens, and it pauses after ten minutes without a word. [#189](https://github.com/otso-run/otso/pull/189)
 - The Android app can list only your drafts: tap the title at the top of the list and choose Drafts Only. Drafts saved on your site stay, under On Your Site, and the app opens that way until you change it back. [#188](https://github.com/otso-run/otso/pull/188)
 - Right-click the drafts folder in Otso for Obsidian and choose **New post** to start a draft of any type there. [#186](https://github.com/otso-run/otso/pull/186)
 - Change a draft's post type from its menu in Otso for Obsidian: right-click it in the file list, on its tab, in the drafts Base or in its text and choose one under **Post type**. With several drafts selected in the file list, it changes them all. A reply, bookmark, like or repost gets a `target` property to fill in. **Publish with Otso** is now in the text's menu, too. [#186](https://github.com/otso-run/otso/pull/186)
