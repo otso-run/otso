@@ -261,7 +261,7 @@ Window {
             function toggle() { visible = !visible; clearFlash.refresh(); if (!visible) loader.item.forceActiveFocus() }
             readonly property var groups: [
                 { title: "Write", keys: [
-                    ["New note", "Ctrl+N"], ["Publish or update", "Ctrl+Enter"], ["Save and close", "Ctrl+S"],
+                    ["New article", "Ctrl+N"], ["Publish or update", "Ctrl+Enter"], ["Save and close", "Ctrl+S"],
                     ["Details", "Ctrl+D"], ["Draw", "Ctrl+P"], ["Focus mode", "Ctrl+Shift+F"], ["Undo · Redo", "Ctrl+Z · Ctrl+Shift+Z"], ["Move line up · down", "Ctrl+↑ · ↓"] ] },
                 { title: "Format", keys: [
                     ["Bold", "Ctrl+B"], ["Italic", "Ctrl+I"], ["Strikethrough", "Ctrl+U"], ["Code", "Ctrl+E"],
@@ -413,7 +413,7 @@ Window {
         } }
     Shortcut { sequences: ["Ctrl+/", "Alt+/", "Ctrl+?", "Alt+?", "Ctrl+Shift+/", "Alt+Shift+/"]; onActivated: shortcuts.toggle() }
     Shortcut { sequences: ["Ctrl+Shift+R", "Alt+Shift+R"]; onActivated: { App.log("screen refresh"); clearFlash.refresh() } }
-    Shortcut { sequences: ["Ctrl+N", "Alt+N"]; enabled: App.signedIn; onActivated: { App.newDraft("note"); nav.show("Composer") } }
+    Shortcut { sequences: ["Ctrl+N", "Alt+N"]; enabled: App.signedIn; onActivated: { App.newDraft("article"); nav.show("Composer") } }
     Shortcut { sequences: ["Ctrl+H", "Alt+H"]; onActivated: { App.closeDraft(); nav.home() } }
     Shortcut { sequences: ["Ctrl+,", "Alt+,"]; onActivated: nav.show("Settings") }
 }

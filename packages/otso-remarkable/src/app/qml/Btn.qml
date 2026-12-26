@@ -12,7 +12,9 @@ Rectangle {
     property string key: ""          // shortcut hint, shown on primary buttons only, such as "Ctrl+Enter"
     property string icon: ""         // a line icon from icons/, such as "trash"; with no text, a square icon button
     property string name: text       // what the log calls it, for icon buttons with no text
+    property bool holds: false       // a long press does something else: held(), and no clicked()
     signal clicked()
+    signal held()
     // Icons are black lines, so a pressed icon button shows a box instead of turning black.
     readonly property bool dark: icon !== "" ? primary : primary !== area.pressed
     implicitHeight: Theme.tap
@@ -58,5 +60,6 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: -6
         onClicked: { App.log("tapped " + (root.name || root.icon)); root.clicked() }
+        onPressAndHold: (m) => { if (root.holds) { App.log("held " + (root.name || root.icon)); root.held() } else m.accepted = false }
     }
 }

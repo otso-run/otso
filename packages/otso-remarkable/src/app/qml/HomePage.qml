@@ -131,13 +131,16 @@ Page {
         Btn { text: "Sign in"; primary: true; onClicked: root.nav.show("SignIn") }
     }
 
-    // New post: Note and Article up front, a drawing, and the other types behind the ⋯ icon.
+    // New post: Article and Note up front, a drawing, and the other types behind the ⋯ icon or a long press on any of them.
     Row {
         spacing: 14
         visible: App.signedIn
-        Btn { icon: "note"; text: "Note"; outlined: true; onClicked: { App.newDraft("note"); root.nav.show("Composer") } }
-        Btn { icon: "article"; text: "Article"; outlined: true; onClicked: { App.newDraft("article"); root.nav.show("Composer") } }
-        Btn { icon: "draw"; text: "Drawing"; onClicked: { App.newDraft("photo"); root.nav.show("Composer"); root.nav.show("Drawing") } }
+        Btn { icon: "article"; text: "Article"; outlined: true; holds: true; onHeld: root.choosing = true
+              onClicked: { App.newDraft("article"); root.nav.show("Composer") } }
+        Btn { icon: "note"; text: "Note"; outlined: true; holds: true; onHeld: root.choosing = true
+              onClicked: { App.newDraft("note"); root.nav.show("Composer") } }
+        Btn { icon: "draw"; text: "Drawing"; holds: true; onHeld: root.choosing = true
+              onClicked: { App.newDraft("photo"); root.nav.show("Composer"); root.nav.show("Drawing") } }
         Btn { icon: "more"; name: "More types"; checked: root.choosing; onClicked: root.choosing = !root.choosing }
     }
     KindPicker {
