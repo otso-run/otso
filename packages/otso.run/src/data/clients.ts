@@ -123,7 +123,7 @@ export const FEATURES: FeatureGroup[] = [
 			{
 				name: 'Link to your own posts with [[',
 				note: 'Type part of a post’s name and pick it',
-				has: posting('yes', 'yes', 'yes', 'no', 'yes', 'yes'),
+				has: posting('yes', 'yes', 'yes', 'next', 'yes', 'yes'),
 			},
 			{
 				name: 'Lists continue on Return',
@@ -299,11 +299,11 @@ export const FEATURES: FeatureGroup[] = [
 			},
 			{
 				name: 'Tag a draft from the list',
-				has: posting(['yes', 'hold the draft'], ['yes', 'right-click the draft'], ['yes', 'hold the draft'], 'no', ['yes', 'in the drafts Base'], ['yes', 'hold the draft']),
+				has: posting(['yes', 'hold the draft'], ['yes', 'right-click the draft'], ['yes', 'hold the draft'], 'next', ['yes', 'in the drafts Base'], ['yes', 'hold the draft']),
 			},
 			{
 				name: 'Filter drafts by tags',
-				has: posting('yes', 'yes', 'yes', 'no', ['yes', 'in the drafts Base'], 'yes'),
+				has: posting('yes', 'yes', 'yes', 'next', ['yes', 'in the drafts Base'], 'yes'),
 			},
 			{
 				name: 'List only drafts, without posts',
@@ -415,7 +415,7 @@ export const FEATURES: FeatureGroup[] = [
 			},
 			{
 				name: 'Suggest accounts as you type an @mention',
-				has: posting('yes', 'yes', 'yes', 'no', 'yes', 'yes'),
+				has: posting('yes', 'yes', 'yes', 'next', 'yes', 'yes'),
 			},
 			{
 				name: 'Like or repost from the share sheet',
