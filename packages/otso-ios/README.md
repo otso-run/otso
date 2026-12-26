@@ -10,7 +10,8 @@ More on the [website](https://www.otso.run/reference/apps/ios/).
 
 Enter your domain and tap **Sign In**. The app finds your site’s IndieAuth and Micropub endpoints and signs in through the system browser. A site that only issues tokens can use **Use an Access Token** instead.
 
-- Tap the compose button for a note. Touch and hold it for another post type, or change the type from the title of an open post.
+- The app opens on **Drafts**, with only your drafts. **Posts** has them above everything on your site.
+- Tap the compose button for an article. Touch and hold it for another post type (note and photo come next, the rest are under **More**), or change the type from the title of an open post.
 - Closing a post keeps it as a draft. Closing an empty one leaves nothing behind.
 - The menu beside **Drafts** lists them newest first, by title, or in your own order: hold a draft and drag it. The order syncs through the drafts hub. Hold a draft for **Tags** and **Move to Top**, and tap tags above the list to filter by them.
 - The bar above the keyboard adds photos and location and opens Details: tags, slug, date, visibility, and the exact Micropub request.

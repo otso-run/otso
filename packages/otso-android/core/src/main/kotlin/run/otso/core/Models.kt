@@ -16,10 +16,11 @@ class OtsoException(message: String, val status: Int? = null) : Exception(messag
 
 @Serializable
 enum class PostKind {
+    // In the order every menu and list shows them.
+    @SerialName("article") ARTICLE,
     @SerialName("note") NOTE,
     @SerialName("photo") PHOTO,
     @SerialName("reply") REPLY,
-    @SerialName("article") ARTICLE,
     @SerialName("bookmark") BOOKMARK,
     @SerialName("like") LIKE,
     @SerialName("repost") REPOST,
@@ -59,6 +60,9 @@ enum class PostKind {
     internal val hasEditableText: Boolean get() = this == REPLY || this == BOOKMARK
 
     companion object {
+        /** The kinds a menu shows first; the rest are under More. */
+        val main = listOf(ARTICLE, NOTE, PHOTO)
+
         fun fromRaw(value: String?): PostKind? = entries.firstOrNull { it.raw == value }
     }
 }
@@ -246,6 +250,19 @@ data class Preferences(
     val formEncoded: Boolean = false,
 ) {
     val visibleKinds: List<PostKind> get() = PostKind.entries.filter { it !in hiddenKinds }
+
+    /**
+     * The kinds to choose from: the ones shown first, then the ones under More. [current], a draft's own kind, is
+     * always among the first. With every main kind hidden, the rest are shown first instead.
+     */
+    fun menuKinds(current: PostKind? = null): Pair<List<PostKind>, List<PostKind>> {
+        val kinds = if (current == null || current in visibleKinds) visibleKinds else PostKind.entries
+        if (kinds.none { it in PostKind.main }) return kinds to emptyList()
+        return kinds.partition { it in PostKind.main || it == current }
+    }
+
+    /** What New Post starts when no type is chosen. */
+    val newKind: PostKind get() = visibleKinds.firstOrNull() ?: PostKind.NOTE
 
     /** The format a new post of this type starts in, or null when the type has no free text. */
     fun formatFor(kind: PostKind): ContentFormat? = (formatOverrides[kind] ?: format).fitted(kind)

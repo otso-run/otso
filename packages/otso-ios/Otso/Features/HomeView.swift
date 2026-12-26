@@ -1,9 +1,11 @@
 import SwiftUI
 import OtsoKit
 
+/// The Drafts tab, with nothing but drafts, or the Posts tab, with the drafts above the site's posts.
 struct HomeView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.openURL) private var openURL
+    let tab: AppTab
     let zoom: Namespace.ID
     @State private var search = ""
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -26,8 +28,14 @@ struct HomeView: View {
     private var activeTags: Set<String> { pickedTags.isEmpty ? [] : Tags.active(pickedTags, in: draftTags) }
     private var allPosts: [Post] {
         let hidden = Set(store.preferences.hiddenKinds)
-        return store.library.search(search).filter { !hidden.contains($0.kind) }
+        // Drafts saved on the site come with its posts, and are listed with the drafts too.
+        let tags = activeTags
+        return store.library.search(search).filter { !hidden.contains($0.kind) && (!draftsOnly || $0.isDraft && Tags.matches($0.categories.joined(separator: ","), tags)) }
     }
+    private var draftsOnly: Bool { tab == .drafts }
+    private var onShow: Bool { store.tab == tab }
+    /// Both tabs can list the same draft, and the composer zooms out of the one on show.
+    private func source(_ id: String) -> String { onShow ? id : id + ".hidden" }
     private var posts: [Post] { kind.map { k in allPosts.filter { $0.kind == k } } ?? allPosts }
     /// The kinds in the list, the most used first, and ties in the order kinds are listed everywhere else.
     private var kinds: [(kind: PostKind, count: Int)] {
@@ -40,7 +48,7 @@ struct HomeView: View {
         let drafts = self.drafts, draftTags = self.draftTags, activeTags = self.activeTags
         List {
             // Kept while a kind is picked, so a search that narrows the kinds can't hide the way back to All.
-            if kinds.count > 1 || kind != nil {
+            if !draftsOnly && (kinds.count > 1 || kind != nil) {
                 Section {
                     KindChips(kinds: kinds, total: allPosts.count, selected: $kind)
                 }
@@ -57,7 +65,7 @@ struct HomeView: View {
                         Button { store.open(draft) } label: {
                             PostRow(symbol: draft.kind.symbol, title: draft.displayTitle, date: draft.modified, tags: Tags.list(draft.tags), photo: draft.attachments.first { !$0.isAudio }.map { Thumbnail.local($0.data) })
                         }
-                        .zoomSource(draft.id.uuidString, in: zoom)
+                        .zoomSource(source(draft.id.uuidString), in: zoom)
                         .swipeActions {
                             Button(role: .destructive) { store.remove(draft) } label: { Label("Delete", systemImage: "trash") }
                         }
@@ -85,7 +93,7 @@ struct HomeView: View {
                     .onMove(perform: store.draftSort == .custom ? { move(drafts, from: $0, to: $1) } : nil)
                 } header: {
                     HStack {
-                        Text("Drafts")
+                        if !draftsOnly { Text("Drafts") } // The Drafts tab's title says so already.
                         Spacer()
                         sortMenu
                     }
@@ -93,14 +101,14 @@ struct HomeView: View {
                     backup
                 }
             }
-            ForEach(PostGroup.make(posts)) { group in
+            ForEach(draftsOnly ? (posts.isEmpty ? [] : [PostGroup(title: "On Your Site", posts: posts)]) : PostGroup.make(posts)) { group in
                 Section(group.title) {
                     ForEach(group.posts) { post in
                         Button { open(post) } label: {
                             PostRow(symbol: post.kind.symbol, title: post.displayTitle, date: post.published, status: post.isDraft ? "Draft" : post.citeName.flatMap { $0 == post.displayTitle || post.displayTitle.hasPrefix($0) ? nil : $0 }, photo: post.photo.map(Thumbnail.remote), loading: store.opening == post.id)
                         }
                         .task(id: post.id) { await store.describe(post) }
-                        .zoomSource(post.id, in: zoom)
+                        .zoomSource(source(post.id), in: zoom)
                         .swipeActions {
                             Button { deleting = post } label: { Label("Delete", systemImage: "trash") }.tint(.red)
                             if post.kind.isEditable {
@@ -131,7 +139,9 @@ struct HomeView: View {
         .animation(.snappy, value: drafts.map(\.id))
         .animation(.snappy, value: store.library.posts.map(\.id))
         .overlay {
-            if store.drafts.isEmpty && store.library.posts.isEmpty {
+            if draftsOnly && store.drafts.isEmpty && !store.library.posts.contains(where: \.isDraft) {
+                ContentUnavailableView("No Drafts", systemImage: "pencil.and.scribble", description: Text("Anything you start and don’t publish waits here."))
+            } else if store.drafts.isEmpty && store.library.posts.isEmpty {
                 if store.syncing { ProgressView() } // Until the first page arrives.
                 else if store.syncEnabled == true { ContentUnavailableView("No Posts", systemImage: "square.and.pencil") }
                 else {
@@ -147,12 +157,13 @@ struct HomeView: View {
                 ContentUnavailableView.search(text: search)
             }
         }
-        .navigationTitle(store.account?.me.host ?? "Posts")
-        .syncStatus(store.syncProgress)
+        .navigationTitle(draftsOnly ? "Drafts" : store.account?.me.host ?? "Posts")
+        // How far the posts have synced has no place among drafts.
+        .syncStatus(draftsOnly ? nil : store.syncProgress)
         // Inside a tab, keep the field under the title: the bottom of the screen is the tab bar's.
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always))
-        .refreshable { store.reloadDrafts(); await store.refresh(asking: true) }
-        .alert("Sync Your Posts?", isPresented: Binding(get: { store.askingToSync }, set: { store.askingToSync = $0 })) {
+        .refreshable { store.reloadDrafts(); await store.refresh(asking: !draftsOnly) }
+        .alert("Sync Your Posts?", isPresented: Binding(get: { store.askingToSync && onShow }, set: { store.askingToSync = $0 })) {
             Button("Not Now", role: .cancel) { if store.syncEnabled == nil { store.setSync(false) } }
             Button("Sync") { store.setSync(true) }
         } message: {
@@ -164,8 +175,9 @@ struct HomeView: View {
         } message: { post in
             Text(post.displayTitle)
         }
-        .sensoryFeedback(.success, trigger: store.receipts.count) { old, new in new > old }
-        .sensoryFeedback(.success, trigger: store.syndicated)
+        // The Drafts tab is always there, so it alone answers for both.
+        .sensoryFeedback(.success, trigger: store.receipts.count) { old, new in draftsOnly && new > old }
+        .sensoryFeedback(.success, trigger: store.syndicated) { _, _ in draftsOnly }
         .sheet(item: $syndicating) { post in SyndicateSheet(post: post) }
         .sheet(item: $tagging) { draft in TagsSheet(draft: draft) }
     }
@@ -229,9 +241,9 @@ struct HomeView: View {
         if !showsActionBar(sizeClass) {
             if #available(iOS 26.0, *) {
                 ToolbarItem(placement: .primaryAction) { ComposeMenu() }
-                    .matchedTransitionSource(id: AppStore.composeSource, in: zoom)
+                    .matchedTransitionSource(id: source(AppStore.composeSource), in: zoom)
             } else {
-                ToolbarItem(placement: .primaryAction) { ComposeMenu().zoomSource(AppStore.composeSource, in: zoom) }
+                ToolbarItem(placement: .primaryAction) { ComposeMenu().zoomSource(source(AppStore.composeSource), in: zoom) }
             }
         }
     }

@@ -29,7 +29,10 @@ public enum JSONValue: Codable, Equatable, Sendable {
 }
 
 public enum PostKind: String, Codable, CaseIterable, Identifiable, Sendable {
-    case note, photo, reply, article, bookmark, like, repost, event, review, itinerary, code, weight, exercise
+    // In the order every menu and list shows them.
+    case article, note, photo, reply, bookmark, like, repost, event, review, itinerary, code, weight, exercise
+    /// The kinds a menu shows first; the rest are under More.
+    public static let main: [PostKind] = [.article, .note, .photo]
     public var id: String { rawValue }
     public var title: String { switch self {
         case .like: return "Like"
@@ -200,6 +203,17 @@ public struct Preferences: Codable, Equatable, Sendable {
     }
 
     public var visibleKinds: [PostKind] { PostKind.allCases.filter { !hiddenKinds.contains($0) } }
+
+    /// The kinds to choose from, split into the ones shown first and the ones under More. `current`, a draft's own kind,
+    /// is always among the first. With every main kind hidden, the rest are shown first instead.
+    public func menuKinds(current: PostKind? = nil) -> (first: [PostKind], more: [PostKind]) {
+        let kinds = current.map { visibleKinds.contains($0) } ?? true ? visibleKinds : PostKind.allCases
+        let first = kinds.filter { PostKind.main.contains($0) || $0 == current }
+        return kinds.contains(where: PostKind.main.contains) ? (first, kinds.filter { !first.contains($0) }) : (kinds, [])
+    }
+
+    /// What New Post starts when no type is chosen.
+    public var newKind: PostKind { visibleKinds.first ?? .note }
 
     /// The format a new post of this type starts in, or nil when the type has no free text.
     public func format(for kind: PostKind) -> ContentFormat? {

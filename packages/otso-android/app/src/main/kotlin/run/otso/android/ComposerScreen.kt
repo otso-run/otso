@@ -265,7 +265,6 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
     @Composable fun socialSummary() = SocialSummary(draft, socialDestinations, socialCounter,
         onEdit = if (store.config.thread == null) null else ({ focusManager.clearFocus(); writingSocial = true }))
     val sendTitle = if (draft.editURL != null) "Update" else if (draft.remoteDraft) "Save Draft" else "Post"
-    val kinds = if (draft.kind in store.preferences.visibleKinds) store.preferences.visibleKinds else PostKind.entries
 
     Scaffold(
         topBar = {
@@ -283,14 +282,10 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
                             if (draft.editURL == null) Icon(Icons.Outlined.ArrowDropDown, "Post Type")
                         }
                         DropdownMenu(expanded = kindMenu, onDismissRequest = { kindMenu = false }) {
-                            for (kind in kinds) DropdownMenuItem(
-                                text = { Text(kind.title) }, leadingIcon = { Icon(kind.icon, null) },
-                                trailingIcon = if (kind == draft.kind) ({ Icon(Icons.Outlined.Check, null) }) else null,
-                                onClick = {
-                                    kindMenu = false
-                                    if (kind != draft.kind) { draft = draft.prepared(kind, store.preferences); haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) }
-                                },
-                            )
+                            KindMenuItems(store.preferences, draft.kind, onPick = { kind ->
+                                kindMenu = false
+                                if (kind != draft.kind) { draft = draft.prepared(kind, store.preferences); haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) }
+                            })
                         }
                     }
                 },

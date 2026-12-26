@@ -146,6 +146,19 @@ class LibraryTest {
         assertEquals(strings("# Heading\n\n![A cat](https://example.com/a.jpg)"), p["content"])
     }
 
+    @Test fun menusShowTheMainKindsFirst() {
+        val (first, more) = Preferences().menuKinds()
+        assertEquals(listOf(PostKind.ARTICLE, PostKind.NOTE, PostKind.PHOTO), first)
+        assertEquals(PostKind.entries.toSet(), (first + more).toSet())
+        assertEquals(PostKind.ARTICLE, Preferences().newKind)
+        assertEquals(PostKind.NOTE, Preferences(hiddenKinds = listOf(PostKind.ARTICLE)).newKind)
+        // A draft's own kind is in reach, even a hidden one.
+        assertEquals(listOf(PostKind.ARTICLE, PostKind.NOTE, PostKind.PHOTO, PostKind.EVENT), Preferences().menuKinds(PostKind.EVENT).first)
+        assertTrue(PostKind.LIKE in Preferences(hiddenKinds = listOf(PostKind.LIKE)).menuKinds(PostKind.LIKE).first)
+        // Without any main kind there is nothing to put the others behind.
+        assertEquals(emptyList<PostKind>(), Preferences(hiddenKinds = PostKind.main).menuKinds().second)
+    }
+
     @Test fun preferencesFormatsAndOverrides() {
         val prefs = OtsoJson.decodeFromString(Preferences.serializer(), """{"weightUnit":"kg"}""")
         assertEquals("kg", prefs.weightUnit)

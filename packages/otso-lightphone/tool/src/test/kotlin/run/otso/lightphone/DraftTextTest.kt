@@ -4,6 +4,7 @@ import org.automerge.AmValue
 import org.automerge.Document
 import org.automerge.ObjectId
 import org.automerge.ObjectType
+import run.otso.core.ContentFormat
 import run.otso.core.DraftDocs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,10 +22,22 @@ class DraftTextTest {
         DraftText.setBody(doc, "Hello", now = 2_000)
         val summary = DraftText.summary(doc, id)!!
         assertEquals("Hello", summary.body)
-        assertEquals("note", summary.kind)
+        assertEquals("article", summary.kind)
         assertEquals(2_000, summary.modified)
         assertEquals("Hello", summary.heading)
         assertTrue(doc.get(ObjectId.ROOT, "meta").get() is AmValue.Map)
+    }
+
+    @Test
+    fun newDraftsTakeTheTypeChosen() {
+        val doc = Document()
+        DraftText.create(doc, id, ContentFormat.PLAIN, "photo")
+        assertEquals("photo", DraftText.summary(doc, id)!!.kind)
+        assertEquals(ContentFormat.PLAIN, DraftDocs.read(doc, id)!!.format)
+        // An article has no plain text, so it starts as Markdown.
+        val article = Document()
+        DraftText.create(article, id, ContentFormat.PLAIN, "article")
+        assertEquals(ContentFormat.MARKDOWN, DraftDocs.read(article, id)!!.format)
     }
 
     @Test
@@ -180,7 +193,7 @@ class DraftTextTest {
         assertFalse(back.isHTML)
         // A plain-text draft made where that's the setting stays plain.
         val other = Document()
-        DraftText.create(other, id, run.otso.core.ContentFormat.PLAIN)
+        DraftText.create(other, id, run.otso.core.ContentFormat.PLAIN, "note")
         DraftText.setBody(other, "x")
         assertEquals(run.otso.core.ContentFormat.PLAIN, run.otso.core.DraftDocs.read(other, id)!!.format)
     }
