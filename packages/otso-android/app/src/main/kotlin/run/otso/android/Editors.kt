@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import run.otso.core.TextDiff
+import run.otso.core.TextEdit
+import run.otso.core.WritingHelp
 import run.otso.core.MarkdownSpan
 import run.otso.core.MarkdownStyle
 import org.json.JSONObject
@@ -79,7 +81,7 @@ class RichTextController {
 @Composable
 fun MarkdownEditor(
     text: String, onChange: (String) -> Unit, controller: RichTextController, modifier: Modifier = Modifier,
-    others: List<LiveDraft.OtherCursor> = emptyList(), onCaret: (Int?) -> Unit = {},
+    others: List<LiveDraft.OtherCursor> = emptyList(), onCaret: (Int?) -> Unit = {}, help: WritingHelp? = null, offers: Offers? = null,
 ) {
     var value by remember { mutableStateOf(TextFieldValue(text)) }
     // Text changed elsewhere, such as on another device: the caret stays with the words around it.
@@ -89,6 +91,12 @@ fun MarkdownEditor(
     var focused by remember { mutableStateOf(false) }
     val caretMoved by rememberUpdatedState(onCaret)
     LaunchedEffect(focused, value.selection.start) { caretMoved(if (focused) value.selection.start else null) }
+    fun edit(change: TextEdit) {
+        val next = change.apply(value.text)
+        value = TextFieldValue(next, TextRange(change.caret))
+        onChange(next)
+    }
+    OffersFor(value, focused, help, offers, ::edit)
     val colors = MaterialTheme.colorScheme
     val style = remember(colors) { MarkdownTransformation(colors.primary, colors.onSurfaceVariant, colors.surfaceContainerHighest) }
 
@@ -107,7 +115,11 @@ fun MarkdownEditor(
     }
     BasicTextField(
         value = value,
-        onValueChange = { value = it; if (it.text != text) onChange(it.text) },
+        onValueChange = {
+            val link = if (it.selection.collapsed) help?.typed(value.text, it.text, it.selection.start) else null
+            value = it
+            if (link != null) edit(link) else if (it.text != text) onChange(it.text)
+        },
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, lineHeight = 26.sp),
         cursorBrush = SolidColor(colors.primary),
         visualTransformation = style,
@@ -133,7 +145,7 @@ fun MarkdownEditor(
 fun BodyField(
     text: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
     words: Boolean = true, minLines: Int = 1, style: TextStyle = MaterialTheme.typography.bodyLarge,
-    others: List<LiveDraft.OtherCursor> = emptyList(), onCaret: (Int?) -> Unit = {},
+    others: List<LiveDraft.OtherCursor> = emptyList(), onCaret: (Int?) -> Unit = {}, help: WritingHelp? = null, offers: Offers? = null,
 ) {
     var value by remember { mutableStateOf(TextFieldValue(text)) }
     // Text changed elsewhere, such as on another device: the caret stays with the words around it.
@@ -143,10 +155,20 @@ fun BodyField(
     var focused by remember { mutableStateOf(false) }
     val caretMoved by rememberUpdatedState(onCaret)
     LaunchedEffect(focused, value.selection.start) { caretMoved(if (focused) value.selection.start else null) }
+    fun edit(change: TextEdit) {
+        val next = change.apply(value.text)
+        value = TextFieldValue(next, TextRange(change.caret))
+        onChange(next)
+    }
+    OffersFor(value, focused, help, offers, ::edit)
     val colors = MaterialTheme.colorScheme
     BasicTextField(
         value = value,
-        onValueChange = { value = it; if (it.text != text) onChange(it.text) },
+        onValueChange = {
+            val link = if (it.selection.collapsed) help?.typed(value.text, it.text, it.selection.start) else null
+            value = it
+            if (link != null) edit(link) else if (it.text != text) onChange(it.text)
+        },
         textStyle = style.copy(color = colors.onSurface),
         cursorBrush = SolidColor(colors.primary),
         minLines = minLines,

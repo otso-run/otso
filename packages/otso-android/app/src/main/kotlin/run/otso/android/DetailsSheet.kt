@@ -28,10 +28,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +47,7 @@ import run.otso.core.ContentFormat
 import run.otso.core.Draft
 import run.otso.core.Payload
 import run.otso.core.PostKind
+import run.otso.core.Tags
 import run.otso.core.prettyJson
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
@@ -71,6 +75,12 @@ private fun DetailsForm(store: AppStore, draft: Draft, htmlSource: Boolean, onHt
     val scope = rememberCoroutineScope()
     var loadingLatest by remember { mutableStateOf(false) }
     val config = store.config
+    var tagInput by remember { mutableStateOf("") }
+    val known = remember(store.drafts, store.library, store.siteTags) { store.knownTags() }
+    LaunchedEffect(Unit) { store.refreshTags() }
+    // A tag still in the field counts too.
+    val finish by rememberUpdatedState { if (tagInput.isNotBlank()) update(draft.copy(tags = Tags.add(draft.tags, tagInput))) }
+    DisposableEffect(Unit) { onDispose { finish() } }
     LazyColumn(Modifier.fillMaxWidth()) {
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -80,7 +90,8 @@ private fun DetailsForm(store: AppStore, draft: Draft, htmlSource: Boolean, onHt
         }
         item {
             Group {
-                Box(Modifier.testTag("details.tags")) { FieldRow("Tags", draft.tags, "one, two", { update(draft.copy(tags = it)) }) }
+                TagEditor(draft.tags, { update(draft.copy(tags = it)) }, tagInput, { tagInput = it }, known,
+                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("details.tags"), limit = 6)
                 RowDivider()
                 FieldRow("Slug", draft.slug, "Automatic", { update(draft.copy(slug = it)) }, keyboard = KeyboardType.Uri)
                 if (draft.kind == PostKind.REPLY) {
