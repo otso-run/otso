@@ -30,4 +30,17 @@ Every post becomes searchable with its text, tags and the blog it was reblogged 
 
 Importing a newer export of the same blog updates the posts you already have, so if you've renamed the blog, import the older export first and the newest last, and links use the blog's current name.
 
+## Private posts and drafts
+
+Tumblr's export includes your private posts and drafts, but doesn't say which they are. Otso labels a post private unless it knows the post is public. The label doesn't hide anything: private posts still show in your own search.
+
+If you ever copied the blog to WordPress with its Tumblr importer, that site knows. In WordPress, go to **Tools → Export**, download everything, and import the files after the Tumblr export:
+
+```bash
+otso ingest tumblr ~/Downloads/<site>.xml
+otso index
+```
+
+Posts published on the WordPress site are labeled public, and the rest stay private. The labels are as old as that copy, and importing the Tumblr export again keeps them.
+
 For the posts you liked, see [Sync your Tumblr likes](/guides/import-tumblr-likes/).

@@ -1,6 +1,7 @@
 import { EVENTS_TABLE, type TableDef } from '../core/chronicle.js';
 import { openArchive } from '../core/archive.js';
 import type { Archive } from '../core/archive.js';
+import type { ChronicleStore } from '../core/chronicle.js';
 import { syncLikes, tumblrAuth } from './tumblr-likes.js';
 import type { Connector, RunStats } from './types.js';
 import { addStats, decodeEntities, htmlToText } from './util.js';
@@ -14,6 +15,11 @@ import { addStats, decodeEntities, htmlToText } from './util.js';
  * post images under media/, and conversations.zip. The pages carry no blog
  * name, post type or URL, so those are worked out from the page itself and
  * from the conversation file names.
+ *
+ * The export also holds private posts and drafts, with nothing to tell them
+ * from public ones. If the blog was ever copied to WordPress with its Tumblr
+ * importer, that site's export files do say (wordpressStatuses below). A post
+ * with no known status is labeled private by the query in sources.toml.
  */
 
 export const POSTS: TableDef = {
@@ -21,6 +27,14 @@ export const POSTS: TableDef = {
   key: 'id',
   columns: ['id', 'blog', 'type', 'created_at', 'timestamp', 'title', 'text', 'html', 'tags', 'media', 'link', 'reblogged_from'],
 };
+
+/**
+ * A post's WordPress status (publish, private, draft...). Kept out of POSTS,
+ * whose upserts overwrite every column they list, so importing the blog export
+ * again leaves it alone; and out of the connector's tables, which are counted
+ * one by one for `otso status`.
+ */
+const POST_STATUS: TableDef = { name: 'posts', key: 'id', columns: ['id', 'status'] };
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 
@@ -115,6 +129,42 @@ async function withNested<T>(archive: Archive, fn: (archives: Archive[]) => Prom
   }
 }
 
+/**
+ * Tumblr post id -> status, from a WordPress export (WXR) of a site filled by
+ * WordPress's Tumblr importer, which keeps each post's Tumblr id in a
+ * tumblr_<blog>_id field.
+ */
+export function wordpressStatuses(xml: string): Map<string, string> {
+  const statuses = new Map<string, string>();
+  const value = (s: string | undefined) => (s ?? '').replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, '$1').trim();
+  const field = (item: string, name: string) => value(item.match(new RegExp(`<wp:${name}>([\\s\\S]*?)</wp:${name}>`))?.[1]);
+  // A post's own text could contain any of the tags matched below.
+  const bare = xml.replace(/<(content|excerpt):encoded>[\s\S]*?<\/\1:encoded>/g, '');
+  for (const [, item] of bare.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+    if (field(item, 'post_type') === 'attachment') continue;
+    let status = field(item, 'status');
+    if (!status) continue;
+    if (status === 'publish' && field(item, 'post_password')) status = 'password';
+    for (const [, meta] of item.matchAll(/<wp:postmeta>([\s\S]*?)<\/wp:postmeta>/g)) {
+      const id = field(meta, 'meta_value');
+      if (!/^tumblr_.+_id$/.test(field(meta, 'meta_key')) || !/^\d+$/.test(id)) continue;
+      // Imported twice with different statuses: keep the one that isn't public.
+      if (status !== 'publish' || !statuses.has(id)) statuses.set(id, status);
+    }
+  }
+  return statuses;
+}
+
+/** Sets the status of posts already in the archive; returns how many of `statuses` those are. */
+function saveStatuses(store: ChronicleStore, statuses: Map<string, string>): number {
+  const update = store.db.prepare('UPDATE posts SET status = ? WHERE id = ?');
+  let matched = 0;
+  store.db.transaction(() => {
+    for (const [id, status] of statuses) matched += update.run(status, id).changes;
+  })();
+  return matched;
+}
+
 export const tumblr: Connector = {
   id: 'tumblr',
   displayName: 'Tumblr',
@@ -151,9 +201,29 @@ export const tumblr: Connector = {
           rows.push({ ...parsePostHtml(id, await a.readText(file), { submission: file.includes('/submissions/') }), blog });
         }
       }
-      if (!rows.length) throw new Error('No posts/html/<id>.html pages found; is this a Tumblr blog export?');
-      addStats(stats, 'posts', store.upsert(POSTS, rows));
-      log(`${rows.length} posts${blog ? ` from ${blog}` : ''}`);
+      const statuses = new Map<string, string>();
+      for (const file of archive.find(/\.xml$/i)) {
+        const xml = await archive.readText(file);
+        if (!/xmlns:wp="[^"]*wordpress\.org\/export/.test(xml)) continue;
+        for (const [id, status] of wordpressStatuses(xml)) {
+          if (status !== 'publish' || !statuses.has(id)) statuses.set(id, status);
+        }
+      }
+      if (!rows.length && !statuses.size) {
+        throw new Error('No posts/html/<id>.html pages found; is this a Tumblr blog export (or a WordPress export of a blog imported from Tumblr)?');
+      }
+      store.ensureTable(POST_STATUS);
+      if (rows.length) {
+        addStats(stats, 'posts', store.upsert(POSTS, rows));
+        log(`${rows.length} posts${blog ? ` from ${blog}` : ''}`);
+      }
+      if (statuses.size) {
+        const matched = saveStatuses(store, statuses);
+        if (!rows.length) addStats(stats, 'posts', { inserted: 0, updated: matched });
+        log(`${matched.toLocaleString()} of the ${statuses.size.toLocaleString()} posts in the WordPress export are in your archive; saved whether each is public`);
+      }
+      const { n } = store.db.query('SELECT COUNT(*) AS n FROM posts WHERE status IS NULL').get() as { n: number };
+      if (n) log(`${n.toLocaleString()} posts have no known status, so they are labeled private`);
     });
     return stats;
   },
