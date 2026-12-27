@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, statSync } from 'node:fs';
 import { rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ChronicleStore, Row, TableDef } from '../core/chronicle.js';
@@ -42,12 +42,22 @@ export async function fetchImages(
   if (!wanted.length) return;
   const dir = join(sourceDir, 'images');
   mkdirSync(dir, { recursive: true });
-  const onDisk = new Set(readdirSync(dir).filter((f) => !f.endsWith('.part')).map((f) => f.split('.')[0]));
+  const onDisk = new Map(readdirSync(dir).filter((f) => !f.endsWith('.part')).map((f) => [f.split('.')[0], f]));
   const failedBefore = new Set((store.db.query('SELECT id FROM images WHERE error IS NOT NULL').all() as { id: string }[]).map((r) => r.id));
   // Ids come from the service, so only take ones that are safe as a file name.
-  const queue = [...new Map(wanted.map((w) => [w.id, w])).values()].filter(
-    (w) => /^[\w-]+$/.test(w.id) && !onDisk.has(w.id) && (full || !failedBefore.has(w.id)),
-  );
+  const unique = [...new Map(wanted.map((w) => [w.id, w])).values()].filter((w) => /^[\w-]+$/.test(w.id));
+
+  // Files a stopped run left on disk without getting to record them.
+  const recorded = new Set((store.db.query('SELECT id FROM images WHERE path IS NOT NULL').all() as { id: string }[]).map((r) => r.id));
+  const unrecorded = unique.flatMap(({ id, url }) => {
+    const name = onDisk.get(id);
+    if (!name || recorded.has(id)) return [];
+    const { size, mtime } = statSync(join(dir, name));
+    return [{ id, url, path: `images/${name}`, size, fetched_at: mtime.toISOString() }];
+  });
+  if (unrecorded.length) addStats(stats, 'images', store.upsert(IMAGES_TABLE, unrecorded));
+
+  const queue = unique.filter((w) => !onDisk.has(w.id) && (full || !failedBefore.has(w.id)));
   if (!queue.length) return;
   const total = queue.length;
   const images = (n: number) => `${n.toLocaleString()} image${n === 1 ? '' : 's'}`;

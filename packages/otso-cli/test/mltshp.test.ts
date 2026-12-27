@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { Database } from 'bun:sqlite';
 import { createHmac } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -173,6 +174,12 @@ describe('mltshp', () => {
     await runSync('mltshp', { full: true });
     expect(t.images).toEqual(['K2']);
     expect(readdirSync(dir).sort()).toEqual(['K1.png', 'K2.png', 'K3.png', 'K5.png']);
+    // K3's file was there without a row, as a stopped sync leaves it.
+    const db = new Database(join(sources, 'mltshp', 'chronicle', 'chronicle.db'), { readonly: true });
+    expect(db.query('SELECT id, path, size, error FROM images ORDER BY id').all()).toEqual(
+      ['K1', 'K2', 'K3', 'K5'].map((id) => ({ id, path: `images/${id}.png`, size: id === 'K3' ? '4' : '11', error: null })),
+    );
+    db.close();
   });
 
   test('carries on after the request limit, with new files in between', async () => {
