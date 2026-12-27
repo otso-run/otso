@@ -73,16 +73,21 @@ public enum DraftDocs {
     ///
     /// A deleted draft only comes back when `draft` changes something: an open composer saving the very contents
     /// another device deleted must not undo that deletion. A posted draft never comes back.
+    ///
+    /// Bringing a document another app wrote into the form this one writes (an empty `fields` left out, say) isn't an
+    /// edit either: when the draft last changed stays as it was.
     @discardableResult
     public static func write(_ doc: Document, _ draft: Draft, now: Date = Date()) throws -> Bool {
+        let fresh = isEmpty(doc)
+        let edited = fresh || read(doc, id: draft.id).map(fingerprint) != fingerprint(draft)
         var changed = false
         func setString(_ key: String, _ value: String) throws {
             if string(try doc.get(obj: root, key: key)) != value { try doc.put(obj: root, key: key, value: .String(value)); changed = true }
         }
         try setString("id", draft.id.uuidString)
         try setString("type", draft.kind.rawValue)
-        if try text(doc, "title", draft.title) { changed = true }
-        if try text(doc, "body", draft.content) { changed = true }
+        if try text(doc, "title", draft.title, fresh: fresh) { changed = true }
+        if try text(doc, "body", draft.content, fresh: fresh) { changed = true }
 
         let wanted = meta(draft)
         let metaId: ObjId
@@ -95,9 +100,9 @@ public enum DraftDocs {
         }
         if try update(doc, metaId, current, wanted) { changed = true }
 
-        if changed, isDeleted(doc), !isPosted(doc) { try doc.put(obj: root, key: "deleted", value: .Boolean(false)) }
+        if edited, changed, isDeleted(doc), !isPosted(doc) { try doc.put(obj: root, key: "deleted", value: .Boolean(false)) }
         if try doc.get(obj: root, key: "created") == nil { try doc.put(obj: root, key: "created", value: .Int(millis(now))); changed = true }
-        if changed {
+        if edited, changed {
             try doc.put(obj: root, key: "modified", value: .Int(millis(now)))
         }
         // Moving a draft isn't an edit, so when it last changed stays as it was.
@@ -145,8 +150,46 @@ public enum DraftDocs {
         return false
     }
 
-    /// When the draft last changed, in milliseconds since 1970, or 0.
-    public static func modified(_ doc: Document) -> Int64 { number(get(doc, "modified")) ?? 0 }
+    /// When the draft was last written to, in milliseconds since 1970, or 0. Of changes made apart on two devices, the later one.
+    public static func modified(_ doc: Document) -> Int64 {
+        ((try? doc.getAll(obj: root, key: "modified")) ?? []).compactMap { number($0) }.max() ?? 0
+    }
+
+    /// When someone last edited the draft on any device. Usually `modified`, but an app that rewrites a draft in its own
+    /// form as it syncs can put the time of that sync there. So changes at the end of the history that left the draft
+    /// reading as it did before them are passed over. As the Android app's `DraftDocs.edited`.
+    public static func edited(_ doc: Document) -> Int64 {
+        func contents(_ heads: Set<ChangeHash>) throws -> (words: Data?, deleted: Bool) {
+            let then = try doc.forkAt(heads: heads)
+            return (read(then, id: UUID()).map(fingerprint), isDeleted(then))
+        }
+        /// The change's parents, when it left the draft reading as they did.
+        func passedOver(_ head: ChangeHash) throws -> Set<ChangeHash>? {
+            let parents = Set(doc.change(hash: head)?.deps ?? [])
+            guard !parents.isEmpty else { return nil }
+            // Against its own parents, not the draft as merged: an edit that lost to one made at the same time is still an edit.
+            return try contents([head]) == contents(parents) ? parents : nil
+        }
+        do {
+            var heads = doc.heads()
+            /// Changes already found to be edits, which end the walk on their branch.
+            var edits = Set<ChangeHash>()
+            var steps = 0
+            while steps < 50, let head = heads.first(where: { !edits.contains($0) }) {
+                steps += 1
+                if let parents = try passedOver(head) {
+                    heads.remove(head)
+                    heads.formUnion(parents)
+                } else {
+                    edits.insert(head)
+                }
+            }
+            let last = try heads.map { modified(try doc.forkAt(heads: [$0])) }.max() ?? 0
+            return last > 0 ? last : modified(doc)
+        } catch {
+            return modified(doc)
+        }
+    }
 
     /// When the draft was first written to its document, in milliseconds since 1970, or 0.
     public static func created(_ doc: Document) -> Int64 { number(get(doc, "created")) ?? 0 }
@@ -273,9 +316,12 @@ public enum DraftDocs {
         }
     }
 
-    /// Makes the text at `key` read `wanted`, splicing only the part that differs.
-    private static func text(_ doc: Document, _ key: String, _ wanted: String) throws -> Bool {
-        guard case .Object(let id, .Text)? = try doc.get(obj: root, key: key) else {
+    /// Makes the text at `key` read `wanted`, splicing only the part that differs. Text another app left out stays out
+    /// while it is empty, unless the document is `fresh`.
+    private static func text(_ doc: Document, _ key: String, _ wanted: String, fresh: Bool) throws -> Bool {
+        let existing = try doc.get(obj: root, key: key)
+        if existing == nil, wanted.isEmpty, !fresh { return false }
+        guard case .Object(let id, .Text)? = existing else {
             let created = try doc.putObject(obj: root, key: key, ty: .Text)
             if !wanted.isEmpty { try doc.updateText(obj: created, value: wanted) }
             return true

@@ -389,8 +389,10 @@ final class AppStore {
         if hub.isOn { hub.schedule() } else { github.composerClosed() }
     }
 
-    func save(_ draft: Draft) throws {
-        var draft = draft; draft.modified = Date()
+    /// `edited` is false for a draft that only changed on another device: it keeps the time it was changed there.
+    func save(_ draft: Draft, edited: Bool = true) throws {
+        var draft = draft
+        if edited { draft.modified = Date() }
         // Without a hub to say where a draft goes in the person's own order, it stays where it first was.
         if draft.position == nil, !hub.isOn { draft.position = drafts.first { $0.id == draft.id }?.place }
         // The composer saves its draft as it's typed: with a drafts hub its live session carries the change, so a

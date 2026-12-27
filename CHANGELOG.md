@@ -166,6 +166,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Fixed
 
+- Drafts on the iPhone, iPad and Mac show when they were last edited on any device, not when they last synced, as on Android. Dates that syncing had already changed are put right, an edit made offline keeps the time you made it, and a draft read from a GitHub folder has the date its file last changed there. [#208](https://github.com/otso-run/otso/pull/208)
 - Drafts on Android show when they were last edited on any device, not when they last synced. Syncing a draft written in another app could put the time of the sync on it for every device; that no longer happens, and dates already changed that way are corrected on Android. An edit made offline keeps the time it was made, and drafts read from GitHub show when their file last changed there. [#207](https://github.com/otso-run/otso/pull/207)
 - Closing the share sheet on Android after changing something in it saves a draft. Before, what you wrote was lost unless you tapped Save Draft. [#207](https://github.com/otso-run/otso/pull/207)
 - Tumblr posts from a blog export are labeled private unless they're known to be public. The export includes private posts and drafts without saying which they are, and all of them were labeled public. If the blog was once copied to WordPress, `otso ingest tumblr <site>.xml` reads which posts were public from that site's export. Private posts still show in your own search. [#205](https://github.com/otso-run/otso/pull/205)
