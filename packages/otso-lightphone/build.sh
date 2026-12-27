@@ -3,8 +3,9 @@
 #
 # Light tools are built inside a checkout of the Light SDK (github.com/lightphone/light-sdk), from its `tool` module.
 # This script checks out the commit in light-sdk.commit under build/light-sdk, puts this package's tool in place,
-# adds the Otso Android app's core module (the drafts hub client), Automerge and the Moonshine speech recognizer with
-# its model (moonshine-model.txt, about 140 MB, downloaded once into build/moonshine), and runs Gradle there.
+# adds the Otso Android app's core module (the drafts hub client), the libraries it uses (Automerge, commonmark, jsoup)
+# and the Moonshine speech recognizer with its model (moonshine-model.txt, about 140 MB, downloaded once into
+# build/moonshine), and runs Gradle there.
 #
 #   ./build.sh                       unit tests and the debug APK (build/otso-drafts-debug.apk)
 #   ./build.sh :tool:uploadTool -Pdevice.ip=... -Pdevice.token=...   also installs it through the Tool Manager
@@ -14,7 +15,7 @@
 # Any arguments replace the default Gradle tasks. Needs JDK 17 and the Android SDK (ANDROID_HOME, or sdk.dir in
 # build/light-sdk/local.properties).
 #
-# This build is for sideloading. Automerge and Moonshine aren't on the Light SDK's list of allowed libraries, so this
+# This build is for sideloading. Those libraries aren't on the Light SDK's list of allowed ones, so this
 # script adds them to the local copy of that list; Light's own build service would refuse the tool.
 set -euo pipefail
 
@@ -94,16 +95,21 @@ SETTINGS
 catalog="$sdk/gradle/libs.versions.toml"
 versions="$repo/packages/otso-android/gradle/libs.versions.toml"
 version() { sed -n "s/^$1 = \"\(.*\)\"$/\1/p" "$versions" | head -1; }
-awk -v am="$(version automerge)" -v ok="$(version okhttp)" -v ju="$(version junit)" -v ms="$(sed -n 's/^moonshine //p' "$here/moonshine-model.txt")" '
+awk -v am="$(version automerge)" -v ok="$(version okhttp)" -v ju="$(version junit)" -v cm="$(version commonmark)" -v js="$(version jsoup)" -v ms="$(sed -n 's/^moonshine //p' "$here/moonshine-model.txt")" '
   { print }
   /^\[libraries\]$/ {
     print "moonshine-voice = { module = \"ai.moonshine:moonshine-voice\", version = \"" ms "\" }"
     print "automerge = { module = \"org.automerge:automerge\", version = \"" am "\" }"
     print "automerge-android = { module = \"org.automerge:androidnative\", version = \"" am "\" }"
     print "okhttp = { module = \"com.squareup.okhttp3:okhttp\", version = \"" ok "\" }"
+    print "commonmark = { module = \"org.commonmark:commonmark\", version = \"" cm "\" }"
+    print "commonmark-tables = { module = \"org.commonmark:commonmark-ext-gfm-tables\", version = \"" cm "\" }"
+    print "commonmark-strikethrough = { module = \"org.commonmark:commonmark-ext-gfm-strikethrough\", version = \"" cm "\" }"
+    print "commonmark-tasks = { module = \"org.commonmark:commonmark-ext-task-list-items\", version = \"" cm "\" }"
+    print "jsoup = { module = \"org.jsoup:jsoup\", version = \"" js "\" }"
     print "junit = { module = \"junit:junit\", version = \"" ju "\" }"
   }' "$catalog" > "$catalog.tmp" && mv "$catalog.tmp" "$catalog"
-printf 'org.automerge\nai.moonshine\n' >> "$sdk/plugin/src/main/resources/com/thelightphone/plugin/allowed-dependencies.txt"
+printf 'org.automerge\nai.moonshine\norg.commonmark\norg.jsoup\n' >> "$sdk/plugin/src/main/resources/com/thelightphone/plugin/allowed-dependencies.txt"
 
 tasks=("$@")
 if [ ${#tasks[@]} -eq 0 ]; then tasks=(:tool:testDebugUnitTest :tool:assembleDebug); fi

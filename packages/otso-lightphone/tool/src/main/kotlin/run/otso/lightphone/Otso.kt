@@ -448,9 +448,10 @@ object Otso {
     private val _config = MutableStateFlow<ServerConfig?>(null)
     val config: StateFlow<ServerConfig?> = _config
 
-    fun loadConfig() {
+    /** [fresh] asks again even when it's known, so what is about to be posted isn't shown by old rules. */
+    fun loadConfig(fresh: Boolean = false) {
         val signIn = _signIn.value ?: return
-        if (_config.value != null) return
+        if (_config.value != null && !fresh) return
         scope.launch {
             runCatching { withContext(Dispatchers.IO) { micropub(signIn.siteURL(), signIn.token).configuration() } }
                 .onSuccess { _config.value = it }

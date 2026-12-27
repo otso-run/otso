@@ -109,7 +109,7 @@ import run.otso.core.PostKind
 import run.otso.core.PostLinks
 import run.otso.core.SocialCounter
 import run.otso.core.SocialDestination
-import run.otso.core.SocialText
+import run.otso.core.SocialDefault
 import run.otso.core.SyndicationTarget
 import run.otso.core.WebUrl
 import run.otso.core.WritingHelp
@@ -264,7 +264,7 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
     val formattable = draft.kind == PostKind.ARTICLE && (if (draft.isHTML) !htmlSource else draft.format == ContentFormat.MARKDOWN)
     val showsSyndication = draft.editURL == null && store.config.targets.isNotEmpty() && (draft.visibility.isEmpty() || draft.visibility == "public")
     val socialDestinations = SocialDestination.chosen(draft.syndication, store.config.targets)
-    val socialCounter = SocialCounter(store.config.thread, SocialText.likelyLink(store.account?.me))
+    val socialCounter = SocialCounter(store.config.thread, SocialDefault.link(draft, store.config.thread, store.account?.me))
     @Composable fun socialSummary() = SocialSummary(draft, socialDestinations, socialCounter,
         onEdit = if (store.config.thread == null) null else ({ focusManager.clearFocus(); writingSocial = true }))
     val sendTitle = if (draft.editURL != null) "Update" else if (draft.remoteDraft) "Save Draft" else "Post"

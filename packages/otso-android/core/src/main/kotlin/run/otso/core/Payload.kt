@@ -73,8 +73,8 @@ object Payload {
         val p = linkedMapOf<String, JsonElement>()
         fun put(key: String, value: String) { if (value.isNotEmpty()) p[key] = jsonStrings(listOf(value)) }
         put("name", d.title)
-        val markdown = !d.isHTML && d.fields["p3k-content-type"] == "text/markdown" && d.kind in Preferences.markdownKinds
-        val content = if (d.kind == PostKind.ARTICLE) (if (markdown) articleMarkdown(d) else articleHTML(d)) else d.content
+        val markdown = isMarkdown(d)
+        val content = content(d)
         if (content.isNotEmpty()) {
             p["content"] = JsonArray(listOf(if (d.isHTML && preferences.htmlContent) JsonObject(mapOf("html" to JsonPrimitive(content))) else JsonPrimitive(content)))
         }
@@ -152,6 +152,12 @@ object Payload {
     }
 
     private fun dataUrl(a: Attachment) = "data:${a.mimeType};base64," + Base64.getEncoder().encodeToString(a.data)
+
+    /** Whether a new post's text is sent marked as Markdown. */
+    fun isMarkdown(d: Draft): Boolean = !d.isHTML && d.fields["p3k-content-type"] == "text/markdown" && d.kind in Preferences.markdownKinds
+
+    /** A new post's text as it is sent: an article carries its pictures in it. */
+    fun content(d: Draft): String = if (d.kind == PostKind.ARTICLE) (if (isMarkdown(d)) articleMarkdown(d) else articleHTML(d)) else d.content
 
     fun articleMarkdown(d: Draft): String {
         fun escape(value: String) = value.replace("]", "\\]").replace("\n", " ")

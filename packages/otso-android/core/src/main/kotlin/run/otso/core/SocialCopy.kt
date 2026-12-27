@@ -156,6 +156,10 @@ data class ThreadSupport(
     val targetProperties: Map<String, String> = emptyMap(),
     /** What stands for the post's address in written text, when the server fills it in. */
     val linkPlaceholder: String? = null,
+    /** The property holding one network's own thread, keyed by network, from servers that name networks, not targets. */
+    val networkProperties: Map<String, String> = emptyMap(),
+    /** The template the server writes each network's text from, keyed by network, when it says (see [SocialDefault]). */
+    val templates: Map<String, String> = emptyMap(),
 ) {
     /** The most one post can hold on a network, as the server says, else the network's own limit. */
     fun limit(service: SocialService): Int = limits[service.key] ?: service.limit
@@ -163,11 +167,17 @@ data class ThreadSupport(
     /** Whether each network can be given its own text: the server names a property for each target. */
     fun separates(uids: List<String>): Boolean = uids.isNotEmpty() && uids.all { it in targetProperties }
 
+    /** With a property for each target whose network the server named one for. */
+    fun resolving(targets: List<SyndicationTarget>): ThreadSupport =
+        if (networkProperties.isEmpty()) this
+        else copy(targetProperties = targets.mapNotNull { t -> networkProperties[SocialService.of(t)?.key]?.let { t.uid to it } }.toMap() + targetProperties)
+
     companion object {
         fun parse(value: JsonElement?): ThreadSupport? {
             val o = value as? JsonObject ?: return null
             fun number(e: JsonElement?): Int? = (e as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() && it > 0 }?.toInt()
             fun string(e: JsonElement?): String? = (e as? JsonPrimitive)?.takeIf { it.isString }?.content?.ifEmpty { null }
+            fun strings(e: JsonElement?) = (e as? JsonObject).orEmpty().mapNotNull { (k, v) -> string(v)?.let { k to it } }.toMap()
             val defaults = ThreadSupport()
             return ThreadSupport(
                 property = string(o["property"]) ?: defaults.property,
@@ -175,8 +185,10 @@ data class ThreadSupport(
                 maxPosts = maxOf(1, number(o["max-posts"]) ?: defaults.maxPosts),
                 maxPhotosPerPost = number(o["max-photos-per-post"]) ?: defaults.maxPhotosPerPost,
                 limits = (o["limits"] as? JsonObject).orEmpty().mapNotNull { (k, v) -> number((v as? JsonObject)?.get("characters"))?.let { k.lowercase() to it } }.toMap(),
-                targetProperties = (o["target-properties"] as? JsonObject).orEmpty().mapNotNull { (k, v) -> string(v)?.let { k to it } }.toMap(),
+                targetProperties = strings(o["target-properties"]),
                 linkPlaceholder = string(o["link-placeholder"]),
+                networkProperties = strings(o["network-properties"]).mapKeys { it.key.lowercase() },
+                templates = strings(o["templates"]).mapKeys { it.key.lowercase() },
             )
         }
     }
@@ -225,6 +237,9 @@ object SocialText {
      */
     private val grapheme = Regex("\\X")
     internal fun graphemes(text: String): Int = if (text.isEmpty()) 0 else grapheme.findAll(text).count()
+
+    /** Where each character ends, for cutting text between them. */
+    internal fun graphemeEnds(text: String): List<Int> = grapheme.findAll(text).map { it.range.last + 1 }.toList()
 }
 
 /** How a draft's social text is counted: each network's limit, and the link back the server adds. */
@@ -242,10 +257,27 @@ data class SocialCounter(val support: ThreadSupport?, val link: String) {
     fun fits(text: String, linking: Boolean = false, list: List<SocialDestination>): Boolean =
         tightest(text, linking, list).let { it.first <= it.second }
 
+    /** The server's own text for one network, as it will be posted. */
+    fun default(draft: Draft, service: SocialService): SocialDefault.Copy = SocialDefault.copy(draft, service, support, link)
+
     /** What the server's own text would count on one network, before it shortens it. */
-    fun defaultCount(draft: Draft, service: SocialService): Int {
-        val (title, text) = draft.socialSource
-        return SocialText.defaultCount(title, text, link, service)
+    fun defaultCount(draft: Draft, service: SocialService): Int = default(draft, service).wholeCount
+
+    /** What would make a network refuse its copy, which the server only finds out after the post is up. */
+    fun problem(draft: Draft, list: List<SocialDestination>): String? {
+        val copy = draft.socialCopy ?: SocialCopy()
+        copy.problem(list.map { it.uid }, support ?: ThreadSupport())?.let { return it }
+        for (d in list) {
+            val written = SocialCopy.written(copy.posts(d.uid))
+            if (written == null) {
+                if (default(draft, d.service).text == null) return "The title is too long for ${d.service.title}. Write its text yourself, or don’t share it there."
+                continue
+            }
+            // A link that doesn't fit moves to a post of its own, so only the written text counts.
+            val over = written.maxOf { SocialText.count(it, d.service) } - limit(d.service)
+            if (over > 0) return "The ${d.service.title} text is $over ${if (over == 1) "character" else "characters"} too long."
+        }
+        return null
     }
 
     /** The default text's count, or the longest written post's, against the network's limit. */
@@ -348,5 +380,6 @@ object ThreadSplitter {
     }
 }
 
-/** The text the server builds the default social copy from: the title and the body as plain text. */
-val Draft.socialSource: Pair<String, String> get() = title to (if (isHTML) Html.text(content) else content)
+/** The whole text the server builds the default social copy from: the title and the body as it reads them. */
+fun Draft.socialSource(support: ThreadSupport?): String =
+    listOf(title, SocialDefault.text(this, support)).map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")

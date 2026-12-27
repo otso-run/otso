@@ -126,7 +126,7 @@ fun SocialCopySheet(draft: Draft, destinations: List<SocialDestination>, counter
     // Text already written for each network stays that way even when only one of them is still chosen.
     val separate = copy.separate && support?.separates(uids) == true
     val groups: List<Pair<String?, List<SocialDestination>>> = if (separate) destinations.map { it.uid to listOf(it) } else listOf(null to destinations)
-    val source = draft.socialSource.let { (t, x) -> listOf(t, x).map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n") }
+    val source = draft.socialSource(support)
     fun posts(uid: String?): List<String> = (if (uid == null) copy.shared else copy.posts(uid)).ifEmpty { listOf("") }
     val invalid = groups.any { (uid, list) ->
         val posts = SocialCopy.written(if (uid == null) copy.shared else copy.posts(uid)) ?: return@any false
