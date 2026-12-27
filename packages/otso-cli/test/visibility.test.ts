@@ -56,7 +56,8 @@ describe('visibility labels', () => {
       event('star', 'LikeAction', { name: 'x/y', public: true }, { additionalType: 'Star' }),
       event('e1', 'OrganizeAction', { name: 'x/y', public: true }), event('e2', 'OrganizeAction', { name: 'x/y' }),
       event('e3', 'OrganizeAction', { name: 'me/open' }), event('e4', 'OrganizeAction', { name: 'me/closed' }),
-    ]]])).toEqual({ open: 'public', closed: 'private', star: 'public', e1: 'public', e2: 'private', e3: 'public', e4: 'private' });
+      event('e5', 'OrganizeAction', { name: 'me/open', public: false }),
+    ]]])).toEqual({ open: 'public', closed: 'private', star: 'public', e1: 'public', e2: 'private', e3: 'public', e4: 'private', e5: 'private' });
   });
 
   test('arena: a block follows the channel it was found in', () => {

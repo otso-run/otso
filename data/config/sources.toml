@@ -806,7 +806,7 @@ SELECT
     COALESCE(description, '') as content,
     startTime as occurred_at,
     json_extract(object, '$.url') as url,
-    CASE WHEN json_extract(object, '$.public') = 1 OR (type = 'OrganizeAction' AND json_extract(object, '$.name') IN (
+    CASE WHEN json_extract(object, '$.public') = 1 OR (type = 'OrganizeAction' AND json_extract(object, '$.public') IS NULL AND json_extract(object, '$.name') IN (
         SELECT json_extract(object, '$.name') FROM events
         WHERE additionalType = 'Repository' AND json_extract(object, '$.public') = 1)) THEN 'public' ELSE 'private' END as visibility
 FROM events
