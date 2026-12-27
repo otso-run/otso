@@ -637,9 +637,8 @@ class SocialScreen(sealedActivity: SealedLightActivity, private val id: String) 
     override fun willShow() { Otso.loadConfig() }
 
     private fun write(title: String, text: String, then: (String) -> Unit) {
-        editText(title = title, text = text, submitLabel = "DONE") { result ->
-            if (result is LightTextEditResult.Submitted) then(result.text)
-        }
+        val field = TextFieldState(text)
+        navigateTo({ KeptTextScreen(it, title, field, singleLine = false) { if (field.text.toString() != text) then(field.text.toString()) } })
     }
 
     @Composable

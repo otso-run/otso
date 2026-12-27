@@ -13,7 +13,7 @@ import com.thelightphone.sdk.ui.LightThemeTokens
 import com.thelightphone.sdk.ui.LocalExternalTextEntry
 
 /**
- * One line of text on a screen of its own, kept however the screen is left: DONE, the back arrow and the phone's back all
+ * Text on a screen of its own, kept however the screen is left: DONE, the back arrow and the phone's back all
  * do the same. The SDK's editText only hands the text over for DONE and drops it otherwise. It also uses the keyboard app,
  * which doesn't show what is typed until it's done; the keyboard here is the tool's own, so [state] changes with each key.
  */
@@ -22,6 +22,7 @@ class KeptTextScreen(
     private val heading: String,
     private val state: TextFieldState,
     private val autoCapitalize: Boolean = true,
+    private val singleLine: Boolean = true,
     private val left: () -> Unit,
 ) : SimpleLightScreen<Unit>(sealedActivity) {
     override fun onScreenDestroy() = left()
@@ -39,7 +40,7 @@ class KeptTextScreen(
                     keyboardOptionsFlow = options,
                     modifier = Modifier.background(LightThemeTokens.colors.background),
                     submitLabel = "DONE",
-                    singleLine = true,
+                    singleLine = singleLine,
                     autoCapitalize = autoCapitalize,
                 )
             }
