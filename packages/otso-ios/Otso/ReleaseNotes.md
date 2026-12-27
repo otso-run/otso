@@ -2,6 +2,10 @@
 
 The top version is the app's version: run `python3 scripts/generate_project.py` after adding one. Each `-` line shows in the app under What's New.
 
+## 1.7
+
+- Drafts show when you last edited them, on whichever device, instead of when they last synced. Dates that syncing had already changed are put right.
+
 ## 1.6
 
 - Link to your own posts: type [[ and part of a post's name and pick it from the list. Closing the brackets on an exact name links it, too.

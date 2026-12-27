@@ -174,6 +174,19 @@ public struct GitHubClient: Sendable {
         catch let error as OtsoError where error.status == 404 { return nil }
     }
 
+    /// When a file last changed in the repository, or nil when GitHub doesn't say.
+    public func changed(_ path: String, in repository: String) async throws -> Date? {
+        let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=?#"))
+        do {
+            let commits = try await call("GET", "/repos/\(repository)/commits?per_page=1&path=" + (path.addingPercentEncoding(withAllowedCharacters: allowed) ?? path))
+            let date = commits.array?.first?.object?["commit"]?.object?["committer"]?.object?["date"]?.string
+            return date.flatMap { ISO8601DateFormatter().date(from: $0) }
+        } catch let error as OtsoError where error.status != 401 {
+            // The draft itself matters more than its date. A sign-in that ended still has to be heard of.
+            return nil
+        }
+    }
+
     private func contents(_ path: String, _ repository: String) -> String {
         let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
         return "/repos/\(repository)/contents/" + path.split(separator: "/").map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? String($0) }.joined(separator: "/")

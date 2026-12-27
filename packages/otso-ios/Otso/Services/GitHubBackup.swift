@@ -259,6 +259,8 @@ final class GitHubBackup {
                 attachments.append(attachment); files.append(file)
             }
             draft.attachments = attachments
+            // Its date is when the file last changed there, not when it was read here.
+            if let changed = try await client.changed(path, in: repository) { draft.modified = changed }
             return (draft, files)
         }
 

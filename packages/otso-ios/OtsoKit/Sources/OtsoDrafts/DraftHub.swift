@@ -305,7 +305,7 @@ public final class DraftHubSync {
         for (id, draft) in local.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
             if id == open || handled.contains(id) { continue }
             let doc = document(id)
-            if let last = settled[id], same(last, draft), let there = remote[id], !there.deleted, there.heads == DraftDocs.heads(doc) {
+            if let last = settled[id], same(last, draft), sameTime(last, draft), let there = remote[id], !there.deleted, there.heads == DraftDocs.heads(doc) {
                 latest[id] = draft
                 continue
             }
@@ -343,12 +343,14 @@ public final class DraftHubSync {
                 }
             }
             keepDocument(id, doc)
-            guard let next = DraftDocs.read(doc, id: id, local: draft) else { continue }
-            if same(next, draft) || apply(.save(next, previous: draft)) {
+            guard let next = dated(doc, id, local: draft) else { continue }
+            // The list shows when a draft was last edited on any device, so a new time alone is saved too.
+            let settles = same(next, draft) && sameTime(next, draft)
+            if settles || apply(.save(next, previous: draft)) {
                 if !same(next, draft) { changes.saved.append(next) }
                 store.setBase(id, doc.save())
                 // What the device holds now: the draft as saved, when nothing needed saving.
-                latest[id] = same(next, draft) ? draft : next
+                latest[id] = settles ? draft : next
                 settled[id] = next
             } else {
                 latest[id] = draft
@@ -364,7 +366,7 @@ public final class DraftHubSync {
             // goes into it rather than replacing it.
             let doc = document(id)
             try doc.merge(other: fetched)
-            guard !DraftDocs.isDeleted(doc), let draft = DraftDocs.read(doc, id: id) else { continue }
+            guard !DraftDocs.isDeleted(doc), let draft = dated(doc, id) else { continue }
             keepDocument(id, doc)
             if apply(.save(draft, previous: nil)) { changes.saved.append(draft); store.setBase(id, doc.save()) }
         }
@@ -551,7 +553,9 @@ public final class DraftHubSync {
             store.setBase(id, bytes)
             return wrote
         }
-        guard try DraftDocs.write(base, draft, now: now) else { return false }
+        // An edit made here counts from when it was made, not from when it is sent.
+        let stamp = DraftDocs.millis(draft.modified) > DraftDocs.modified(base) ? min(draft.modified, now) : now
+        guard try DraftDocs.write(base, draft, now: stamp) else { return false }
         // The document is saved first, so the base never holds edits the saved document lacks.
         try doc.merge(other: base)
         store.save(id, doc.save())
@@ -581,6 +585,17 @@ public final class DraftHubSync {
         var a = a, b = b
         a.modified = .distantPast; b.modified = .distantPast
         return a == b
+    }
+
+    /// True when both were last edited at the same time, to the millisecond a document keeps.
+    private func sameTime(_ a: Draft, _ b: Draft) -> Bool { DraftDocs.millis(a.modified) == DraftDocs.millis(b.modified) }
+
+    /// The draft `doc` holds, with when someone last edited it.
+    private func dated(_ doc: Document, _ id: UUID, local: Draft? = nil) -> Draft? {
+        guard var draft = DraftDocs.read(doc, id: id, local: local) else { return nil }
+        let edited = DraftDocs.edited(doc)
+        if edited > 0 { draft.modified = Date(timeIntervalSince1970: Double(edited) / 1000) }
+        return draft
     }
 }
 

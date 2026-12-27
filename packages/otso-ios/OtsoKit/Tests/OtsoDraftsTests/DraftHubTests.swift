@@ -258,6 +258,118 @@ final class DraftHubTests: XCTestCase {
         XCTAssertEqual(DraftDocs.modified(hub.docs[ahead.id]!), 9_000_000)
     }
 
+    /// A draft as another app may write it: no title, no created time, an empty `fields`.
+    private func foreign(_ now: Int64) throws -> Document {
+        let doc = Document()
+        try doc.put(obj: .ROOT, key: "id", value: .String(full.id.uuidString))
+        try doc.put(obj: .ROOT, key: "type", value: .String("note"))
+        try doc.updateText(obj: try doc.putObject(obj: .ROOT, key: "body", ty: .Text), value: "Written on the tablet")
+        let meta = try doc.putObject(obj: .ROOT, key: "meta", ty: .Map)
+        _ = try doc.putObject(obj: meta, key: "fields", ty: .Map)
+        try doc.put(obj: .ROOT, key: "modified", value: .Int(now))
+        return doc
+    }
+
+    private func seconds(_ time: Double) -> Date { Date(timeIntervalSince1970: time) }
+
+    func testSyncingADraftFromAnotherAppIsNotAnEdit() async throws {
+        let hub = FakeHub()
+        hub.seed(full.id, try foreign(5_000))
+        let phone = device(hub)
+        let first = try await phone.sync([]).saved
+        let arrived = try XCTUnwrap(first.first)
+        XCTAssertEqual(arrived.modified, seconds(5))
+        _ = try await phone.sync([arrived])
+        _ = try await phone.sync([arrived])
+        XCTAssertEqual(DraftDocs.modified(hub.docs[full.id]!), 5_000)
+        // Opening it in the composer isn't one either.
+        _ = try phone.open(arrived)
+        XCTAssertEqual(DraftDocs.modified(phone.document(full.id)), 5_000)
+        // An empty title the other app left out isn't added, where it could replace one being typed there.
+        XCTAssertNil(try hub.docs[full.id]!.get(obj: .ROOT, key: "title"))
+    }
+
+    func testRewritingADeletedDraftInThisAppsFormDoesNotBringItBack() throws {
+        let doc = try foreign(5_000)
+        let read = try XCTUnwrap(DraftDocs.read(doc, id: full.id))
+        try DraftDocs.delete(doc, now: seconds(6))
+        try DraftDocs.write(doc, read, now: seconds(7))
+        XCTAssertTrue(DraftDocs.isDeleted(doc))
+        XCTAssertEqual(DraftDocs.modified(doc), 6_000)
+    }
+
+    func testASyncDateLeftByAnotherAppIsPassedOver() async throws {
+        let hub = FakeHub()
+        let doc = Document()
+        try DraftDocs.write(doc, copy(full) { $0.content = "One" }, now: seconds(1))
+        try DraftDocs.write(doc, copy(full) { $0.content = "One two" }, now: seconds(2))
+        XCTAssertEqual(DraftDocs.edited(doc), 2_000)
+        func stamp(_ doc: Document, _ at: Int64) throws {
+            try doc.put(obj: .ROOT, key: "modified", value: .Int(at))
+            doc.commitWith(timestamp: seconds(Double(at) / 1000))
+        }
+        // Two devices each put the time they synced on it, at once, and one of them again later.
+        let other = doc.fork()
+        try stamp(doc, 7_000)
+        try stamp(other, 8_000)
+        try doc.merge(other: other)
+        XCTAssertEqual(DraftDocs.modified(doc), 8_000)
+        XCTAssertEqual(DraftDocs.edited(doc), 2_000)
+        try stamp(doc, 9_000)
+        XCTAssertEqual(DraftDocs.edited(doc), 2_000)
+        hub.seed(full.id, doc)
+        let phone = device(hub)
+        let first = try await phone.sync([]).saved
+        let arrived = try XCTUnwrap(first.first)
+        XCTAssertEqual(arrived.modified, seconds(2))
+        // A device that already shows the sync date is put right, once.
+        var applied: [Draft] = []
+        for held in [copy(arrived) { $0.modified = seconds(9) }, arrived] {
+            _ = try await phone.sync([held]) { change in
+                if case .save(let draft, _) = change { applied.append(draft) }
+                return true
+            }
+        }
+        XCTAssertEqual(applied, [arrived])
+    }
+
+    func testOfEditsMadeApartTheLaterOneCounts() throws {
+        for late in [true, false] {
+            let a = Document()
+            try DraftDocs.write(a, copy(full) { $0.content = "One" }, now: seconds(1))
+            let b = a.fork()
+            try DraftDocs.write(a, copy(full) { $0.content = "One two" }, now: seconds(late ? 5 : 3))
+            try DraftDocs.write(b, copy(full) { $0.content = "Zero One" }, now: seconds(late ? 3 : 5))
+            try a.merge(other: b)
+            XCTAssertEqual(DraftDocs.modified(a), 5_000)
+            XCTAssertEqual(DraftDocs.edited(a), 5_000)
+        }
+    }
+
+    func testAnEditThatLostToAnotherStillCounts() throws {
+        // Both set the same property; whichever Automerge keeps, the later edit gives the date.
+        for late in [true, false] {
+            let a = Document()
+            try DraftDocs.write(a, copy(full) { $0.visibility = "public" }, now: seconds(1))
+            let b = a.fork()
+            try DraftDocs.write(a, copy(full) { $0.visibility = "unlisted" }, now: seconds(late ? 5 : 3))
+            try DraftDocs.write(b, copy(full) { $0.visibility = "private" }, now: seconds(late ? 3 : 5))
+            try a.merge(other: b)
+            XCTAssertEqual(DraftDocs.edited(a), 5_000)
+        }
+    }
+
+    func testAnEditSentLaterKeepsWhenItWasMade() async throws {
+        let hub = FakeHub()
+        let phone = device(hub), tablet = device(hub)
+        _ = try await phone.sync([full])
+        // Written on the train, sent at home.
+        _ = try await phone.sync([copy(full) { $0.content = "Day three"; $0.modified = seconds(50) }], now: seconds(90))
+        XCTAssertEqual(DraftDocs.modified(hub.docs[full.id]!), 50_000)
+        let arrived = try await tablet.sync([]).saved
+        XCTAssertEqual(arrived.first?.modified, seconds(50))
+    }
+
     func testDeletionsReachEveryDeviceUnlessChangedSince() async throws {
         let hub = FakeHub()
         let phone = device(hub), tablet = device(hub)

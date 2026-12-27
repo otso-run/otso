@@ -30,6 +30,8 @@ struct ComposerView: View {
     @State private var writingSocial = false
     /// Live editing through the drafts hub, while it's on.
     @State private var live: DraftHubState.Live?
+    /// The draft as it last arrived from another device, which isn't an edit made here.
+    @State private var theirs: Draft?
     /// Where other devices with this draft open are typing.
     @State private var others: [OtherCursor] = []
     /// Posts and people offered while a `[[link]]` or an @mention is typed.
@@ -147,7 +149,7 @@ struct ComposerView: View {
                 // Existing HTML opens as source, so formatting the editor can't show is kept.
                 if draft.editURL != nil && draft.isHTML && saved == draft { htmlSource = true }
                 focusOn(draft.kind.hasTarget && draft.target.isEmpty ? .target : .content)
-                live = store.hub.connect(draft, current: { draft }, arrived: { draft = $0 },
+                live = store.hub.connect(draft, current: { draft }, arrived: { draft = $0; theirs = $0 },
                                          others: { placed in if others != placed { others = placed } })
             }
             .onDisappear {
@@ -507,7 +509,7 @@ struct ComposerView: View {
         if draft.isBlank {
             if store.drafts.contains(where: { $0.id == draft.id }) { store.remove(draft) }
         } else {
-            do { try store.save(draft); live?.saved(draft) } catch { fail(error.localizedDescription) }
+            do { try store.save(draft, edited: draft != theirs); live?.saved(draft) } catch { fail(error.localizedDescription) }
         }
         saved = draft
     }
