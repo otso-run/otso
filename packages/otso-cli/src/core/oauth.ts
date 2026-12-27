@@ -11,6 +11,13 @@ import { execa } from 'execa';
 export const OAUTH_PORT = 8765;
 export const redirectUri = (port = OAUTH_PORT) => `http://127.0.0.1:${port}/callback`;
 
+/**
+ * For services that refuse a callback on 127.0.0.1 (Tumblr): a page on
+ * otso.run that sends the browser on to redirectUri(), code and all.
+ * Source: packages/otso.run/src/pages/app/callback/index.astro.
+ */
+export const RELAY_REDIRECT_URI = 'https://www.otso.run/app/callback/';
+
 /** How the consent page is opened; tests swap this for a fake browser. */
 export const oauthBrowser = { open: (url: string): Promise<unknown> => execa('open', [url]) };
 

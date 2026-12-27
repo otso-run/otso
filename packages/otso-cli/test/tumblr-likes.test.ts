@@ -84,11 +84,13 @@ describe('tumblr likes', () => {
       const u = new URL(consent);
       expect(u.origin + u.pathname).toBe('https://www.tumblr.com/oauth2/authorize');
       expect(u.searchParams.get('scope')).toBe('basic offline_access');
-      await realFetch(`${u.searchParams.get('redirect_uri')}?code=c0de&state=${u.searchParams.get('state')}`);
+      expect(u.searchParams.get('redirect_uri')).toBe('https://www.otso.run/app/callback/');
+      // The otso.run page sends the browser on to this computer.
+      await realFetch(`http://127.0.0.1:8765/callback?code=c0de&state=${u.searchParams.get('state')}`);
     };
     expect(await authenticate('tumblr', { clientId: 'key', clientSecret: 'secret' })).toBe('example-blog');
     expect(t.tokenBodies[0].get('grant_type')).toBe('authorization_code');
-    expect(t.tokenBodies[0].get('redirect_uri')).toBe('http://127.0.0.1:8765/callback');
+    expect(t.tokenBodies[0].get('redirect_uri')).toBe('https://www.otso.run/app/callback/');
     expect((await loadCredentials('tumblr'))?.refreshToken).toBe('rt-1');
   });
 
