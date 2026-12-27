@@ -45,8 +45,8 @@ it about 220 MB.
 The tool draws that keyboard's letters, numbers and symbols itself (`Keyboard.kt`), with Light's layout and logic
 underneath. In Light's drawing a pressed key jumps up, every key is replaced when a capital turns the keyboard to
 small letters (which loses a key pressed just before), and the numbers go away after one digit at the start of a
-sentence. Emoji and accents are still Light's drawing. The title and sign-in fields open Light's own text entry, so
-they behave as in other tools.
+sentence. Emoji and accents are still Light's drawing. The title, settings and sign-in fields still use Light's own keyboard, so they
+behave as in other tools.
 
 ## Signing in
 
