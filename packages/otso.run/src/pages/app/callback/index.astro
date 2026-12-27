@@ -1,7 +1,7 @@
 ---
 // Hands the browser back to `otso auth` after signing in to a service that won't accept a
-// callback address on your own computer (Tumblr). It sends the browser, with the code and
-// state, to otso's fixed address on this same computer and nowhere else. The code is useless
+// callback address on your own computer (Tumblr, MLTSHP). It sends the browser, with the code
+// and state, to otso's fixed address on this same computer and nowhere else. The code is useless
 // without the app's secret, which never leaves otso. Nothing is stored or sent from here.
 ---
 <!doctype html>
@@ -33,7 +33,8 @@
 <script is:inline>
 (function () {
   var params = new URLSearchParams(location.search);
-  if (!params.get('state') || !(params.get('code') || params.get('error'))) return;
+  // No check for a state: not every service returns it. otso checks it on the other end.
+  if (!(params.get('code') || params.get('error'))) return;
   var target = 'http://127.0.0.1:8765/callback' + location.search;
   var link = document.getElementById('link');
   link.href = target;

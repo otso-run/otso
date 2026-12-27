@@ -1,0 +1,42 @@
+---
+title: Sync your MLTSHP posts and likes
+description: Bring the files you posted and liked on MLTSHP into Otso, and keep new ones coming in.
+sidebar:
+  order: 11
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+<Steps>
+
+1. **Register an application with MLTSHP.** Sign in and open [mltshp.com/developers/new-api-application](https://mltshp.com/developers/new-api-application). Any title and description will do. Set the redirect URL to exactly this, with the slash at the end:
+
+   ```
+   https://www.otso.run/app/callback/
+   ```
+
+   This page passes the sign-in back to otso on your Mac. It stores nothing.
+
+2. **Connect it.**
+
+   ```bash
+   otso auth mltshp
+   ```
+
+   Enter the application's key and secret. Your browser opens so you can allow access. MLTSHP only offers read and write access together, but Otso only reads.
+
+3. **Sync.**
+
+   ```bash
+   otso sync mltshp
+   ```
+
+</Steps>
+
+You get the files you posted to your own shakes and to group shakes MLTSHP lists as yours, and every file you liked, each with its title, description, file name, who posted it and a link to its page. What other people posted to a group shake is left out. Images aren't downloaded; their addresses are kept.
+
+MLTSHP doesn't say when you liked something, so a like has the date the file was posted.
+
+After the first sync, a bare `otso sync` and the [schedule](/guides/schedule-sync/) include MLTSHP and fetch only what's new. View and like counts stay as they were when a file was first synced; `otso sync mltshp --full` updates them.
+
+Everything is labeled private in Otso. Files stay in Otso when you delete them from MLTSHP or take a like back.

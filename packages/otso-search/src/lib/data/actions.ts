@@ -50,6 +50,9 @@ const sourceOverrides: Record<string, Record<string, string>> = {
   tumblr: {
     like: 'liked',
   },
+  mltshp: {
+    like: 'liked',
+  },
   mastodon: {
     like: 'favourited',
   },
