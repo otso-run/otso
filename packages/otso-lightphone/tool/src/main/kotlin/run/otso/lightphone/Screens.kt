@@ -119,7 +119,10 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
         // The list is the tool's first screen, so going back from it closes the tool.
         val leaving by Otso.leaving.collectAsState()
         LaunchedEffect(leaving) { if (leaving) { Otso.leave(false); goBack() } }
-        posted?.let { return PostedNotice(it, back = "Back to drafts") { goBack() } }
+        posted?.let { 
+            val edit = { navigateTo({ screen -> PostScreen(screen, it.url, edit = true) }) }
+            return PostedNotice(it, back = "Back to drafts", edit = edit.takeIf { _ -> it.editable }) { goBack() }
+        }
         // While a draft is dragged by its handle: which one, how far it is from its place now, and the order so far.
         var dragged by remember { mutableStateOf<String?>(null) }
         var shift by remember { mutableFloatStateOf(0f) }
@@ -245,9 +248,9 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
     }
 }
 
-/** Says a draft was just posted, or a post updated, and where; from here, [back] or out to the home screen. */
+/** Says a draft was just posted, or a post updated, and where; from here, [edit] the post, go [back] or out to the home screen. */
 @Composable
-internal fun PostedNotice(posted: Otso.Posted, back: String, leave: () -> Unit) {
+internal fun PostedNotice(posted: Otso.Posted, back: String, edit: (() -> Unit)?, leave: () -> Unit) {
     val pad = Modifier.padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp())
     Themed {
         Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
@@ -258,7 +261,8 @@ internal fun PostedNotice(posted: Otso.Posted, back: String, leave: () -> Unit) 
                 if (posted.shared.isNotEmpty()) {
                     LightText("Your site shares it to ${posted.shared.joinToString(" and ")}.", LightTextVariant.Copy, modifier = pad)
                 }
-                LightText("The draft is gone from your drafts on every device.", LightTextVariant.Copy, lighten = true, modifier = pad)
+                LightText("It has left your drafts, and is in POSTS to read, edit or link to.", LightTextVariant.Copy, lighten = true, modifier = pad)
+                edit?.let { OptionRow(if (posted.updated) "Edit it again" else "Edit the post") { Otso.donePosting(); it() } }
                 OptionRow(back) { Otso.donePosting() }
                 OptionRow("Go to the home screen") { Otso.donePosting(); leave() }
             }
