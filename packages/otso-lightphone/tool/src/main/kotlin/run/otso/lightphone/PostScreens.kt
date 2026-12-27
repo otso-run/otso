@@ -166,7 +166,11 @@ class PostsScreen(private val sealedActivity: SealedLightActivity) : SimpleLight
  * One post, to read as it is on the site now. EDIT makes a draft of it, which syncs to the other devices and updates the
  * post when it's sent; a draft that already edits the post opens instead.
  */
-class PostScreen(sealedActivity: SealedLightActivity, private val url: String) : SimpleLightScreen<Unit>(sealedActivity) {
+class PostScreen(
+    sealedActivity: SealedLightActivity, private val url: String,
+    /** Goes on to the editor as soon as the post has been read from the site. */
+    private var edit: Boolean = false,
+) : SimpleLightScreen<Unit>(sealedActivity) {
     /** Counts the times the screen has shown, so the post is read again after it was edited. */
     private var shown by mutableIntStateOf(0)
 
@@ -179,7 +183,7 @@ class PostScreen(sealedActivity: SealedLightActivity, private val url: String) :
         val leaving by Otso.leaving.collectAsState()
         LaunchedEffect(leaving) { if (leaving) goBack() }
         val posted by Otso.posted.collectAsState()
-        posted?.let { return PostedNotice(it, back = "Back to the post") { Otso.leave(true) } }
+        posted?.let { return PostedNotice(it, back = "Back to the post", edit = null) { Otso.leave(true) } }
         val posts by Otso.posts.collectAsState()
         val drafts by Otso.drafts.collectAsState()
         var last by remember { mutableStateOf(posts.firstOrNull { it.url == url }) }
@@ -194,7 +198,11 @@ class PostScreen(sealedActivity: SealedLightActivity, private val url: String) :
             if (!current.kind.isEditable) return@LaunchedEffect
             source = null
             problem = null
-            try { source = Otso.fetchPost(current) } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = e.message }
+            try {
+                val fetched = Otso.fetchPost(current)
+                source = fetched
+                if (edit) { edit = false; open(Otso.edit(fetched)) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = e.message }
         }
         val copyLink = rememberCopyLink()
         val pad = Modifier.padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp())

@@ -18,7 +18,8 @@ build service wouldn't take it, because it uses Automerge, which isn't on the SD
 - **Posts:** **POSTS** lists what's published on your site, newest first, with search. They're kept on the phone, so
   they can be read offline; likes and reposts are left out. Tap a post to read it as it is on the site now, and **EDIT**
   to change its title, text or tags. The edit is a draft like any other, on all your devices, until you choose **Update
-  the post** in its options; leave without changing anything and no draft stays behind. Hold a post in the list, or tap
+  the post** in its options; leave without changing anything and no draft stays behind. Right
+  after posting, **Edit the post** does the same. Hold a post in the list, or tap
   **COPY LINK**, to copy its address. Events, reviews and other forms can be read but not edited.
 - **Editing:** the draft's title sits in the top bar (tap it to edit) and its text below in reading size, typed on the
   Light keyboard. There is no save button: every keystroke is kept on the phone and sent to the hub. **DONE** or back

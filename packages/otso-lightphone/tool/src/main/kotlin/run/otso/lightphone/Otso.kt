@@ -269,6 +269,7 @@ object Otso {
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             if (e is OtsoException && e.status == 404) {
+                if (sitePosts.justSent(post.url)) throw OtsoException("Your site is still publishing this post. Try again in a moment.")
                 if (_signIn.value?.siteURL() == site) sitePosts.remove(post.url)
                 throw OtsoException("This post isn’t on your site any more.")
             }
@@ -424,9 +425,10 @@ object Otso {
         CrashLog.step("posted a draft")
         delete(id, posted = true)
         // An update keeps the post's address, even if the site answers with another.
-        sitePosts.put(Post.fromDraft(draft, draft.editURL ?: url))
+        val post = Post.fromDraft(draft, draft.editURL ?: url)
+        sitePosts.putSent(post)
         val shared = if (updating) emptyList() else draft.syndication.map { uid -> _config.value?.targets?.firstOrNull { it.uid == uid }?.name ?: uid }
-        _posted.value = Posted(url, (draft.accountURL ?: signIn.siteURL()).removePrefix("https://").trimEnd('/'), shared, updating)
+        _posted.value = Posted(post.url, (draft.accountURL ?: signIn.siteURL()).removePrefix("https://").trimEnd('/'), shared, updating, draft.kind.isEditable)
         return url
     }
 
@@ -537,7 +539,7 @@ object Otso {
     fun newsRead() { notesSeen = BuildInfo.VERSION; _news.value = emptyList(); saveSettings() }
 
     /** What was just posted, for the list to say so; null once the confirmation has been read. */
-    data class Posted(val url: String, val site: String, val shared: List<String>, val updated: Boolean = false)
+    data class Posted(val url: String, val site: String, val shared: List<String>, val updated: Boolean = false, val editable: Boolean = false)
     private val _posted = MutableStateFlow<Posted?>(null)
     val posted: StateFlow<Posted?> = _posted
     fun donePosting() { _posted.value = null }
