@@ -1,10 +1,14 @@
-import type { TableDef } from '../core/chronicle.js';
+import { EVENTS_TABLE, type TableDef } from '../core/chronicle.js';
 import { openArchive } from '../core/archive.js';
 import type { Archive } from '../core/archive.js';
+import { syncLikes, tumblrAuth } from './tumblr-likes.js';
 import type { Connector, RunStats } from './types.js';
 import { addStats, decodeEntities, htmlToText } from './util.js';
 
 /**
+ * The posts you liked come from the API (tumblr-likes.ts); your own posts
+ * come from the export read here.
+ *
  * Tumblr's "Export blog" download: one zip per blog, holding posts.zip (an
  * HTML page per post, posts/html/<id>.html, plus html/submissions/), the
  * post images under media/, and conversations.zip. The pages carry no blog
@@ -114,10 +118,13 @@ async function withNested<T>(archive: Archive, fn: (archives: Archive[]) => Prom
 export const tumblr: Connector = {
   id: 'tumblr',
   displayName: 'Tumblr',
-  description: 'Posts from a Tumblr blog export',
-  kind: 'export',
+  description: 'Posts you liked, plus your own from a blog export',
+  kind: 'api',
   dbPath: 'tumblr/chronicle/chronicle.db',
-  tables: [POSTS],
+  tables: [POSTS, EVENTS_TABLE],
+
+  auth: tumblrAuth,
+  sync: syncLikes,
 
   exportGuide: {
     url: 'https://www.tumblr.com/settings/blog/',

@@ -73,6 +73,7 @@ export const CONNECTORS: Connector[] = [
   fastmail,
   bandcamp,
   audible,
+  tumblr,
   // Archive exports
   spotify,
   appleMusic,
@@ -80,7 +81,6 @@ export const CONNECTORS: Connector[] = [
   chatgpt,
   linkedin,
   twitter,
-  tumblr,
   googleTakeout,
   gmail,
   facebook,

@@ -30,7 +30,7 @@ Otso brings in {shipped.length} sources today. Each one writes to its own SQLite
 	</tbody>
 </table>
 
-Accounts need `otso auth <source>` once before the first sync. Spotify works both ways: `otso ingest spotify` reads the full listening-history export, and `otso sync spotify` keeps recent plays coming in afterwards.
+Accounts need `otso auth <source>` once before the first sync. Spotify works both ways: `otso ingest spotify` reads the full listening-history export, and `otso sync spotify` keeps recent plays coming in afterwards. So does Tumblr: `otso sync tumblr` brings in [the posts you liked](/guides/import-tumblr-likes/), and `otso ingest tumblr` your own posts from a [blog export](/guides/import-tumblr-exports/).
 
 Safari, Messages, Notes, Photos, Calendar, Reminders and Contacts need Full Disk Access for the terminal you run `otso` from.
 

@@ -1292,7 +1292,8 @@ FROM backlinks
 WHERE removed_at IS NULL AND COALESCE(text, '') != ''
 """
 
-# Tumblr: posts from a blog export (otso ingest tumblr <zip>). Tags and
+# Tumblr: posts from a blog export (otso ingest tumblr <zip>), and the posts
+# you liked, from the API (otso sync tumblr). Tags and
 # where a post was reblogged from are part of the searchable text.
 [[sources]]
 name = "tumblr"
@@ -1315,6 +1316,25 @@ SELECT
     created_at as occurred_at,
     CASE WHEN blog IS NOT NULL THEN 'https://' || blog || '.tumblr.com/post/' || id END as url
 FROM posts
+"""
+
+[[sources.queries]]
+table = "events"
+entry_type = "like"
+action_type = "LikeAction"
+object_type = "SocialMediaPosting"
+sql = """
+SELECT
+    source_id as external_id,
+    json_extract(object, '$.name') as title,
+    TRIM(COALESCE(json_extract(object, '$.text'), '') || ' ' ||
+      COALESCE((SELECT group_concat('#' || t.value, ' ') FROM json_each(json_extract(object, '$.tags')) t), '') || ' ' ||
+      COALESCE(json_extract(object, '$.link'), '') || ' ' ||
+      COALESCE(json_extract(object, '$.author'), '') || ' ' ||
+      COALESCE(json_extract(object, '$.via'), '')) as content,
+    COALESCE(end_time, json_extract(object, '$.posted')) as occurred_at,
+    json_extract(object, '$.url') as url
+FROM events WHERE type = 'LikeAction'
 """
 
 [[sources]]

@@ -21,6 +21,8 @@ export interface RequestOptions {
   retries?: number;
   /** Treat these statuses as success and return null instead of parsing. */
   emptyOk?: number[];
+  /** False returns a 429 at once, for services whose limits last an hour or a day. */
+  retryRateLimit?: boolean;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -40,7 +42,7 @@ export async function request(url: string, opts: RequestOptions = {}): Promise<R
       await sleep(500 * 2 ** attempt);
       continue;
     }
-    if ((res.status === 429 || res.status >= 500) && attempt < retries) {
+    if (((res.status === 429 && opts.retryRateLimit !== false) || res.status >= 500) && attempt < retries) {
       let retryAfter = Number(res.headers.get('retry-after'));
       // Some APIs (Readwise) only say it in the body: "Expected available in 4 seconds."
       if (!(retryAfter > 0) && res.status === 429) {
