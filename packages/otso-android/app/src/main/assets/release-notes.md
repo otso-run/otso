@@ -2,6 +2,11 @@
 
 The top version is the app's version. Each `-` line shows in the app under What's New.
 
+## 0.11
+
+- Social counts are worked out from the text your site really posts: without Markdown, and with the link only when your site adds one.
+- Write separate Bluesky and Mastodon text on more sites, ones that name a property for each network.
+
 ## 0.10
 
 - The app opens on a Drafts tab with nothing but your drafts. The Posts tab has your drafts above your site's posts, as before. The tabs replace the title's Drafts Only choice.

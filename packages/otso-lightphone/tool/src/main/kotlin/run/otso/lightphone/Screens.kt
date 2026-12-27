@@ -1,13 +1,7 @@
 package run.otso.lightphone
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Row
@@ -42,13 +36,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.thelightphone.sdk.InitialScreen
 import run.otso.core.ContentFormat
 import run.otso.core.ReleaseNotes
-import run.otso.core.SocialCopy
-import run.otso.core.SocialCounter
-import run.otso.core.SocialDestination
-import run.otso.core.SocialText
 import run.otso.core.PostKind
 import run.otso.core.Tags
-import run.otso.core.socialSource
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.SimpleLightScreen
 import com.thelightphone.sdk.textentry.LightTextEditResult
@@ -416,10 +405,12 @@ class DraftOptionsScreen(sealedActivity: SealedLightActivity, private val id: St
                     }
                     val site = signIn?.siteURL()?.removePrefix("https://")
                     val edits = draft.edits
-                    OptionRow(when (posting) {
-                        Posting.Idle -> if (edits != null) "Update the post on ${site ?: "your site"}" else "Post to ${site ?: "your site"}"
-                        Posting.Confirming -> if (edits != null) "Tap again to update it now" else "Tap again to post now"
-                        Posting.Sending -> if (edits != null) "Updating…" else "Posting…"
+                    if (edits == null) OptionRow("Review and post to ${site ?: "your site"}") {
+                        navigateTo({ ReviewScreen(it, id) }) { posted -> if (posted == true) goBack(true) }
+                    } else OptionRow(when (posting) {
+                        Posting.Idle -> "Update the post on ${site ?: "your site"}"
+                        Posting.Confirming -> "Tap again to update it now"
+                        Posting.Sending -> "Updating…"
                     }) {
                         when (posting) {
                             Posting.Idle -> { problem = null; posting = Posting.Confirming }
@@ -432,7 +423,7 @@ class DraftOptionsScreen(sealedActivity: SealedLightActivity, private val id: St
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Exception) {
-                                        problem = e.message ?: "Couldn’t post."
+                                        problem = e.message ?: "Couldn’t update it."
                                         posting = Posting.Idle
                                     }
                                 }
@@ -527,7 +518,7 @@ class TagFilterScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<U
 }
 
 /**
- * A post's settings, as the other apps' Details: tags, slug, who sees it and where it's shared, whether the site keeps it
+ * A post's settings, as the other apps' Details: tags, slug, who sees it, where it's shared (see [ReviewScreen]), whether the site keeps it
  * as a draft, channel, location and date. Each change is written on its own, so it merges with the other devices'.
  */
 class DetailsScreen(sealedActivity: SealedLightActivity, private val id: String) : SimpleLightScreen<Unit>(sealedActivity) {
@@ -577,33 +568,9 @@ class DetailsScreen(sealedActivity: SealedLightActivity, private val id: String)
                         if (next != "public") Otso.setMeta(id, "syndicate-to", null)
                     }
                     if (visibility == "public") {
-                        val targets = config?.targets.orEmpty()
-                        when {
-                            signIn == null -> Unit
-                            config == null -> LightText("Asking your site where posts can be shared…", LightTextVariant.Detail, lighten = true, modifier = pad)
-                            targets.isEmpty() -> LightText("Your site doesn’t share posts to other networks.", LightTextVariant.Detail, lighten = true, modifier = pad)
-                        }
-                        for (target in targets) {
-                            val on = target.uid in draft.syndication
-                            OptionRow((if (on) "✓ " else "    ") + "Share to ${target.name}") {
-                                Otso.setMeta(id, "syndicate-to", if (on) draft.syndication - target.uid else draft.syndication + target.uid)
-                            }
-                        }
-                        val destinations = SocialDestination.chosen(draft.syndication, targets)
-                        if (destinations.isNotEmpty()) {
-                            val counter = SocialCounter(config?.thread, SocialText.likelyLink(signIn?.siteURL()))
-                            val copy = draft.socialCopy
-                            val whose = when {
-                                copy == null || copy.isEmpty -> "Your site writes it from the post."
-                                copy.separate -> "Written for each network."
-                                else -> "Your own text."
-                            }
-                            val counts = destinations.joinToString(" · ") { d ->
-                                val (count, limit) = counter.summary(draft, d)
-                                "${d.service.title} $count/$limit" + if (count > limit) " (too long)" else ""
-                            }
-                            if (config?.thread != null) OptionRow("Bluesky and Mastodon text") { navigateTo({ SocialScreen(it, id) }) }
-                            LightText("$whose $counts", LightTextVariant.Detail, lighten = true, modifier = pad)
+                        val names = config?.targets.orEmpty().filter { it.uid in draft.syndication }.joinToString(" and ") { it.name }
+                        OptionRow("Share to: ${names.ifEmpty { if (draft.syndication.isEmpty()) "Nowhere else" else "${draft.syndication.size} chosen" }}") {
+                            navigateTo({ ReviewScreen(it, id) }) { posted -> if (posted == true) goBack() }
                         }
                     }
                     OptionRow("Keep as a draft on the site: ${if (draft.remoteDraft) "On" else "Off"}") {
@@ -628,124 +595,12 @@ class DetailsScreen(sealedActivity: SealedLightActivity, private val id: String)
     }
 }
 
-/**
- * The post's own text for Bluesky and Mastodon, as on the other apps, shown as it will be posted: the site's text cut
- * to fit with the link back at the end, or your own posts, with each one's count. Tap a post to write it.
- */
-class SocialScreen(sealedActivity: SealedLightActivity, private val id: String) : SimpleLightScreen<Unit>(sealedActivity) {
-    override fun willShow() { Otso.loadConfig() }
-
-    private fun write(title: String, text: String, then: (String) -> Unit) {
-        editText(title = title, text = text, submitLabel = "DONE") { result ->
-            if (result is LightTextEditResult.Submitted) then(result.text)
-        }
-    }
-
-    @Composable
-    override fun Content() {
-        val config by Otso.config.collectAsState()
-        val signIn by Otso.signIn.collectAsState()
-        val draft = remember { Otso.draft(id) }
-        var copy by remember { mutableStateOf(draft?.socialCopy ?: SocialCopy()) }
-        val destinations = SocialDestination.chosen(draft?.syndication.orEmpty(), config?.targets.orEmpty())
-        fun save(next: SocialCopy) { copy = next; Otso.setSocialCopy(id, next) }
-        val pad = Modifier.padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp())
-        Themed {
-            Column(Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
-                LightTopBar(
-                    leftButton = LightBarButton.LightIcon(LightIcons.BACK, onClick = { goBack() }),
-                    center = LightTopBarCenter.Text("Social text"),
-                )
-                LightScrollView(Modifier.weight(1f).fillMaxWidth()) {
-                    val support = config?.thread
-                    if (draft == null || support == null || destinations.isEmpty()) {
-                        LightText("Share the post to Bluesky or Mastodon first, in Post settings.", LightTextVariant.Copy, lighten = true, modifier = pad)
-                        return@LightScrollView
-                    }
-                    val link = SocialText.likelyLink(signIn?.siteURL())
-                    val counter = SocialCounter(support, link)
-                    val linking = counter.linking(copy)
-                    // One group for every network, or one per network when each has its own text.
-                    val groups = if (copy.separate) destinations.map { listOf(it) } else listOf(destinations)
-                    for (group in groups) {
-                        val uid = if (copy.separate) group.first().uid else null
-                        val name = group.joinToString(" and ") { it.service.title }
-                        val posts = copy.posts(uid.orEmpty()).filter { it.isNotBlank() }
-                        if (posts.isEmpty()) {
-                            // The site writes it: shown as it will be cut, for the tightest network.
-                            val tightest = group.minBy { counter.limit(it.service) }
-                            val (title, body) = draft.socialSource
-                            val source = listOf(title, body).map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")
-                            val shown = SocialPreview.shortened(source, link, counter.limit(tightest.service), tightest.service)
-                            val cut = shown.endsWith("…") && shown != source
-                            LightText("$name · your site’s text" + if (cut) ", shortened to fit" else "", LightTextVariant.Detail, lighten = true, modifier = pad)
-                            Preview(shown, SocialPreview.tag(link)) {
-                                write("$name text", source) { if (it.isNotBlank()) save(copy.setting(listOf(it), uid)) }
-                            }
-                        } else {
-                            posts.forEachIndexed { i, text ->
-                                val last = i == posts.lastIndex
-                                val (count, limit) = counter.tightest(text, linking && last, group)
-                                val label = (if (posts.size > 1) "$name · ${i + 1} of ${posts.size}" else name) +
-                                    " · $count/$limit" + if (count > limit) ", too long" else ""
-                                LightText(label, LightTextVariant.Detail, lighten = count <= limit, modifier = pad)
-                                Preview(text.trim(), if (linking && last) SocialPreview.tag(link) else null) {
-                                    write(if (posts.size > 1) "Post ${i + 1}" else "$name text", text) { edited ->
-                                        val list = posts.toMutableList()
-                                        if (edited.isBlank() && list.size > 1) list.removeAt(i) else list[i] = edited
-                                        save(copy.setting(list, uid))
-                                    }
-                                }
-                            }
-                            OptionRow("Add a post") { write("Post ${posts.size + 1}", "") { if (it.isNotBlank()) save(copy.setting(posts + it, uid)) } }
-                            if (posts.any { !counter.fits(it, linking, group) }) {
-                                OptionRow("Split into posts that fit") { save(copy.setting(counter.split(posts.joinToString("\n\n"), linking, group), uid)) }
-                            }
-                            OptionRow("Use your site’s text instead") { save(copy.setting(emptyList(), uid)) }
-                        }
-                    }
-                    if (support.separates(destinations.map { it.uid }) && destinations.size > 1) {
-                        OptionRow(if (copy.separate) "Write one text for every network" else "Write each network’s own") { save(copy.copy(separate = !copy.separate)) }
-                    }
-                    if (support.linkPlaceholder != null && !copy.isEmpty) {
-                        OptionRow("Link to the post at the end: ${if (copy.linkBack) "On" else "Off"}") { save(copy.copy(linkBack = !copy.linkBack)) }
-                    }
-                    copy.problem(destinations.map { it.uid }, support)?.let {
-                        LightText(it, LightTextVariant.Detail, modifier = pad)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** A post as it will read, in a box, with the link back as a dark tag at its end. Tap to write it. */
-@Composable
-private fun Preview(text: String, link: String?, onClick: () -> Unit) {
-    val colors = LightThemeTokens.colors
-    val shown = buildAnnotatedString {
-        append(text)
-        if (link != null) {
-            if (text.isNotEmpty()) append("\n")
-            withStyle(SpanStyle(background = colors.content, color = colors.background)) { append(" ↗ $link ") }
-        }
-    }
-    Box(
-        Modifier.fillMaxWidth().padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.25f.gridUnitsAsDp())
-            .border(1.dp, colors.contentSecondary)
-            .lightClickable(onClick = onClick)
-            .padding(horizontal = 0.75f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp()),
-    ) {
-        BasicText(shown, style = LightThemeTokens.typography.paragraph.copy(color = colors.content, fontSize = 15.sp, lineHeight = 19.sp))
-    }
-}
-
-private enum class Posting { Idle, Confirming, Sending }
+internal enum class Posting { Idle, Confirming, Sending }
 
 private val MAIN_KINDS = PostKind.main.map { it.raw }
 private val KINDS = MAIN_KINDS + listOf("reply", "bookmark", "like", "repost", "event", "review", "code")
 
-private fun kindLabel(kind: String) = kind.replaceFirstChar { it.uppercase() }
+internal fun kindLabel(kind: String) = kind.replaceFirstChar { it.uppercase() }
 
 @Composable
 internal fun CheckRow(text: String, on: Boolean, onClick: () -> Unit) = OptionRow((if (on) "✓ " else "    ") + text, onClick)

@@ -32,7 +32,7 @@ data class ServerConfig(
     companion object {
         fun parse(value: JsonElement?): ServerConfig {
             val o = value.obj ?: return ServerConfig()
-            return ServerConfig(
+            val config = ServerConfig(
                 mediaEndpoint = WebUrl.parseOrNull(o["media-endpoint"].str),
                 targets = o["syndicate-to"].arr.orEmpty().mapNotNull { item ->
                     val t = item.obj ?: return@mapNotNull null
@@ -46,6 +46,7 @@ data class ServerConfig(
                 postTypes = o["post-types"].arr.orEmpty().mapNotNull { it.obj?.get("type").str },
                 thread = ThreadSupport.parse(o["syndication-thread"]),
             )
+            return config.copy(thread = config.thread?.resolving(config.targets))
         }
     }
 }
@@ -81,7 +82,7 @@ class MicropubClient(val endpoint: String, private val token: String, private va
 
     suspend fun configuration(): ServerConfig {
         var config = ServerConfig.parse(parseJson(query("config")) ?: throw OtsoException("Your site returned an invalid configuration."))
-        if (config.targets.isEmpty()) runCatching { ServerConfig.parse(parseJson(query("syndicate-to"))) }.getOrNull()?.let { config = config.copy(targets = it.targets) }
+        if (config.targets.isEmpty()) runCatching { ServerConfig.parse(parseJson(query("syndicate-to"))) }.getOrNull()?.let { config = config.copy(targets = it.targets, thread = config.thread?.resolving(it.targets)) }
         if (config.channels.isEmpty()) runCatching { ServerConfig.parse(parseJson(query("channels"))) }.getOrNull()?.let { config = config.copy(channels = it.channels) }
         return config
     }

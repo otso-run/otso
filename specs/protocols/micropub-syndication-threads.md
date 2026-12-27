@@ -109,7 +109,11 @@ Diffs are against the [Micropub living standard](https://micropub.spec.indieweb.
 +                        ("actual", or a fixed number of characters per link)
 +  target-properties:    optional, the property holding each target's own thread,
 +                        keyed by syndicate-to uid
++  network-properties:   optional, the same by network name instead of target
 +  link-placeholder:     optional, the text that stands for the post's address ({link})
++  templates:            optional, per network name, the template the server writes its own
++                        text from, with {title}, {text}, {link} and {more} (the link, only
++                        when the text is cut), so a client can show that text before posting
 +
 +A client SHOULD NOT send syndication-thread unless the server advertises it, and
 +SHOULD use limits to split text and show counts as the networks will count them.

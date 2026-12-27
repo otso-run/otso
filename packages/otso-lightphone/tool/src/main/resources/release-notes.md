@@ -2,6 +2,13 @@
 
 The top version is the tool's version, the same as versionName in lighttool.toml. Each `-` line shows in the tool under What's new.
 
+## 0.20.0
+
+- Posting opens a review first: what your site and each network will get, with switches for where it goes and the text to change right there.
+- The Bluesky and Mastodon text is shown exactly as your site writes it: Markdown gone, cut at the same letter, and with the link only when it really has one.
+- Write different text for Bluesky and Mastodon, or split a long post into a thread with one tap.
+- A post whose social text is too long says so before it goes out, instead of never reaching the network.
+
 ## 0.19.0
 
 - The text you write and read is larger. Pick small, medium or large under Text size in Settings.
