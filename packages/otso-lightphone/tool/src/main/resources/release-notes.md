@@ -8,6 +8,14 @@ The top version is the tool's version, the same as versionName in lighttool.toml
 - A draft's title is kept as you type it, however you leave it: DONE or back. The slug, location, date and social text are kept with back too.
 - A draft catches up as soon as you unlock the phone, instead of up to a minute later.
 
+## 0.19.0
+
+- The text you write and read is larger. Pick small, medium or large under Text size in Settings.
+- The keyboard sits lower, at the bottom of the screen, which leaves more room for the text.
+- Keys stay still when you press them: they're shaded instead of jumping up.
+- Numbers and symbols stay up while you type them. At the start of a sentence, the letters used to come back after each one.
+- Typing fast no longer drops the letter after a capital, and a key counts when your thumb slides a little off it.
+
 ## 0.18.0
 
 - Change a post right after you post it: tap Edit the post on the Posted screen.

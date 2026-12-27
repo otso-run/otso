@@ -8,6 +8,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Changed
 
+- Otso Drafts for the Light Phone III shows your text larger, with small, medium and large under Text size in Settings, and its keyboard sits at the bottom of the screen, which leaves more room for the text. Keys no longer jump when you press them, numbers stay up when you type them at the start of a sentence, and fast typing no longer drops the letter after a capital. [#198](https://github.com/otso-run/otso/pull/198)
 - The iPhone, iPad, Mac and Android apps open on a new Drafts tab, with nothing but your drafts. Posts, beside it, has them above your site's posts; it was called Publish on the iPhone, iPad and Mac, and on Android the tabs replace the title's Drafts Only choice. Publishing a draft takes you to it in Posts. [#192](https://github.com/otso-run/otso/pull/192)
 - New Post starts an article on the iPhone, iPad, Mac, Android and the Light Phone III. Hold it to pick another type, now on the Light Phone too: article, note and photo come first, and the others are under More, as they are in Otso for Obsidian. [#192](https://github.com/otso-run/otso/pull/192)
 - Drafts in Otso for Obsidian have readable file names, without the code at the end: a draft's file is named after its title, or its slug, or the first words of its text, and follows when they change. Drafts you already have are renamed the next time Obsidian opens; a file you named yourself keeps its name. [#187](https://github.com/otso-run/otso/pull/187)

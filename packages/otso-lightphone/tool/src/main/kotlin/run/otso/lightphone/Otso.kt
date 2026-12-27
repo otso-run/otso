@@ -510,21 +510,29 @@ object Otso {
     /** Whether quotes and apostrophes typed curl (“ ” ‘ ’) as they are typed, instead of staying straight. */
     val smartQuotes: StateFlow<Boolean> = _smartQuotes
 
+    /** The size of a draft's text and the height of its lines, in sp. Medium is a little larger than LightOS's Notes. */
+    enum class TextSize(val sp: Float, val line: Float) { Small(15f, 19f), Medium(18f, 23f), Large(21f, 27f) }
+
+    private val _textSize = MutableStateFlow(TextSize.Medium)
+    val textSize: StateFlow<TextSize> = _textSize
+
     private fun loadSettings() {
         val lines = runCatching { settingsFile.readLines() }.getOrDefault(emptyList())
             .mapNotNull { line -> line.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() } }.toMap()
         _newFormat.value = ContentFormat.entries.firstOrNull { it.name == lines["format"] } ?: ContentFormat.MARKDOWN
         _smartQuotes.value = lines["smart-quotes"] == "on"
+        _textSize.value = TextSize.entries.firstOrNull { it.name == lines["text-size"] } ?: TextSize.Medium
         notesSeen = lines["notes-seen"]
         _news.value = ReleaseNotes.unseen(releaseNotes, BuildInfo.VERSION, notesSeen)
     }
 
     private fun saveSettings() {
-        runCatching { settingsFile.writeText("format=${_newFormat.value.name}\nsmart-quotes=${if (_smartQuotes.value) "on" else "off"}\n" + notesSeen?.let { "notes-seen=$it\n" }.orEmpty()) }
+        runCatching { settingsFile.writeText("format=${_newFormat.value.name}\nsmart-quotes=${if (_smartQuotes.value) "on" else "off"}\ntext-size=${_textSize.value.name}\n" + notesSeen?.let { "notes-seen=$it\n" }.orEmpty()) }
     }
 
     fun setNewFormat(format: ContentFormat) { _newFormat.value = format; saveSettings() }
     fun setSmartQuotes(on: Boolean) { _smartQuotes.value = on; saveSettings() }
+    fun setTextSize(size: TextSize) { _textSize.value = size; saveSettings() }
 
     /** What changed in each version, newest first, from release-notes.md. */
     val releaseNotes: List<ReleaseNotes> by lazy {

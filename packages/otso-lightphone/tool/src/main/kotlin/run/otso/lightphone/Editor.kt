@@ -40,8 +40,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.thelightphone.sdk.ui.LightScrollView
 import androidx.lifecycle.ViewModel
@@ -57,9 +59,7 @@ import com.thelightphone.lp3Keyboard.ui.viewmodel.TextFieldKeyboardCallback
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
-import com.thelightphone.sdk.rememberKeyboardOptions
 import com.thelightphone.sdk.ui.LightBarButton
-import com.thelightphone.sdk.ui.keyboard.LightEmbeddedLp3Keyboard
 import com.thelightphone.sdk.ui.LightIcons
 import com.thelightphone.sdk.ui.LightText
 import com.thelightphone.sdk.ui.LightTextVariant
@@ -412,8 +412,7 @@ class EditorScreen(
         val colors = LightThemeTokens.colors
         val editing by viewModel.editing.collectAsState()
         val others by viewModel.others.collectAsState()
-        // Smaller than the SDK's paragraph style, as in Notes, so more of a draft fits on the small screen.
-        val style = LightThemeTokens.typography.paragraph.copy(color = colors.content, fontSize = 15.sp, lineHeight = 19.sp, letterSpacing = 0.sp)
+        val style = writingStyle()
         val body = viewModel.body
         var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
         val scroll = rememberScrollState()
@@ -725,27 +724,14 @@ private fun EditAction(label: String, onClick: () -> Unit) {
     )
 }
 
-/**
- * The keyboard on its own, so typing (which redraws the text) doesn't redraw it too: a keyboard redrawn mid-press can
- * lose or repeat the key.
- */
+/** How a draft or a post's text looks, in the size picked in Settings. */
 @Composable
-internal fun Keyboard(keyboard: Lp3KeyboardViewModel<*>) {
-    LightEmbeddedLp3Keyboard(viewModel = keyboard, additionalBottomHeight = 2f.gridUnitsAsDp())
+internal fun writingStyle(): TextStyle {
+    val size by Otso.textSize.collectAsState()
+    return LightThemeTokens.typography.paragraph.copy(
+        color = LightThemeTokens.colors.content, fontSize = size.sp.sp, lineHeight = size.line.sp, letterSpacing = 0.sp,
+    )
 }
-
-/**
- * Follows the person's keyboard settings. On its own for the same reason as [Keyboard]: the SDK asks the keyboard app
- * for them again every time the composable around it redraws, which was every keystroke.
- */
-@Composable
-internal fun KeyboardSettings(options: MutableStateFlow<KeyboardOptions>, voice: Boolean = true) {
-    val system = rememberKeyboardOptions(allowDictationKey = voice)
-    LaunchedEffect(system) { system.collect { options.value = forEditor(it, voice) } }
-}
-
-/** Swipe typing is off: the embedded keyboard draws the swipe but has nothing to turn it into words. */
-internal fun forEditor(options: KeyboardOptions, voice: Boolean = true) = options.copy(displayVoice = voice, swipeEnabled = false)
 
 /**
  * The text with its Markdown shown as formatting: headings larger and bold, emphasis, code and quotes styled. The marks
@@ -763,9 +749,9 @@ internal fun markdown(source: String, faded: androidx.compose.ui.graphics.Color,
         if (span.start < 0 || span.end > source.length || span.start >= span.end) continue
         styled.addStyle(
             when (span.kind) {
-                MarkdownSpan.Kind.HEADING1 -> SpanStyle(fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                MarkdownSpan.Kind.HEADING2 -> SpanStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                MarkdownSpan.Kind.HEADING3 -> SpanStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                MarkdownSpan.Kind.HEADING1 -> SpanStyle(fontSize = 1.4.em, fontWeight = FontWeight.Bold)
+                MarkdownSpan.Kind.HEADING2 -> SpanStyle(fontSize = 1.2.em, fontWeight = FontWeight.Bold)
+                MarkdownSpan.Kind.HEADING3 -> SpanStyle(fontSize = 1.07.em, fontWeight = FontWeight.Bold)
                 MarkdownSpan.Kind.QUOTE -> SpanStyle(color = faded, fontStyle = FontStyle.Italic)
                 MarkdownSpan.Kind.CODE_BLOCK, MarkdownSpan.Kind.CODE -> SpanStyle(fontFamily = FontFamily.Monospace)
                 MarkdownSpan.Kind.STRONG -> SpanStyle(fontWeight = FontWeight.Bold)
