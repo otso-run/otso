@@ -29,6 +29,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Added
 
+- Voice typing in Otso Drafts for the Light Phone III 0.22.0 goes on when you lock the phone. The lock screen shows the draft the way it shows a podcast, with pause, then stop or play, and tapping its title goes back to it. A draft you leave open shows there too, as Continue editing. The screen stays on while voice typing listens, and it pauses after ten minutes without a word. [#189](https://github.com/otso-run/otso/pull/189)
 - After posting from the Light Phone, Edit the post opens the new post to change it. A post just sent also stays in POSTS while the site is still publishing it. [#197](https://github.com/otso-run/otso/pull/197)
 - On the Light Phone III, type `[[` and part of a post's name to link to it, or `@` to mention someone you follow on Bluesky or Mastodon: the matches show above the keyboard. A draft's tags are pills you tap to remove, and typing finds your site's tags. [#193](https://github.com/otso-run/otso/pull/193)
 - In a draft in Otso for Obsidian, `[[` lists your published posts before your notes and `@` lists the people you follow on Bluesky and Mastodon. **Tags…** in a draft's menu shows its tags as pills and suggests your site's. Right-click a published note for **Copy link to post**. Publishing a draft now turns a wiki link to a published note, or on a post's exact name, into a link to that post instead of plain text. [#193](https://github.com/otso-run/otso/pull/193)

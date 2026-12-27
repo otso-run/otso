@@ -4,7 +4,8 @@
 # Light tools are built inside a checkout of the Light SDK (github.com/lightphone/light-sdk), from its `tool` module.
 # This script checks out the commit in light-sdk.commit under build/light-sdk, puts this package's tool in place,
 # adds the Otso Android app's core module (the drafts hub client), Automerge and the Moonshine speech recognizer with
-# its model (moonshine-model.txt, about 140 MB, downloaded once into build/moonshine), and runs Gradle there.
+# its model (moonshine-model.txt, about 140 MB, downloaded once into build/moonshine), the voice module that keeps the
+# microphone on with the phone locked, and runs Gradle there.
 #
 #   ./build.sh                       unit tests and the debug APK (build/otso-drafts-debug.apk)
 #   ./build.sh :tool:uploadTool -Pdevice.ip=... -Pdevice.token=...   also installs it through the Tool Manager
@@ -83,11 +84,14 @@ grep -Ev '^(#|url |moonshine |$)' "$here/moonshine-model.txt" | while read -r na
   cp "$file" "$resources/$name"
 done
 
-# The drafts hub client from the Android app, used as it is.
+# The drafts hub client from the Android app, used as it is, and this package's own Android module (voice/).
 cat >> "$sdk/settings.gradle.kts" <<SETTINGS
 
 include(":otso-core")
 project(":otso-core").projectDir = file("$repo/packages/otso-android/core")
+
+include(":otso-voice")
+project(":otso-voice").projectDir = file("$here/voice")
 SETTINGS
 
 # The libraries it needs, at the Android app's versions.

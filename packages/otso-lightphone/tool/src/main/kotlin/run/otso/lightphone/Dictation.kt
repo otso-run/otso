@@ -48,7 +48,10 @@ class Dictation(private val audio: LightAudio, private val filesDir: File) {
     fun start(scope: CoroutineScope) {
         if (listening) return
         problem.value = null
+        val before = session
         session = scope.launch(engine) {
+            // Pausing and going on again quickly: the last session hears out its words first.
+            before?.join()
             var started = false
             try {
                 val recognizer = transcriber ?: run {

@@ -13,6 +13,7 @@ android {
 
 dependencies {
     implementation(project(":otso-core"))
+    implementation(project(":otso-voice"))
     implementation(libs.automerge.android)
     implementation(libs.okhttp)
     // Voice typing. Only its Transcriber is used, so the libraries its downloader and sample screens need are left out.
