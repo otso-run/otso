@@ -793,6 +793,19 @@ class DraftHubTest {
         assertTrue(tablet.cursors().isEmpty())
     }
 
+    @Test fun aDeadSocketsCaretIsNotAnotherDevice() {
+        val doc = Document()
+        DraftDocs.write(doc, full.copy(content = "Hello world"))
+        val live = LiveDraft(full.id, doc) {}
+        val twin = LiveDraft(full.id, doc.fork()) {}
+        val ghost = live.presence("Pixel", 6)!!.dropLast(1) + ",\"peer\":\"old\"}"
+        live.forgetCursors()
+        assertFalse("the hub still shows where this device was", live.heard(ghost))
+        assertTrue(live.cursors().isEmpty())
+        assertTrue("another device of the same name shows", live.heard(twin.presence("Pixel", 2)!!.dropLast(1) + ",\"peer\":\"twin\"}"))
+        assertEquals(listOf(LiveDraft.OtherCursor("twin", "Pixel", 2)), live.cursors())
+    }
+
     @Test fun aCaretAtTheEndGoesAsAnIndex() {
         val doc = Document()
         DraftDocs.write(doc, full.copy(content = "Hi 👋"))

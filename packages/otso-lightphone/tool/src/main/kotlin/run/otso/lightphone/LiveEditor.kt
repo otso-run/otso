@@ -33,7 +33,9 @@ import java.util.concurrent.TimeUnit
  *
  * The editor's text is written into [seen], the document as the editor last showed it, and merged from there into the
  * shared document. A change that reached the shared document some other way (a sync round, another device) is never
- * undone by the editor's older copy. Every call comes from the main thread.
+ * undone by the editor's older copy. What the editor shows is read from it ([current]) each time, never remembered:
+ * a letter typed an instant before another device's change arrives would otherwise be missing from what is written,
+ * and the change would then take it off the screen. Every call comes from the main thread, which [scope] runs on.
  */
 class LiveEditor(
     private val scope: CoroutineScope,
@@ -42,10 +44,17 @@ class LiveEditor(
     private val id: String,
     /** The type the draft gets if it is new. */
     private val newKind: String,
-    /** Another device's change arrived: the title and text as they now read. */
-    private val arrived: (title: String, body: String) -> Unit,
+    /** What the editor shows at this moment. */
+    private val current: () -> Shown,
+    /** Another device's change arrived: what the editor is to show now, with the caret still by the same letters. */
+    private val arrived: (Shown) -> Unit,
     private val status: (Status) -> Unit,
+    private val sockets: WebSocket.Factory = http,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    /** The title and text in the editor, and its selection in the text. */
+    data class Shown(val title: String, val body: String, val start: Int = body.length, val end: Int = start)
+
     enum class Status { Connecting, Live, Offline, SignedOut, NotSignedIn }
 
     /** Another device with this draft open, and where its cursor is in the text as the editor shows it. */
@@ -55,9 +64,10 @@ class LiveEditor(
     val others = MutableStateFlow<List<OtherCursor>>(emptyList())
     /** What each other device last said: its name, its Automerge cursor and its position in code points. */
     private val presences = mutableMapOf<String, Triple<String, String?, Int?>>()
-    private var caret = 0
     private var sharing: Job? = null
     private var shared: Pair<String?, Int>? = null
+    /** Where this phone's cursor was on earlier connections: the hub can go on showing it there until it finds them dead. */
+    private val left = mutableSetOf<Pair<String?, Int?>>()
 
     private val doc: Document = store.document(id)
     private val seen: Document = synchronized(doc) { doc.fork() }
@@ -66,8 +76,11 @@ class LiveEditor(
     private var open = true
     private var backoff = 1_000L
     private var saving: Job? = null
-    /** Typing not yet written into the document: keystrokes close together make one change. */
-    private var pending: Pair<String, String>? = null
+    /** The document changed since it was last kept on the phone. */
+    private var unsaved = false
+    /** The title and text [seen] holds, so looking for new typing costs next to nothing when there is none. */
+    private var written: Pair<String, String>
+    /** Typing is written a moment after it starts: keystrokes close together make one change. */
     private var committing: Job? = null
     private val watcher: Job
 
@@ -75,38 +88,75 @@ class LiveEditor(
     val body: String get() = DraftText.body(seen)
 
     init {
+        written = DraftText.title(seen) to DraftText.body(seen)
         if (signIn == null) status(Status.NotSignedIn)
         // A new draft only reaches the hub once something is typed into it.
         if (!DraftDocs.isEmpty(seen)) connect()
         // A sync round can change the document without a socket message; show what it brought.
-        watcher = scope.launch { while (open) { delay(2_000); guarded("catching up") { catchUp() } } }
+        watcher = scope.launch {
+            var last = clock()
+            while (open) {
+                delay(WATCH_MS)
+                val now = clock()
+                // Far more time went by than was waited for: the phone slept, and the socket didn't outlive it.
+                if (now - last > SLEPT_MS) wake()
+                last = now
+                guarded("catching up") { catchUp() }
+            }
+        }
     }
 
     /**
-     * What the editor shows now. It goes into the document a moment later, together with whatever else is typed by
-     * then, so a burst of typing is one change rather than one per key: the document stays small and the other
+     * The title or text in the editor changed. It goes into the document a moment later, together with whatever else is
+     * typed by then, so a burst of typing is one change rather than one per key: the document stays small and the other
      * devices get fewer, larger updates.
      */
-    fun edit(title: String, body: String) {
-        if (!open) return
-        pending = title to body
-        if (committing?.isActive == true) return
+    fun edited() {
+        if (!open || committing?.isActive == true) return
         committing = scope.launch { delay(COALESCE_MS); guarded("saving typing") { commit() } }
     }
 
     /** The editor's caret moved: the other devices hear where it is, a moment later. */
-    fun moved(caret: Int) {
-        if (!open) return
-        this.caret = caret
-        if (sharing?.isActive == true) return
+    fun moved() {
+        if (!open || sharing?.isActive == true) return
         sharing = scope.launch { delay(PRESENCE_MS); guarded("sharing the cursor") { share() } }
+    }
+
+    /** The phone may be about to sleep, or the tool to be stopped: everything typed is kept on the phone now. */
+    fun keep() {
+        if (!open) return
+        guarded("saving typing") { commit() }
+        store.save(id)
+        unsaved = false
+    }
+
+    /**
+     * The phone slept, or the tool was in the background. A socket from before then is usually dead, but isn't found
+     * out for a minute, while nothing typed on either side gets across. So a new one is opened right away.
+     */
+    fun wake() {
+        if (!open) return
+        guarded("saving typing") { commit() }
+        backoff = 1_000L
+        val old = socket
+        socket = null
+        forgetOthers()
+        old?.cancel()
+        if (!DraftDocs.isEmpty(seen)) connect()
+    }
+
+    private fun forgetOthers() {
+        shared?.let { left += it }
+        shared = null
+        presences.clear()
+        others.value = emptyList()
     }
 
     private fun share() {
         val socket = socket ?: return
         if (!open || DraftDocs.isEmpty(seen)) return
         commit()
-        val at = DraftText.cursorAt(seen, caret)
+        val at = DraftText.cursorAt(seen, current().start)
         if (at == shared) return
         shared = at
         socket.send(buildJsonObject {
@@ -121,12 +171,14 @@ class LiveEditor(
         val o = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
         if (o["type"]?.jsonPrimitive?.contentOrNull != "presence") return
         val peer = o["peer"]?.jsonPrimitive?.contentOrNull ?: return
+        val name = o["name"]?.jsonPrimitive?.contentOrNull
+        val cursor = o["cursor"]?.jsonPrimitive?.contentOrNull
+        val index = o["index"]?.jsonPrimitive?.intOrNull
         if (o["gone"]?.jsonPrimitive?.booleanOrNull == true) presences.remove(peer)
-        else presences[peer] = Triple(
-            o["name"]?.jsonPrimitive?.contentOrNull ?: "Another device",
-            o["cursor"]?.jsonPrimitive?.contentOrNull,
-            o["index"]?.jsonPrimitive?.intOrNull,
-        )
+        // This phone's own cursor, from a socket that died in its sleep and that the hub still counts as open. The name
+        // alone doesn't tell: another Light Phone has the same one.
+        else if (name == NAME && cursor to index in left) return
+        else presences[peer] = Triple(name ?: "Another device", cursor, index)
         placeOthers()
     }
 
@@ -137,16 +189,19 @@ class LiveEditor(
         }
     }
 
+    /** Writes what the editor shows into the document, where it differs, and sends it. */
     private fun commit() {
-        val (title, body) = pending ?: return
-        pending = null
+        if (!open) return
         committing?.cancel()
         committing = null
-        if (!open) return
+        val (title, body) = current()
+        if (title to body == written) return
         val fresh = DraftDocs.isEmpty(seen)
         if (fresh && title.isBlank() && body.isBlank()) return
         if (fresh) DraftText.create(seen, id, Otso.newFormat.value, newKind)
-        val changed = DraftText.setTitle(seen, title) or DraftText.setBody(seen, body)
+        val titled = DraftText.setTitle(seen, title)
+        val changed = DraftText.setBody(seen, body) || titled
+        written = title to body
         if (!changed && !fresh) return
         synchronized(doc) { doc.merge(seen) }
         flush()
@@ -178,9 +233,9 @@ class LiveEditor(
         val request = runCatching {
             Request.Builder().url(hub.socketURL(id).replaceFirst("ws", "http")).header("Authorization", "Bearer ${signIn.token}").build()
         }.getOrElse { status(Status.Offline); return }
-        socket = http.newWebSocket(request, object : WebSocketListener() {
+        socket = sockets.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                scope.launch(Dispatchers.Main) {
+                scope.launch {
                     if (socket !== webSocket) return@launch
                     backoff = 1_000L
                     CrashLog.step("live sync connected")
@@ -196,7 +251,7 @@ class LiveEditor(
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                scope.launch(Dispatchers.Main) {
+                scope.launch {
                     if (socket !== webSocket) return@launch
                     guarded("showing another device's cursor") { heard(text) }
                 }
@@ -204,7 +259,7 @@ class LiveEditor(
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
                 val data = bytes.toByteArray()
-                scope.launch(Dispatchers.Main) {
+                scope.launch {
                     if (socket !== webSocket) return@launch
                     guarded("applying a change from the hub") {
                         synchronized(doc) { doc.receiveSyncMessage(state, data) }
@@ -216,11 +271,11 @@ class LiveEditor(
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 val code = response?.code
-                scope.launch(Dispatchers.Main) { dropped(webSocket, code) }
+                scope.launch { dropped(webSocket, code) }
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                scope.launch(Dispatchers.Main) { dropped(webSocket, null) }
+                scope.launch { dropped(webSocket, null) }
             }
         })
     }
@@ -229,8 +284,7 @@ class LiveEditor(
         if (socket !== webSocket) return
         CrashLog.step("live sync dropped (${code ?: "no response"})")
         socket = null
-        presences.clear()
-        others.value = emptyList()
+        forgetOthers()
         if (code == 401 || code == 403) { status(Status.SignedOut); return }
         status(Status.Offline)
         if (!open) return
@@ -253,16 +307,22 @@ class LiveEditor(
     /** Shows what the shared document holds beyond what the editor last showed. */
     private fun catchUp() {
         if (!open) return
-        // Typing still waiting to be written goes in first, or the document's older text would replace it on screen.
+        // What the editor shows goes in first, or the document's older text would replace it on screen.
         commit()
-        val moved = synchronized(doc) {
-            if (DraftDocs.heads(doc).toSet() == DraftDocs.heads(seen).toSet()) false
-            else { seen.merge(doc); true }
+        val shown = current()
+        val places = synchronized(doc) {
+            if (DraftDocs.heads(doc).toSet() == DraftDocs.heads(seen).toSet()) return
+            // The letters the caret is between, found again once the change is in.
+            val start = DraftText.hold(seen, shown.start)
+            val end = if (shown.end == shown.start) start else DraftText.hold(seen, shown.end)
+            seen.merge(doc)
+            start to end
         }
-        if (!moved) return
         saveSoon()
         if (presences.isNotEmpty()) placeOthers()
-        arrived(DraftText.title(seen), DraftText.body(seen))
+        val now = Shown(DraftText.title(seen), DraftText.body(seen), DraftText.find(seen, places.first), DraftText.find(seen, places.second))
+        written = now.title to now.body
+        arrived(now)
         if (socket == null && !DraftDocs.isEmpty(seen)) connect()
     }
 
@@ -285,14 +345,24 @@ class LiveEditor(
         }
     }
 
+    /** Keeps the document a second later, also while typing goes on, so a phone that dies mid-sentence loses little. */
     private fun saveSoon() {
-        saving?.cancel()
-        saving = scope.launch { delay(1_000); withContext(Dispatchers.IO) { store.save(id) } }
+        unsaved = true
+        if (saving?.isActive == true) return
+        saving = scope.launch {
+            while (unsaved) {
+                delay(1_000)
+                unsaved = false
+                withContext(Dispatchers.IO) { store.save(id) }
+            }
+        }
     }
 
     companion object {
         private const val COALESCE_MS = 150L
         private const val PRESENCE_MS = 250L
+        private const val WATCH_MS = 2_000L
+        private const val SLEPT_MS = 10_000L
         /** How this phone is named next to its cursor on the other devices. */
         const val NAME = "Light Phone"
         val http: OkHttpClient by lazy { OkHttpClient.Builder().pingInterval(30, TimeUnit.SECONDS).build() }

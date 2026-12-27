@@ -29,7 +29,7 @@ class MemoryStore implements ContentStore {
 	async remove(path: string, options: { sha: string; message: string }) { this.files.delete(path); this.commits.push(options.message); }
 }
 
-let env: HubEnv, store: MemoryStore, rooms: FakeNamespace<DraftRoomObject>, states: Map<string, FakeState>, index: DraftIndexObject, pairs: { client: FakeSocket; server: FakeSocket }[];
+let indexState: FakeState, env: HubEnv, store: MemoryStore, rooms: FakeNamespace<DraftRoomObject>, states: Map<string, FakeState>, index: DraftIndexObject, pairs: { client: FakeSocket; server: FakeSocket }[];
 
 const introspection = (async (_url: string, init: RequestInit) => {
 	const token = new URLSearchParams(String(init.body)).get('token');
@@ -45,14 +45,14 @@ beforeEach(() => {
 	states = new Map();
 	pairs = [];
 	const pair = () => { const p = { client: new FakeSocket(), server: new FakeSocket() }; pairs.push(p); return p; };
-	const indexState = new FakeState();
+	indexState = new FakeState();
 	env = {
 		ME: 'https://example.com/', INTROSPECTION_ENDPOINT: 'https://example.com/auth/introspect',
 		GITHUB_REPOSITORY: 'example/drafts', GITHUB_TOKEN: 'x', GITHUB_FOLDER: 'drafts', SNAPSHOT_AFTER: '30',
 		DRAFT_INDEX: new FakeNamespace(() => (index = new DraftIndexObject(indexState, env, pair))),
 		DRAFT_ROOMS: undefined as never
 	};
-	rooms = new FakeNamespace(name => { const state = new FakeState(); states.set(name, state); return new DraftRoomObject(state, env, pair, () => store); });
+	rooms = new FakeNamespace(name => { const state = states.get(name) ?? new FakeState(); states.set(name, state); return new DraftRoomObject(state, env, pair, () => store); });
 	env.DRAFT_ROOMS = rooms;
 });
 
@@ -239,5 +239,30 @@ describe('drafts hub', () => {
 		const list = await (await call('/v1/drafts')).json() as { drafts: { deleted: boolean; posted?: number }[] };
 		expect(list.drafts[0]).toMatchObject({ deleted: true });
 		expect(list.drafts[0]!.posted).toBeGreaterThan(0);
+	});
+
+	test('index updates never overtake one another, and a listing that is out of date is put right', async () => {
+		let doc = Automerge.change(Automerge.init<DraftDoc>(), draft => { draft.id = ID; draft.title = 'One'; draft.body = ''; draft.modified = 1; });
+		const post = () => call(`/v1/drafts/${ID}`, { method: 'POST', body: Automerge.save(doc) as Uint8Array<ArrayBuffer> });
+		const listed = async () => ((await (await call('/v1/drafts')).json()) as { drafts: { title: string; heads: string[] }[] }).drafts;
+		expect(await listed()).toEqual([]);
+		// The first update is slow to arrive; the second one is out before it does.
+		const update = index.update.bind(index);
+		let first = true;
+		index.update = async draft => { if (first) { first = false; await Bun.sleep(30); } await update(draft); };
+		const slow = post();
+		await Bun.sleep(5);
+		doc = Automerge.change(doc, draft => { draft.title = 'Two'; draft.modified = 2; });
+		await Promise.all([slow, post()]);
+		expect((await listed()).map(draft => draft.title)).toEqual(['Two']);
+
+		// An index that has it wrong, as one written before this did, under other letters too.
+		index.update = update;
+		await update({ id: ID, type: 'note', title: 'Old', modified: 1, deleted: false, heads: ['old'] });
+		await indexState.storage.put(`draft:${ID.toLowerCase()}`, { id: ID.toLowerCase(), type: 'note', title: 'Older', modified: 1, deleted: false, heads: [] });
+		// The object sleeps and wakes, and a device sends what the hub has already.
+		rooms.objects.clear();
+		await post();
+		expect((await listed()).map(draft => [draft.title, draft.heads])).toEqual([['Two', Automerge.getHeads(doc)]]);
 	});
 });

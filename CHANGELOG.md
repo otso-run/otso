@@ -161,6 +161,9 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Fixed
 
+- Otso Drafts for the Light Phone III 0.21.0 no longer loses letters you type while another device is typing in the same draft. A draft's title is kept as you type it, whether you leave it with DONE or back, and a draft catches up as soon as you unlock the phone. [#199](https://github.com/otso-run/otso/pull/199)
+- On Android, what you type in a draft shows on your other devices as you go instead of when you pause, and a draft left open while the phone slept catches up as soon as you come back to it. [#199](https://github.com/otso-run/otso/pull/199)
+- The drafts hub no longer keeps listing a draft as it was before its last change, which made every device fetch it again on each sync, and a device whose connection died no longer cuts off another one typing in the same draft. Deploy the hub again to get this. [#199](https://github.com/otso-run/otso/pull/199)
 - Changing the caption or tags of a photo post on Android updates the post, instead of asking for a photo it already has. [#194](https://github.com/otso-run/otso/pull/194)
 - Posting from a draft's options on the Light Phone while the keyboard was up shows that it was posted, instead of only closing the keyboard. [#194](https://github.com/otso-run/otso/pull/194)
 - A draft deleted on your phone no longer comes back when Otso for Obsidian syncs the same drafts. The plugin mistook its own untouched note for an edit made since, and an edit brings a deleted draft back. A draft you really changed in Obsidian after deleting it elsewhere still does. [#190](https://github.com/otso-run/otso/pull/190)
