@@ -33,7 +33,9 @@ import { Steps } from '@astrojs/starlight/components';
 
 </Steps>
 
-Each like becomes searchable with the post's text, picture descriptions, tags, and the blogs it came from, dated when you liked it and linked to the post. Pictures and videos aren't downloaded; their addresses are kept.
+Each like becomes searchable with the post's text, picture descriptions, tags, and the blogs it came from, dated when you liked it and linked to the post. Videos and audio aren't downloaded; their addresses are kept.
+
+Pictures are downloaded to `<sources-dir>/tumblr/images/`, also for likes you synced before Otso kept them. The first time can take a while. If you stop it, the pictures you have stay and the next sync gets the rest.
 
 After the first sync, a bare `otso sync` and the [schedule](/guides/schedule-sync/) include Tumblr and fetch only new likes.
 

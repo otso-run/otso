@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { macHeader, mltshpRetry } from '../src/connectors/mltshp.js';
 import { loadCredentials, saveCredentials } from '../src/core/credentials.js';
 import { oauthBrowser } from '../src/core/oauth.js';
@@ -40,6 +42,9 @@ function fakeMltshp() {
     tokenBody: undefined as URLSearchParams | undefined,
     /** Pages of files allowed before the limit. */
     budget: Infinity,
+    images: [] as string[],
+    /** Statuses for images by share key; 200 for the rest. */
+    imageStatus: {} as Record<string, number>,
     /** Statuses to answer with before anything else. */
     failures: [] as number[],
   };
@@ -50,6 +55,13 @@ function fakeMltshp() {
     if (url.pathname === '/api/token') {
       t.tokenBody = new URLSearchParams(String(init.body));
       return Response.json({ access_token: 'tok', secret: 'shh', token_type: 'mac', algorithm: 'hmac-sha-1' });
+    }
+    if (url.pathname.startsWith('/r/')) {
+      const key = url.pathname.slice(3);
+      t.images.push(key);
+      // Images are public; the sign-in stays with the API.
+      expect(init.headers.Authorization).toBeUndefined();
+      return new Response(`bytes of ${key}`, { status: t.imageStatus[key] ?? 200, headers: { 'content-type': 'image/png' } });
     }
     const m = /^MAC token="(.*?)", timestamp="(\d+)", nonce="(\w{10,35})", signature="(.*)"$/.exec(init.headers.Authorization);
     const good = m && createHmac('sha1', 'shh').update(`${m[1]}\n${m[2]}\n${m[3]}\nGET\nmltshp.com\n80\n${url.pathname}\n`).digest('base64');
@@ -135,6 +147,32 @@ describe('mltshp', () => {
     t.lists['/api/shakes/1'].splice(3, 1);
     await runSync('mltshp', { full: true });
     expect(stored('post')).toContain(4);
+  });
+
+  test('downloads images once, also for posts stored before', async () => {
+    await signedIn();
+    const t = fakeMltshp();
+    t.lists['/api/shakes/1'] = [file(1), file(2), file(3), file(4, 'paperboats', { original_image_url: undefined, url: 'https://video.example/4' }), file(6, 'paperboats', { sharekey: '../K6' })];
+    t.lists['/api/favorites'] = [file(1), file(5, 'pondlife')];
+    t.imageStatus = { K2: 404, K3: 409 };
+    const logs: string[] = [];
+    await runSync('mltshp', { log: (m) => logs.push(m) });
+    const dir = join(sources, 'mltshp', 'images');
+    expect(readdirSync(dir).sort()).toEqual(['K1.png', 'K5.png']);
+    expect(readFileSync(join(dir, 'K1.png'), 'utf8')).toBe('bytes of K1');
+    expect(logs.join('\n')).toContain('1 image no longer available');
+    expect(logs.join('\n')).toContain('1 image could not be downloaded');
+
+    // The missing one waits for a full sync; the other failure is tried again.
+    t.images.length = 0;
+    await runSync('mltshp');
+    expect(t.images).toEqual(['K3']);
+    t.images.length = 0;
+    t.imageStatus = {};
+    writeFileSync(join(dir, 'K3.png'), 'here');
+    await runSync('mltshp', { full: true });
+    expect(t.images).toEqual(['K2']);
+    expect(readdirSync(dir).sort()).toEqual(['K1.png', 'K2.png', 'K3.png', 'K5.png']);
   });
 
   test('carries on after the request limit, with new files in between', async () => {

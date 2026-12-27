@@ -33,7 +33,9 @@ import { Steps } from '@astrojs/starlight/components';
 
 </Steps>
 
-You get the files you posted to your own shakes and to group shakes MLTSHP lists as yours, and every file you liked, each with its title, description, file name, who posted it and a link to its page. What other people posted to a group shake is left out. Images aren't downloaded; their addresses are kept.
+You get the files you posted to your own shakes and to group shakes MLTSHP lists as yours, and every file you liked, each with its title, description, file name, who posted it and a link to its page. What other people posted to a group shake is left out. Videos on other sites are kept as links.
+
+Images are downloaded to `<sources-dir>/mltshp/images/`, named after the code in the file's address. The first sync downloads all of them, so it can take a while. If you stop it, the images you have stay and the next sync gets the rest.
 
 MLTSHP doesn't say when you liked something, so a like has the date the file was posted.
 

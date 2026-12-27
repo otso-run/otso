@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { readdirSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { likeRow } from '../src/connectors/tumblr-likes.js';
 import { loadCredentials, saveCredentials } from '../src/core/credentials.js';
 import { oauthBrowser } from '../src/core/oauth.js';
@@ -31,6 +33,7 @@ function fakeTumblr(likes: any[]) {
   const t = {
     likes,
     calls: [] as (string | null)[],
+    images: [] as string[],
     tokenBodies: [] as URLSearchParams[],
     /** Requests for likes allowed before a 429. */
     budget: Infinity,
@@ -40,6 +43,12 @@ function fakeTumblr(likes: any[]) {
   globalThis.fetch = (async (input: any, init?: any) => {
     const url = new URL(typeof input === 'string' ? input : input.url);
     if (url.hostname === '127.0.0.1') return realFetch(input, init);
+    if (url.hostname.endsWith('.media.tumblr.com')) {
+      t.images.push(url.pathname);
+      expect(init.headers.Authorization).toBeUndefined();
+      expect(init.headers.Accept).not.toContain('html');
+      return new Response(`bytes of ${url.pathname}`, { headers: { 'content-type': 'image/jpeg' } });
+    }
     expect(url.origin).toBe('https://api.tumblr.com');
     if (url.pathname === '/v2/oauth2/token') {
       const body = new URLSearchParams(String(init.body));
@@ -193,6 +202,35 @@ describe('tumblr likes', () => {
     const [row] = runTomlQueries('tumblr', sources);
     expect(row).toMatchObject({ external_id: 'like-9', title: 'A heron by a pond', url: 'https://paperboats.tumblr.com/post/9', occurred_at: '2023-11-14T22:13:20Z' });
     for (const s of ['On herons', 'so good', '#boats', 'https://example.com/ponds', 'pondlife', 'paperboats']) expect(row.content).toContain(s);
+  });
+
+  test('downloads the images in liked posts once, also when nothing new was liked', async () => {
+    await signedIn();
+    const image = (name: string) => ({ type: 'image', media: [{ url: `https://64.media.tumblr.com/${name}` }] });
+    const t = fakeTumblr([
+      post(1, T, { content: [image('a.jpg')], trail: [{ blog: { name: 'pondlife' }, content: [image('b.jpg')] }] }),
+      post(2, T + 60, {
+        content: [
+          { type: 'video', media: { url: 'https://va.media.tumblr.com/v.mp4' } },
+          { type: 'video', url: 'https://video.example/watch' },
+          { type: 'image', media: [{ url: 'https://elsewhere.example/c.jpg' }] },
+        ],
+      }),
+    ]);
+    await runSync('tumblr');
+    expect(t.images.sort()).toEqual(['/a.jpg', '/b.jpg']);
+    const dir = join(sources, 'tumblr', 'images');
+    const files = readdirSync(dir);
+    expect(files.every((f) => /^like-1-[0-9a-f]{16}\.jpg$/.test(f))).toBe(true);
+    expect(files.map((f) => readFileSync(join(dir, f), 'utf8')).sort()).toEqual(['bytes of /a.jpg', 'bytes of /b.jpg']);
+
+    // Likes stored before images were kept, or lost since.
+    rmSync(dir, { recursive: true });
+    t.images.length = 0;
+    await runSync('tumblr');
+    expect(t.images).toHaveLength(2);
+    await runSync('tumblr');
+    expect(t.images).toHaveLength(2);
   });
 
   test('titles a post without words by its kind and blog', () => {

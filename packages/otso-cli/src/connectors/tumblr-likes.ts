@@ -1,10 +1,11 @@
-import { EVENTS_TABLE } from '../core/chronicle.js';
+import { EVENTS_TABLE, type ChronicleStore } from '../core/chronicle.js';
 import { saveCredentials, type Credentials } from '../core/credentials.js';
 import { getJson, HttpError } from '../core/http.js';
 import { RELAY_REDIRECT_URI, waitForAuthorizationCode } from '../core/oauth.js';
 import { fromUnixSeconds } from '../core/time.js';
+import { fetchImages, type WantedImage } from './images.js';
 import type { AuthSpec, RunContext, RunStats } from './types.js';
-import { addStats } from './util.js';
+import { addStats, shortHash } from './util.js';
 
 /**
  * The posts you liked on Tumblr, through the official v2 API. (Your own posts
@@ -18,6 +19,8 @@ import { addStats } from './util.js';
  * hour and 5,000 a day. The stretches of time still to be read are saved
  * after every page, so a first sync that runs into the limit keeps what it
  * has and the next one carries on from there.
+ *
+ * The images in them are downloaded to <source>/images/ (images.ts).
  *
  * Likes are only ever added: Tumblr doesn't say whether a like disappeared
  * because you took it back or because the post or its blog was deleted.
@@ -171,7 +174,23 @@ function savedGaps(raw: string | null): Gap[] {
   }
 }
 
-export async function syncLikes({ store, credentials, full, log }: RunContext): Promise<RunStats> {
+/**
+ * The images of every stored like. Tumblr's own video and audio files are
+ * left as links, and so is anything hosted elsewhere.
+ */
+function likedImages(store: ChronicleStore): WantedImage[] {
+  const media = store.db
+    .query("SELECT source_id, m.value AS url FROM events, json_each(json_extract(object, '$.media')) m WHERE events.type = 'LikeAction'")
+    .all() as { source_id: string; url: string }[];
+  return media
+    .filter(({ url }) => {
+      const u = URL.canParse(url) ? new URL(url) : null;
+      return !!u && u.hostname.endsWith('.media.tumblr.com') && !/\.(mp4|mov|webm|mp3|m4a|aac)$/i.test(u.pathname);
+    })
+    .map(({ source_id, url }) => ({ id: `${source_id}-${shortHash(url)}`, url }));
+}
+
+export async function syncLikes({ store, credentials, full, log, sourceDir }: RunContext): Promise<RunStats> {
   let bearer = await accessToken(credentials);
   const fetchPage = async (before: number | null) => {
     const p = new URLSearchParams({ limit: String(PAGE), npf: 'true' });
@@ -246,5 +265,6 @@ export async function syncLikes({ store, credentials, full, log }: RunContext): 
       );
     }
   }
+  await fetchImages({ store, sourceDir, full, log }, likedImages(store), stats);
   return stats;
 }
