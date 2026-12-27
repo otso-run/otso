@@ -295,6 +295,19 @@ class DraftHubTest {
         }
     }
 
+    @Test fun anEditThatLostToAnotherStillCounts() {
+        // Both set the same property; whichever Automerge keeps, the later edit gives the date.
+        for (late in listOf(true, false)) {
+            val a = Document(byteArrayOf(1))
+            DraftDocs.write(a, full.copy(visibility = "public"), now = 1_000)
+            val b = a.fork(byteArrayOf(2))
+            DraftDocs.write(a, full.copy(visibility = "unlisted"), now = if (late) 5_000 else 3_000)
+            DraftDocs.write(b, full.copy(visibility = "private"), now = if (late) 3_000 else 5_000)
+            a.merge(b)
+            assertEquals(5_000L, DraftDocs.edited(a))
+        }
+    }
+
     @Test fun anEditSentLaterKeepsWhenItWasMade() = blocking {
         val hub = FakeHub()
         val phone = device(hub)

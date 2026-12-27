@@ -153,7 +153,7 @@ object DraftDocs {
     /**
      * When someone last edited the draft on any device. Usually [modified], but an app that rewrites a draft in its own
      * form as it syncs can put the time of that sync there. So changes at the end of the history that left the draft
-     * reading the same are passed over.
+     * reading as it did before them are passed over.
      */
     fun edited(doc: Document): Long {
         val latest = modified(doc)
@@ -165,15 +165,14 @@ object DraftDocs {
                 try { return look(then) } finally { then.free() }
             }
             fun contents(heads: Collection<ChangeHash>) = at(heads) { then -> read(then, "")?.let(::fingerprint) to isDeleted(then) }
-            val now = contents(hashes.values)
             var steps = 0
             while (steps < 50) {
                 val before = hashes.keys.firstNotNullOfOrNull { head ->
                     val deps = parents[head].orEmpty()
                     if (deps.isEmpty()) return@firstNotNullOfOrNull null
                     steps++
-                    val rest = (hashes - head) + deps.associateBy(::hex)
-                    rest.takeIf { contents(it.values) == now }
+                    // Against its own parents, not the draft as merged: an edit that lost to one made at the same time is still an edit.
+                    if (contents(listOf(hashes.getValue(head))) == contents(deps)) (hashes - head) + deps.associateBy(::hex) else null
                 } ?: break
                 hashes.clear()
                 hashes += before
