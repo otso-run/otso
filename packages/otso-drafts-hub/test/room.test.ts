@@ -180,4 +180,18 @@ describe('scalar strings', () => {
 		expect(path(room.doc, ID, 'drafts')).toBe('drafts/scalar-fields-abcdef12.md');
 		expect(markdown(room.doc, ID)).toContain('type: article\ntitle: "Scalar fields"\nslug: "scalar"');
 	});
+
+	test('a device whose socket is gone does not stop another device\'s change', async () => {
+		const room = new DraftRoom('draft', memory());
+		let broken = false;
+		const got: Uint8Array[] = [];
+		room.connect('asleep', () => { if (broken) throw new TypeError('WebSocket is closed'); });
+		room.connect('awake', message => got.push(message));
+		broken = true;
+		const doc = Automerge.change(Automerge.init<DraftDoc>(), draft => { draft.body = 'typed'; });
+		await room.merge(Automerge.save(doc));
+		expect(room.doc.body).toBe('typed');
+		expect(got.length).toBeGreaterThan(1);
+		expect([...room.peers.keys()]).toEqual(['awake']);
+	});
 });

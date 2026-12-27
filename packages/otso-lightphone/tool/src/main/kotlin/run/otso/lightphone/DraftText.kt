@@ -282,6 +282,35 @@ object DraftText {
         return text.offsetByCodePoints(0, at.coerceIn(0, length))
     }
 
+    /** A place in the body between two letters, to be found again ([find]) after other devices' changes. */
+    class Place internal constructor(internal val before: String?, internal val after: String?, internal val index: Int)
+
+    /** Remembers the place [offset] in the body by the letters on both sides of it. */
+    fun hold(doc: Read, offset: Int): Place {
+        val body = doc.get(root, "body").orElse(null) as? AmValue.Text ?: return Place(null, null, 0)
+        val text = doc.text(body.id).orElse("")
+        val index = text.codePointCount(0, offset.coerceIn(0, text.length))
+        val length = text.codePointCount(0, text.length)
+        fun cursor(at: Int) = if (at in 0 until length) runCatching { doc.makeCursor(body.id, at.toLong()).toString() }.getOrNull() else null
+        return Place(cursor(index - 1), cursor(index), index)
+    }
+
+    /**
+     * Where [place] is in the body now: right after the letter that was before it. If that letter is gone, it is
+     * wherever the letter after it went. Text another device put exactly there comes after the place.
+     */
+    fun find(doc: Read, place: Place): Int {
+        val body = doc.get(root, "body").orElse(null) as? AmValue.Text ?: return 0
+        val text = doc.text(body.id).orElse("")
+        val length = text.codePointCount(0, text.length)
+        fun lookup(cursor: String?) = cursor?.let { runCatching { doc.lookupCursorIndex(body.id, Cursor.fromString(it)).toInt() }.getOrNull() }
+        val before = if (place.index == 0) 0 else lookup(place.before)?.plus(1)
+        val after = lookup(place.after) ?: length
+        // A cursor on a deleted letter gives the next one left, so the place would come out one too far.
+        val at = if (before == null) after else minOf(before, after)
+        return text.offsetByCodePoints(0, at.coerceIn(0, length))
+    }
+
     private fun text(doc: Read, key: String): String = when (val value = doc.get(root, key).orElse(null)) {
         is AmValue.Text -> doc.text(value.id).orElse("")
         is AmValue.Str -> value.value

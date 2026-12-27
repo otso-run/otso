@@ -2,6 +2,11 @@
 
 The top version is the app's version. Each `-` line shows in the app under What's New.
 
+## 0.11
+
+- What you type in a draft shows on your other devices as you go, instead of when you pause.
+- A draft left open while the phone slept catches up as soon as you come back to it.
+
 ## 0.10
 
 - The app opens on a Drafts tab with nothing but your drafts. The Posts tab has your drafts above your site's posts, as before. The tabs replace the title's Drafts Only choice.

@@ -72,6 +72,11 @@ export class DraftRoomObject {
 	/** Each open socket's last presence, so a device that joins sees where the others are. */
 	private readonly presences = new Map<string, string>();
 	private readonly ready: Promise<void>;
+	/** Counts changes since the object woke, to tell whether the index was told about the newest. */
+	private changes = 0;
+	private publishing?: Promise<boolean>;
+	/** The index was told how the draft stands since the object woke. */
+	private told = false;
 
 	constructor(private readonly ctx: StateLike, private readonly env: HubEnv,
 		private readonly pair: SocketPairFactory = workersSocketPair,
@@ -127,6 +132,7 @@ export class DraftRoomObject {
 		if (request.method === 'GET' || request.method === 'HEAD') {
 			if (!room.exists) return new Response('No such draft', { status: 404 });
 			if ((request.headers.get('Accept') ?? '').includes('application/octet-stream')) {
+				await this.tell();
 				return new Response(room.save() as Uint8Array<ArrayBuffer>, { headers: { 'Content-Type': 'application/octet-stream' } });
 			}
 			return new Response(markdown(room.doc, id), { headers: { 'Content-Type': 'text/markdown; charset=utf-8' } });
@@ -135,6 +141,7 @@ export class DraftRoomObject {
 			const body = new Uint8Array(await request.arrayBuffer());
 			if (!body.length) return new Response('Send Automerge changes', { status: 400 });
 			try { await room.merge(body); } catch { return new Response('Not an Automerge document or change', { status: 400 }); }
+			await this.tell();
 			return new Response(room.save() as Uint8Array<ArrayBuffer>, { headers: { 'Content-Type': 'application/octet-stream' } });
 		}
 		if (request.method === 'DELETE') {
@@ -205,6 +212,7 @@ export class DraftRoomObject {
 
 	private async changed(): Promise<void> {
 		// Kept until the index says it has the change, so a missed update is sent again.
+		this.changes++;
 		await this.ctx.storage.put('indexPending', true);
 		// Counts changes, so a snapshot that finishes after a newer change doesn't clear that change's snapshot.
 		await this.ctx.storage.put('generation', ((await this.ctx.storage.get<number>('generation')) ?? 0) + 1);
@@ -219,17 +227,40 @@ export class DraftRoomObject {
 		await this.schedule();
 	}
 
-	/** Tells the index about the draft as it stands. True once the index has it. */
-	private async publish(): Promise<boolean> {
-		const room = this.room;
-		if (!room || !(await this.ctx.storage.get('indexPending'))) return true;
-		try {
-			const index = this.env.DRAFT_INDEX.get(this.env.DRAFT_INDEX.idFromName('index'));
-			const response = await index.fetch(new Request('https://index/update', { method: 'POST', body: JSON.stringify(summary(room.doc, room.id)) }));
-			if (!response.ok) return false;
-			await this.ctx.storage.delete(['indexPending']);
-			return true;
-		} catch { return false; }
+	/**
+	 * A device asked for the whole draft because the index lists it differently from what the device has. If nothing
+	 * changed, it may be the index that is out of date, and every device would ask again on every sync: so the first
+	 * time after the object wakes, the index hears how the draft stands. It ignores what it already knows.
+	 */
+	private async tell(): Promise<void> {
+		if (this.told || !this.room?.exists) return;
+		await this.ctx.storage.put('indexPending', true);
+		if (!(await this.publish())) await this.schedule();
+	}
+
+	/**
+	 * Tells the index about the draft as it stands. True once the index has it. One update is out at a time: two at once
+	 * can arrive in either order, and the older one arriving last would stay in the index.
+	 */
+	private publish(): Promise<boolean> {
+		return this.publishing ??= this.publishLatest().finally(() => { this.publishing = undefined; });
+	}
+
+	private async publishLatest(): Promise<boolean> {
+		while (this.room && (await this.ctx.storage.get('indexPending'))) {
+			const changes = this.changes;
+			try {
+				const index = this.env.DRAFT_INDEX.get(this.env.DRAFT_INDEX.idFromName('index'));
+				// Listed under the id devices ask for it by, whatever the document says.
+				const listed = { ...summary(this.room.doc, this.room.id), id: this.room.id };
+				const response = await index.fetch(new Request('https://index/update', { method: 'POST', body: JSON.stringify(listed) }));
+				if (!response.ok) return false;
+			} catch { return false; }
+			this.told = true;
+			// Changed again meanwhile: the index hears of that next.
+			if (changes === this.changes) await this.ctx.storage.delete(['indexPending']);
+		}
+		return true;
 	}
 
 	/** One alarm covers both jobs: the next index retry and the next snapshot, whichever comes first. */
@@ -300,7 +331,13 @@ export class DraftIndexObject {
 
 	async update(draft: DraftSummary): Promise<void> {
 		if (!draft?.id) return;
-		await this.ctx.storage.put(`draft:${draft.id}`, draft);
+		const key = `draft:${draft.id}`;
+		const listed = await this.ctx.storage.list<DraftSummary>({ prefix: 'draft:' });
+		// The same draft under its id in other letters, from an earlier version of the hub.
+		const doubles = [...listed.keys()].filter(other => other !== key && other.toUpperCase() === key.toUpperCase());
+		if (doubles.length) await this.ctx.storage.delete(doubles);
+		else if (JSON.stringify(listed.get(key)) === JSON.stringify(draft)) return;
+		await this.ctx.storage.put(key, draft);
 		const message = JSON.stringify({ type: 'changed', draft });
 		for (const socket of this.ctx.getWebSockets()) {
 			try { socket.send(message); } catch { /* A closed socket is dropped by the runtime. */ }

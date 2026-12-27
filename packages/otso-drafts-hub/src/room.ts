@@ -116,7 +116,7 @@ export class DraftRoom {
 		const changed = !sameHeads(before, Automerge.getHeads(this.doc));
 		if (changed) await this.persist();
 		// Answer the sender, and pass new changes on to everyone else.
-		for (const other of this.peers.values()) if (changed || other === peer) this.flush(other);
+		for (const other of [...this.peers.values()]) if (changed || other === peer) this.flush(other);
 		if (changed) await this.changed(this.doc);
 		return changed;
 	}
@@ -132,7 +132,7 @@ export class DraftRoom {
 		const changed = !sameHeads(before, Automerge.getHeads(this.doc));
 		if (changed) {
 			await this.persist();
-			for (const peer of this.peers.values()) this.flush(peer);
+			for (const peer of [...this.peers.values()]) this.flush(peer);
 			await this.changed(this.doc);
 		}
 		return changed;
@@ -153,7 +153,7 @@ export class DraftRoom {
 			draft.modified = now;
 		});
 		await this.persist();
-		for (const peer of this.peers.values()) this.flush(peer);
+		for (const peer of [...this.peers.values()]) this.flush(peer);
 		await this.changed(this.doc);
 		return true;
 	}
@@ -186,7 +186,13 @@ export class DraftRoom {
 	private flush(peer: Peer): void {
 		const [sync, message] = Automerge.generateSyncMessage(this.doc, peer.sync);
 		peer.sync = sync;
-		if (message) peer.send(message);
+		if (!message) return;
+		try { peer.send(message); }
+		catch {
+			// Its socket is gone, and what was just sent with it. One dead device must not stop the change that is
+			// being passed on; if the device does speak again, it starts over.
+			for (const [id, other] of this.peers) if (other === peer) this.peers.delete(id);
+		}
 	}
 
 	private async persist(): Promise<void> {

@@ -612,6 +612,9 @@ class LiveDraft(private val id: String, private val doc: Document, private val s
     private class Said(val name: String, val cursor: String?, val index: Int?)
     private val others = linkedMapOf<String, Said>()
     private var shared: Pair<String?, Int>? = null
+    private var called: String? = null
+    /** Where this device's caret was on earlier sockets: the hub can go on showing it there until it finds them dead. */
+    private val left = mutableSetOf<Pair<String?, Int?>>()
 
     /**
      * The frame telling the other devices that this device, called [name], has its caret at [caret] in the body, or
@@ -623,6 +626,7 @@ class LiveDraft(private val id: String, private val doc: Document, private val s
         val at = DraftDocs.cursorAt(seen, caret)
         if (at == shared) return null
         shared = at
+        called = name.take(60)
         JsonObject(buildMap {
             put("type", JsonPrimitive("presence"))
             put("name", JsonPrimitive(name.take(60)))
@@ -637,7 +641,11 @@ class LiveDraft(private val id: String, private val doc: Document, private val s
         if (o["type"].str != "presence") return false
         val peer = o["peer"].str ?: return false
         if (o["gone"].bool == true) return others.remove(peer) != null
-        others[peer] = Said(o["name"].str?.take(60)?.ifBlank { null } ?: "Another device", o["cursor"].str, o["index"].num?.toInt())
+        val name = o["name"].str?.take(60)?.ifBlank { null }
+        val at = o["cursor"].str to o["index"].num?.toInt()
+        // The name alone doesn't tell: two devices of one model can have the same one.
+        if (name == called && at in left) return false
+        others[peer] = Said(name ?: "Another device", at.first, at.second)
         true
     }
 
@@ -647,7 +655,7 @@ class LiveDraft(private val id: String, private val doc: Document, private val s
     }
 
     /** The socket dropped: everyone's cursors go, and the next socket hears where this device is again. */
-    fun forgetCursors() = synchronized(doc) { others.clear(); shared = null }
+    fun forgetCursors() = synchronized(doc) { others.clear(); shared?.let { left += it }; shared = null }
 
     private fun catchUp(local: Draft?): Draft? {
         if (DraftDocs.heads(doc).toSet() == DraftDocs.heads(seen).toSet()) return null

@@ -21,7 +21,7 @@ build service wouldn't take it, because it uses Automerge, which isn't on the SD
   the post** in its options; leave without changing anything and no draft stays behind. Right
   after posting, **Edit the post** does the same. Hold a post in the list, or tap
   **COPY LINK**, to copy its address. Events, reviews and other forms can be read but not edited.
-- **Editing:** the draft's title sits in the top bar (tap it to edit) and its text below in reading size, typed on the
+- **Editing:** the draft's title sits in the top bar (tap it to edit; it is kept as you type) and its text below in reading size, typed on the
   Light keyboard. **Text size** in Settings makes it small, medium or large. There is no save button: every keystroke is kept on the phone and sent to the hub. **DONE** or back
   returns to the list.
 - **Links and mentions:** `[[` and part of a post's name offers your posts above the keyboard, and `@` the people you
@@ -45,8 +45,8 @@ it about 220 MB.
 The tool draws that keyboard's letters, numbers and symbols itself (`Keyboard.kt`), with Light's layout and logic
 underneath. In Light's drawing a pressed key jumps up, every key is replaced when a capital turns the keyboard to
 small letters (which loses a key pressed just before), and the numbers go away after one digit at the start of a
-sentence. Emoji and accents are still Light's drawing. The title and sign-in fields open Light's own text entry, so
-they behave as in other tools.
+sentence. Emoji and accents are still Light's drawing. The title, settings and sign-in fields still use Light's own keyboard, so they
+behave as in other tools.
 
 ## Signing in
 
