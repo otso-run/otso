@@ -93,7 +93,7 @@ export const github: Connector = {
             type: 'CreateAction',
             source: 'github',
             additionalType: 'Repository',
-            object: { name: r.full_name, url: r.html_url },
+            object: { name: r.full_name, url: r.html_url, public: r.private === false },
             description: r.description ?? '',
             startTime: r.created_at,
             endTime: r.pushed_at,
@@ -115,7 +115,7 @@ export const github: Connector = {
             type: 'LikeAction',
             source: 'github',
             additionalType: 'Star',
-            object: { name: s.repo.full_name, url: s.repo.html_url },
+            object: { name: s.repo.full_name, url: s.repo.html_url, public: s.repo.private === false },
             description: s.repo.description ?? '',
             startTime: s.starred_at,
           }))
@@ -136,7 +136,7 @@ export const github: Connector = {
             type: 'OrganizeAction',
             source: 'github',
             additionalType: e.type,
-            object: { name: e.repo?.name, url: `https://github.com/${e.repo?.name}` },
+            object: { name: e.repo?.name, url: `https://github.com/${e.repo?.name}`, public: e.public === true },
             description: describeEvent(e),
             startTime: e.created_at,
           }))

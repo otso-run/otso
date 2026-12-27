@@ -45,9 +45,9 @@ impl EventType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Visibility {
-    #[default]
     Public,
     Unlisted,
+    #[default]
     Private,
     Secret,
 }
@@ -154,6 +154,47 @@ impl SqliteEventStore {
             .await?;
 
         Ok(Self { pool, write_lock: tokio::sync::Mutex::new(()) })
+    }
+
+    /// Once per store: label everything private, for the build that follows to
+    /// label again from the sources. Before schema version 2 any row whose
+    /// source didn't say was stored as public, and a row that has since left
+    /// its source would keep that label, because no build reads it again.
+    ///
+    /// Relabeled rows get a new event_id, as in `append`, so the search
+    /// projection picks up the change. Returns how many there were.
+    pub async fn clear_default_public_labels(&self) -> Result<u64> {
+        let _guard = self.write_lock.lock().await;
+        let mut db_tx = self.pool.begin().await?;
+        let first_time = sqlx::query(
+            r#"
+            INSERT OR IGNORE INTO schema_version (version, applied_at, description)
+            VALUES (2, strftime('%s', 'now'), 'Private unless the source says otherwise')
+            "#,
+        )
+        .execute(&mut *db_tx)
+        .await?
+        .rows_affected()
+            > 0;
+        if !first_time {
+            return Ok(0);
+        }
+        let relabeled = sqlx::query(
+            r#"
+            UPDATE events SET
+                visibility = 'private',
+                event_id = lower(
+                    hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' ||
+                    substr(hex(randomblob(2)), 2) || '-a' ||
+                    substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))
+            WHERE visibility = 'public'
+            "#,
+        )
+        .execute(&mut *db_tx)
+        .await?
+        .rows_affected();
+        db_tx.commit().await?;
+        Ok(relabeled)
     }
 
     /// Begin a new batch transaction for a source
@@ -618,9 +659,9 @@ fn row_to_event(r: &sqlx::sqlite::SqliteRow) -> Event {
                     payload: serde_json::from_str(r.get::<&str, _>("payload")).unwrap_or_default(),
                     visibility: match visibility_str.as_str() {
                         "unlisted" => Visibility::Unlisted,
-                        "private" => Visibility::Private,
+                        "public" => Visibility::Public,
                         "secret" => Visibility::Secret,
-                        _ => Visibility::Public,
+                        _ => Visibility::Private,
                     },
                     occurred_at: r.get("occurred_at"),
                     ingested_at: r.get("ingested_at"),
@@ -821,6 +862,37 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_ne!(events[0].event_id, first_id);
         assert_eq!(events[0].payload["content"], "full text");
+    }
+
+    #[tokio::test]
+    async fn test_default_public_labels_are_cleared_once() {
+        let (store, _temp_dir) = create_test_store().await;
+        let tx = store.begin_batch("test-source").await.unwrap();
+        // Both stored as public; only doc-1 is still in its source.
+        for id in ["doc-1", "gone"] {
+            store.append(&tx, create_test_event("test-source", id)).await.unwrap();
+        }
+        store.commit(tx).await.unwrap();
+        let before: Vec<_> =
+            store.stream_projectable().await.unwrap().iter().map(|e| e.event_id).collect();
+
+        assert_eq!(store.clear_default_public_labels().await.unwrap(), 2);
+        let events = store.stream_projectable().await.unwrap();
+        assert!(events.iter().all(|e| e.visibility == Visibility::Private));
+        // New, valid ids, so search replaces both entries.
+        assert!(events.iter().all(|e| !e.event_id.is_nil() && !before.contains(&e.event_id)));
+        assert_ne!(events[0].event_id, events[1].event_id);
+
+        // The build that follows labels what the source still has, and later
+        // builds leave that alone.
+        let tx = store.begin_batch("test-source").await.unwrap();
+        store.append_many(&tx, &[create_test_event("test-source", "doc-1")]).await.unwrap();
+        store.commit(tx).await.unwrap();
+        assert_eq!(store.clear_default_public_labels().await.unwrap(), 0);
+        for e in store.stream_projectable().await.unwrap() {
+            let expected = if e.source_id == "gone" { Visibility::Private } else { Visibility::Public };
+            assert_eq!(e.visibility, expected, "{}", e.source_id);
+        }
     }
 
     #[tokio::test]

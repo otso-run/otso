@@ -129,7 +129,8 @@ fn row_to_event(
     // Build payload from all columns
     let payload = build_payload(row)?;
 
-    // Determine visibility
+    // Determine visibility. Private unless the row or its source says
+    // otherwise, so a source that can't tell never passes as public.
     let visibility = row
         .try_get::<String, _>("visibility")
         .ok()
@@ -138,9 +139,10 @@ fn row_to_event(
             "unlisted" => Visibility::Unlisted,
             "private" => Visibility::Private,
             "secret" => Visibility::Secret,
-            _ => Visibility::Public,
+            "public" => Visibility::Public,
+            _ => Visibility::Private,
         })
-        .unwrap_or(Visibility::Public);
+        .unwrap_or_default();
 
     // Get action_type and object_type from query config or row
     let action_type = query
@@ -260,4 +262,37 @@ fn build_payload(row: &sqlx::sqlite::SqliteRow) -> Result<serde_json::Value> {
     }
 
     Ok(serde_json::Value::Object(map))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn labels(sql: &str, default: Option<&str>) -> Vec<Visibility> {
+        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        let query: QueryConfig =
+            toml::from_str(&format!("table = \"\"\nentry_type = \"x\"\nsql = \"\"\"{sql}\"\"\"")).unwrap();
+        let events = extract_from_sqlite(&pool, "test", &query, default).await.unwrap();
+        events.iter().map(|e| e.visibility).collect()
+    }
+
+    #[tokio::test]
+    async fn visibility_is_private_unless_the_row_or_source_says_otherwise() {
+        use Visibility::*;
+        let row = "SELECT 1 AS id, 1700000000 AS occurred_at";
+        assert_eq!(labels(row, None).await, [Private]);
+        assert_eq!(labels(row, Some("public")).await, [Public]);
+        for (value, expected) in [
+            ("'public'", Public),
+            ("'unlisted'", Unlisted),
+            ("'private'", Private),
+            ("'secret'", Secret),
+            ("'Public?'", Private),
+            ("NULL", Private),
+        ] {
+            assert_eq!(labels(&format!("{row}, {value} AS visibility"), None).await, [expected], "{value}");
+        }
+        // A row's own label wins over the source's.
+        assert_eq!(labels(&format!("{row}, 'private' AS visibility"), Some("public")).await, [Private]);
+    }
 }

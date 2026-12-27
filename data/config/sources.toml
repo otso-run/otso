@@ -31,7 +31,8 @@ SELECT
     json_extract(object, '$.name') as title,
     COALESCE(json_extract(object, '$.description'), '') || ' ' || COALESCE(json_extract(result, '$.name'), '') as content,
     end_time as occurred_at,
-    json_extract(object, '$.url') as url
+    json_extract(object, '$.url') as url,
+    CASE WHEN json_extract(object, '$.shared') = 1 THEN 'public' ELSE 'private' END as visibility
 FROM events WHERE type = 'BookmarkAction'
 """
 
@@ -804,7 +805,10 @@ SELECT
     additionalType || ': ' || COALESCE(json_extract(object, '$.name'), '') as title,
     COALESCE(description, '') as content,
     startTime as occurred_at,
-    json_extract(object, '$.url') as url
+    json_extract(object, '$.url') as url,
+    CASE WHEN json_extract(object, '$.public') = 1 OR (type = 'OrganizeAction' AND json_extract(object, '$.public') IS NULL AND json_extract(object, '$.name') IN (
+        SELECT json_extract(object, '$.name') FROM events
+        WHERE additionalType = 'Repository' AND json_extract(object, '$.public') = 1)) THEN 'public' ELSE 'private' END as visibility
 FROM events
 """
 
@@ -923,7 +927,8 @@ SELECT
     COALESCE(title, 'Untitled artifact') as title,
     COALESCE(content, '') as content,
     created_at as occurred_at,
-    'https://claude.ai/artifact/' || id as url
+    'https://claude.ai/artifact/' || id as url,
+    CASE visibility WHEN 'public' THEN 'public' ELSE 'private' END as visibility
 FROM artifacts
 """
 
@@ -1079,7 +1084,8 @@ SELECT
     title as title,
     COALESCE(metadata, '') as content,
     created_at as occurred_at,
-    'https://are.na/channel/' || slug as url
+    'https://are.na/channel/' || slug as url,
+    CASE WHEN status IN ('public', 'closed') THEN 'public' ELSE 'private' END as visibility
 FROM channels
 """
 
@@ -1094,7 +1100,8 @@ SELECT
     COALESCE(title, '') as title,
     COALESCE(content, '') || ' ' || COALESCE(description, '') as content,
     created_at as occurred_at,
-    source_url as url
+    source_url as url,
+    CASE WHEN channel_slug IN (SELECT slug FROM channels WHERE status IN ('public', 'closed')) THEN 'public' ELSE 'private' END as visibility
 FROM blocks
 """
 
@@ -1123,7 +1130,8 @@ SELECT
       COALESCE((SELECT group_concat('#' || t.value, ' ') FROM json_each(json_extract(object, '$.tags')) t), '') || ' ' ||
       COALESCE(json_extract(object, '$.author'), '')) as content,
     end_time as occurred_at,
-    json_extract(object, '$.url') as url
+    json_extract(object, '$.url') as url,
+    CASE json_extract(object, '$.visibility') WHEN 'public' THEN 'public' WHEN 'unlisted' THEN 'unlisted' ELSE 'private' END as visibility
 FROM events WHERE type IN ('CreateAction', 'ShareAction')
 """
 
@@ -1185,7 +1193,8 @@ SELECT
       COALESCE(json_extract(object, '$.link'), '') || ' ' ||
       COALESCE(json_extract(object, '$.author'), '')) as content,
     end_time as occurred_at,
-    json_extract(object, '$.url') as url
+    json_extract(object, '$.url') as url,
+    'public' as visibility
 FROM events WHERE type IN ('CreateAction', 'ShareAction')
 """
 
@@ -1204,7 +1213,8 @@ SELECT
       COALESCE(json_extract(object, '$.link'), '') || ' ' ||
       COALESCE(json_extract(object, '$.author'), '')) as content,
     end_time as occurred_at,
-    json_extract(object, '$.url') as url
+    json_extract(object, '$.url') as url,
+    'public' as visibility
 FROM events WHERE type = 'LikeAction'
 """
 
@@ -1251,7 +1261,8 @@ SELECT
     text as content,
     COALESCE(created_at, updated_at) as occurred_at,
     'https://bsky.app/profile/' || did || '/post/' || rkey as url,
-    json_object('collection', collection, 'reply', json_extract(json, '$.reply.parent.uri') IS NOT NULL) as metadata
+    json_object('collection', collection, 'reply', json_extract(json, '$.reply.parent.uri') IS NOT NULL) as metadata,
+    'public' as visibility
 FROM records
 WHERE collection = 'app.bsky.feed.post' AND deleted_at IS NULL
 """
@@ -1268,7 +1279,8 @@ SELECT
     text as content,
     COALESCE(created_at, updated_at) as occurred_at,
     'https://pdsls.dev/' || uri as url,
-    json_object('collection', collection) as metadata
+    json_object('collection', collection) as metadata,
+    'public' as visibility
 FROM records
 WHERE collection != 'app.bsky.feed.post' AND deleted_at IS NULL AND COALESCE(text, '') != ''
 """
@@ -1287,7 +1299,8 @@ SELECT
     CASE WHEN uri LIKE '%/app.bsky.feed.post/%'
       THEN 'https://bsky.app/profile/' || did || '/post/' || replace(uri, 'at://' || did || '/app.bsky.feed.post/', '')
       ELSE 'https://pdsls.dev/' || uri END as url,
-    json_object('kind', kind, 'subject', subject, 'author', COALESCE(handle, did)) as metadata
+    json_object('kind', kind, 'subject', subject, 'author', COALESCE(handle, did)) as metadata,
+    'public' as visibility
 FROM backlinks
 WHERE removed_at IS NULL AND COALESCE(text, '') != ''
 """
@@ -1766,7 +1779,8 @@ SELECT
     COALESCE(text, '') as content,
     COALESCE(published, updated) as occurred_at,
     url,
-    json_object('blog', blog, 'kind', kind, 'status', status, 'author', author) as metadata
+    json_object('blog', blog, 'kind', kind, 'status', status, 'author', author) as metadata,
+    CASE status WHEN 'live' THEN 'public' ELSE 'private' END as visibility
 FROM blogger
 """
 
@@ -1995,7 +2009,8 @@ SELECT
       COALESCE((SELECT group_concat(k.value, ' ') FROM json_each(json_extract(object, '$.keywords')) k), '')) as content,
     startTime as occurred_at,
     json_extract(object, '$.url') as url,
-    json_object('kind', additionalType) as metadata
+    json_object('kind', additionalType) as metadata,
+    CASE WHEN type = 'CreateAction' AND actionStatus = 'published' THEN 'public' ELSE 'private' END as visibility
 FROM events
 WHERE COALESCE(actionStatus, 'published') != 'draft'
 """

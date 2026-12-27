@@ -176,6 +176,14 @@ async fn run_build(data_dir: &str, config: &config::Config, opts: BuildOptions<'
         tracing::warn!("Recovered {} pending batches from previous run", recovered.len());
     }
 
+    // Only a full build reads every source, and so can label them all again.
+    if opts.source.is_none() {
+        let relabeled = event_store.clear_default_public_labels().await?;
+        if relabeled > 0 {
+            tracing::info!("Labeled {} events private until their source says otherwise", relabeled);
+        }
+    }
+
     // Determine source data directory: CLI flag, then config, then <data_dir>/sources
     let source_data_dir: Arc<str> = opts.sources_dir
         .map(str::to_string)

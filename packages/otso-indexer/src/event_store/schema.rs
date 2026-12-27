@@ -14,7 +14,7 @@ pub async fn init_schema(pool: &SqlitePool) -> Result<()> {
             action_type TEXT,
             object_type TEXT,
             payload TEXT NOT NULL,
-            visibility TEXT DEFAULT 'public'
+            visibility TEXT DEFAULT 'private'
                 CHECK(visibility IN ('public', 'unlisted', 'private', 'secret')),
             occurred_at INTEGER NOT NULL,
             ingested_at INTEGER NOT NULL,

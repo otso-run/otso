@@ -39,6 +39,7 @@ export function statusRow(s: any, kind: Kind, me: string) {
       media: (original.media_attachments ?? []).map((m: any) => m.description).filter(Boolean),
       tags: (original.tags ?? []).map((t: any) => t.name),
       inReplyTo: original.in_reply_to_id ? true : undefined,
+      visibility: s.visibility,
     },
     end_time: iso(s.created_at),
   };
