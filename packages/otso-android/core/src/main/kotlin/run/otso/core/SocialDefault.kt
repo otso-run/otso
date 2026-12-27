@@ -19,11 +19,11 @@ import org.jsoup.nodes.TextNode
  *
  * A server that names a property for each network fills in a template with {title}, {text}, {link} and {more}: {more} is
  * the link only when the text is cut. Without one of its own to show, that template is [TEMPLATE], so a post that fits is
- * posted whole with no link. Otso's own server always ends with the link.
+ * posted whole with no link. Otso's own server has no templates: it cuts the title and text as one, always ends with the
+ * link, and reads the post's text its own, simpler way ([OtsoText]).
  */
 object SocialDefault {
     const val TEMPLATE = "{title}\n\n{text}\n\n{more}"
-    private const val OTSO_TEMPLATE = "{title}\n\n{text}\n\n{link}"
     private const val BLUESKY_BYTES = 3000
 
     /** The text for one network. [text] is null when not even a cut one fits, so the server can't post it. */
@@ -36,11 +36,41 @@ object SocialDefault {
 
     fun copy(draft: Draft, service: SocialService, support: ThreadSupport?, link: String): Copy {
         val limit = support?.limit(service) ?: service.limit
-        val (title, text) = draft.socialSource
-        val templated = templated(support)
-        val template = if (templated) support?.templates?.get(service.key)?.takeIf { usable(it) } ?: TEMPLATE else OTSO_TEMPLATE
-        // Otso's own server measures its text by plain characters, even for Mastodon.
-        return fill(template, title, text, link, service, limit) { if (templated) SocialText.count(it, service) else SocialText.graphemes(it) }
+        val text = text(draft, support)
+        if (!templated(support)) return joined(draft.title, text, link, service, limit)
+        val template = support?.templates?.get(service.key)?.takeIf { usable(it) } ?: TEMPLATE
+        return fill(template, draft.title, text, link, service, limit)
+    }
+
+    private fun fits(copy: String, count: Int, service: SocialService, limit: Int) =
+        count <= limit && (service != SocialService.BLUESKY || copy.toByteArray().size <= BLUESKY_BYTES)
+
+    /**
+     * As Otso's own server writes it (`syndicationText` in otso-core): title and text cut as one, so a title too long for
+     * the network is cut too. It measures by plain characters, even for Mastodon.
+     */
+    private fun joined(title: String, text: String, link: String, service: SocialService, limit: Int): Copy {
+        val source = listOf(title, text).filter { it.isNotEmpty() }.joinToString("\n\n").trim()
+        val ends = SocialText.graphemeEnds(source)
+        fun cut(length: Int) = when (length) {
+            0 -> link
+            ends.size -> "$source\n\n$link"
+            else -> source.substring(0, ends[length - 1]) + "…\n\n$link"
+        }
+        fun fits(copy: String) = fits(copy, SocialText.graphemes(copy), service, limit)
+        val wholeCount = SocialText.graphemes(cut(ends.size))
+        if (!fits(link)) return Copy(null, link, true, wholeCount, wholeCount)
+        var length = ends.size
+        if (!fits(cut(length))) {
+            var high = length - 1
+            length = 0
+            while (length < high) {
+                val middle = (length + high + 1) / 2
+                if (fits(cut(middle))) length = middle else high = middle - 1
+            }
+        }
+        val copy = cut(length)
+        return Copy(copy, link, length < ends.size, SocialText.graphemes(copy), wholeCount)
     }
 
     private fun templated(support: ThreadSupport?) = support != null && (support.networkProperties.isNotEmpty() || support.templates.isNotEmpty())
@@ -48,11 +78,12 @@ object SocialDefault {
     private val place = Regex("\\{(title|text|link|more)\\}")
     private fun usable(template: String) = template.isNotBlank() && template.length <= 500 && place.containsMatchIn(template)
 
-    private fun fill(template: String, title: String, text: String, link: String, service: SocialService, limit: Int, count: (String) -> Int): Copy {
+    private fun fill(template: String, title: String, text: String, link: String, service: SocialService, limit: Int): Copy {
         val body = text.trim()
         fun render(text: String, more: String) = render(template, mapOf("title" to title.trim(), "text" to text, "link" to link, "more" to more))
-        fun fits(copy: String) = count(copy) <= limit && (service != SocialService.BLUESKY || copy.toByteArray().size <= BLUESKY_BYTES)
-        fun result(copy: String?, shortened: Boolean, whole: Int) = Copy(copy, link, shortened, copy?.let(count) ?: whole, whole)
+        fun count(copy: String) = SocialText.count(copy, service)
+        fun fits(copy: String) = fits(copy, count(copy), service, limit)
+        fun result(copy: String?, shortened: Boolean, whole: Int) = Copy(copy, link, shortened, copy?.let(::count) ?: whole, whole)
         val whole = render(body, "").ifEmpty { link }
         val wholeCount = count(whole)
         if (fits(whole)) return result(whole, false, wholeCount)
@@ -124,15 +155,21 @@ object SocialDefault {
     private val renderer = HtmlRenderer.builder().extensions(extensions).softbreak("<br>\n").build()
 
     /** The last text read, since a composer asks for the same one several times while it draws. */
-    @Volatile private var last: Pair<Triple<PostKind, ContentFormat, String>, String>? = null
+    @Volatile private var last: Pair<List<Any>, String>? = null
 
-    /** The text a server reads from the post: links as their words, lists with their markers, no other markup. */
-    fun text(draft: Draft): String {
+    /**
+     * The text the server reads from the post. One with templates keeps lists' markers and code's backticks; Otso's own
+     * server keeps only the words.
+     */
+    fun text(draft: Draft, support: ThreadSupport?): String {
         // An article's pictures have no text, and one not uploaded yet would be all its bytes.
         val content = Payload.content(draft.copy(attachments = emptyList()))
-        val key = Triple(draft.kind, draft.format, content)
+        val templated = templated(support)
+        val key = listOf(draft.kind, draft.format, content, templated)
         last?.let { (known, text) -> if (known == key) return text }
         val text = when {
+            !templated && draft.isHTML -> OtsoText.fromHtml(content)
+            !templated && Payload.isMarkdown(draft) -> OtsoText.fromMarkdown(content)
             draft.isHTML -> readable(content, "-")
             Payload.isMarkdown(draft) -> readable(renderer.render(parser.parse(content)), typedBullet.find(content)?.groupValues?.get(1) ?: "-")
             else -> content.replace(Regex("[ \\t]+"), " ").replace(Regex(" *\\n *"), "\n").replace(Regex("\\n{3,}"), "\n\n").trim()

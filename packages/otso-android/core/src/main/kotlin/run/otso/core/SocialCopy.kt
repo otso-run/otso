@@ -380,5 +380,6 @@ object ThreadSplitter {
     }
 }
 
-/** The text the server builds the default social copy from: the title and the body as readers see it. */
-val Draft.socialSource: Pair<String, String> get() = title to SocialDefault.text(this)
+/** The whole text the server builds the default social copy from: the title and the body as it reads them. */
+fun Draft.socialSource(support: ThreadSupport?): String =
+    listOf(title, SocialDefault.text(this, support)).map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")

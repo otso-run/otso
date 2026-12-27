@@ -44,6 +44,20 @@ class SocialDefaultTest {
         assertTrue(copy.linked)
     }
 
+    @Test fun otsoCutsTheTitleAndTextAsOne() {
+        val copy = copy(article("T".repeat(400), "Body"), support = otso)
+        assertTrue(copy.shortened && copy.linked)
+        assertEquals(300, copy.count)
+        assertTrue(copy.body.matches(Regex("T+…")))
+    }
+
+    /** Checked against publicationForPost in plugin-delivery. */
+    @Test fun otsoReadsOnlyTheWords() {
+        val text = "# Head\n\n`code` and ~~gone~~\nnext line  \nlast\n\n* star\n* list\n  1. in\n\n> said\n\n| a | b |\n|---|---|\n| 1 | 2 |"
+        assertEquals("Head\n\ncode and gone\nnext line\nlast\n\nstar\n\nlist\nin\n\nsaid\n\na\nb\n\n1\n2", SocialDefault.text(article("", text), otso))
+        assertEquals("hello\nTwo & three", SocialDefault.text(Draft(kind = PostKind.NOTE, content = "<p><code>hello</code></p><p>Two &amp; <b>three</b></p>", isHTML = true), otso))
+    }
+
     @Test fun aTemplateFromTheServerIsFilledIn() {
         val support = site.copy(templates = mapOf("bluesky" to "New: {title}\n{link}", "mastodon" to "no places"))
         val d = article("A walk", "Text")
@@ -61,10 +75,10 @@ class SocialDefaultTest {
             "<figure><img src=\"https://example.org/b.png\"><figcaption>Caption</figcaption></figure>\n\n&amp;"
         assertEquals(
             "Head\n\n`code` and ~~gone~~\nnext line\n\n* star\n* list\n  1. in\n\n* [x] done\n\n> said\n\na | b\n1 | 2\n\nCaption\n\n&",
-            SocialDefault.text(article("", text)),
+            SocialDefault.text(article("", text), site),
         )
-        assertEquals("Not *Markdown*", SocialDefault.text(Draft(kind = PostKind.NOTE, content = "Not *Markdown*")))
-        assertEquals("One\n\nTwo & three", SocialDefault.text(Draft(kind = PostKind.NOTE, content = "<p>One</p><p>Two &amp; <b>three</b></p>", isHTML = true)))
+        assertEquals("Not *Markdown*", SocialDefault.text(Draft(kind = PostKind.NOTE, content = "Not *Markdown*"), site))
+        assertEquals("One\n\nTwo & three", SocialDefault.text(Draft(kind = PostKind.NOTE, content = "<p>One</p><p>Two &amp; <b>three</b></p>", isHTML = true), site))
     }
 
     @Test fun theAddressComesFromTheSlugTheTitleOrTheFirstWords() {

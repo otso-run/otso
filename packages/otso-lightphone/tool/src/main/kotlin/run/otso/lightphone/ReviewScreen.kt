@@ -174,8 +174,7 @@ class ReviewScreen(sealedActivity: SealedLightActivity, private val id: String) 
                 LightText("Your site adds details of this kind of post to its text, so it can read differently.", LightTextVariant.Detail, lighten = true, modifier = pad)
             }
             if (default.shortened && support != null) OptionRow("Post all of it as a thread") {
-                val source = draft.socialSource.toList().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")
-                save(counter.split(source, counter.linking(copy), if (own) listOf(destination) else all))
+                save(counter.split(draft.socialSource(support), counter.linking(copy), if (own) listOf(destination) else all))
             }
             return
         }
