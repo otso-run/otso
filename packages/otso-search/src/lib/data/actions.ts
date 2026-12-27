@@ -47,6 +47,9 @@ const sourceOverrides: Record<string, Record<string, string>> = {
   bluesky: {
     like: 'liked',
   },
+  tumblr: {
+    like: 'liked',
+  },
   mastodon: {
     like: 'favourited',
   },

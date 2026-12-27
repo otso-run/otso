@@ -80,6 +80,7 @@ export const SOURCES: Record<string, { label: string; cat: string; icon: string;
   'twitter': { label: 'Twitter/X', cat: 'social', icon: '𝕏' },
   'bluesky': { label: 'Bluesky', cat: 'social', icon: '🦋' },
   'mastodon': { label: 'Mastodon', cat: 'social', icon: '🐘' },
+  'tumblr': { label: 'Tumblr', cat: 'social', icon: 't' },
   'linkedin': { label: 'LinkedIn', cat: 'social', icon: '🔗' },
   'facebook': { label: 'Facebook', cat: 'social', icon: 'f' },
   'microblog': { label: 'Micro.blog', cat: 'social', icon: '✶' },

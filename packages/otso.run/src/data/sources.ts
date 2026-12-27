@@ -56,6 +56,7 @@ export const SOURCES: Source[] = [
         s('RescueTime', 'rescuetime', 'api', 'Time per app and site'),
         s('Spotify', 'spotify', 'api', 'Recent plays, plus the export'),
         s('Todoist', 'todoist', 'api', 'Tasks, open and completed'),
+        s('Tumblr', 'tumblr', 'api', 'Posts you liked, plus a blog export'),
         s('Zulip', 'zulip', 'api', 'Your messages and DMs'),
         // Apps on the Mac
         s('Apple Calendar', 'apple-calendar', 'local', 'Events from every account'),
