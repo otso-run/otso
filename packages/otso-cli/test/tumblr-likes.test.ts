@@ -116,9 +116,17 @@ describe('tumblr likes', () => {
     const likes = range(1, 70).map((i) => post(i, T + i * 60));
     for (const p of likes.slice(48, 52)) p.liked_timestamp = T + 50 * 60;
     for (const p of likes.slice(10, 40)) (p as any).gone = true;
-    fakeTumblr(likes);
-    await runSync('tumblr');
+    const t = fakeTumblr(likes);
+    const logs: string[] = [];
+    await runSync('tumblr', { log: (m) => logs.push(m) });
     expect(storedIds()).toEqual([...range(1, 10), ...range(41, 70)]);
+    expect(logs.join('\n')).toContain("Tumblr counts 70 likes, but Otso has 40: Tumblr didn't return the other 30.");
+
+    // Nothing to say once the counts agree.
+    t.likes = likes.filter((p) => !(p as any).gone);
+    logs.length = 0;
+    await runSync('tumblr', { log: (m) => logs.push(m) });
+    expect(logs.join('\n')).not.toContain('Tumblr counts');
   });
 
   test('stops at the request limit and carries on next time, new likes first', async () => {
@@ -128,6 +136,7 @@ describe('tumblr likes', () => {
     const logs: string[] = [];
     await runSync('tumblr', { log: (m) => logs.push(m) });
     expect(logs.join('\n')).toContain('request limit');
+    expect(logs.join('\n')).not.toContain('Tumblr counts');
     const first = storedIds();
     expect(first.length).toBeGreaterThan(50);
     expect(first.length).toBeLessThan(61);
