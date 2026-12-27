@@ -253,7 +253,9 @@ class GitHubBackup(
                     val data = client.read(prefix + file, mirror.repository) ?: continue
                     attachments += attachment.copy(data = data); files += file
                 }
-                return parsed.draft.copy(attachments = attachments) to files
+                // Its date is when the file last changed there, not when it was read here.
+                val changed = client.changed(path, mirror.repository) ?: parsed.draft.modified
+                return parsed.draft.copy(attachments = attachments, modified = changed) to files
             }
 
             for (path in pull.imports) {

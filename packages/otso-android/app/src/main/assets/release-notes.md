@@ -2,6 +2,14 @@
 
 The top version is the app's version. Each `-` line shows in the app under What's New.
 
+## 0.13
+
+- The top of the composer shows the post's title, or its first words. That includes titles given on another device to a post type that has no title field here.
+- Post asks first, and says where the post is going, so an accidental tap doesn't publish anything.
+- The composer says it's autosaved, and closing it says Saved to Drafts.
+- Closing the share sheet after changing something in it saves a draft. Before, what you wrote was lost unless you tapped Save Draft.
+- Drafts show when they were last edited, on any device, instead of when they last synced.
+
 ## 0.12
 
 - Social counts are worked out from the text your site really posts: without Markdown, and with the link only when your site adds one.

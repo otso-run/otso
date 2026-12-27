@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -68,6 +70,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -132,6 +135,7 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
     var saved by remember { mutableStateOf(store.drafts.firstOrNull { it.id == initial.id } ?: if (initial.editURL != null) initial else null) }
     var sending by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var link by remember { mutableStateOf<LinkContext?>(null) }
@@ -160,14 +164,24 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
 
     fun fail(message: String) { failure = message; haptics.performHapticFeedback(HapticFeedbackType.Reject) }
     fun update(next: Draft) { draft = next }
-    fun persist() { if (!finished) saved = store.keep(draft, saved) }
+    // The draft as another device's change last left it. Showing that isn't an edit made here.
+    var theirs by remember { mutableStateOf<Draft?>(null) }
+    var typed by remember { mutableStateOf(false) }
+    var unsaved by remember { mutableStateOf(false) }
+    fun persist() {
+        if (finished) return
+        val edited = draft != theirs
+        if (edited && draft != saved) typed = true
+        saved = store.keep(draft, saved, edited)
+        unsaved = saved != draft
+    }
 
     LaunchedEffect(Unit) {
         if (store.startsVoiceNote) { store.startsVoiceNote = false; recordingVoice = true }
         else runCatching { if (draft.kind.hasTarget && draft.target.isEmpty()) target.requestFocus() else if (draft.kind.hasText) content.requestFocus() }
     }
     // With a drafts hub, every device with this draft open sees each change as it's typed.
-    val live = remember(initial.id) { store.hub.connect(initial, current = { draft }, arrived = { draft = it }) }
+    val live = remember(initial.id) { store.hub.connect(initial, current = { draft }, arrived = { theirs = it; draft = it }) }
     LaunchedEffect(draft) { delay(700); persist(); live?.saved(draft) }
     DisposableEffect(live) { onDispose { live?.close() } }
     // At most every 150 ms, but without waiting for a pause: a fast typist's words would otherwise arrive in lumps.
@@ -183,11 +197,22 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
         if (draft.kind == PostKind.BOOKMARK && draft.title.isEmpty()) draft = draft.copy(title = found.title)
     }
 
-    fun close() { persist(); onClose() }
+    fun close() {
+        persist()
+        if (typed && !unsaved && !draft.isBlank) toast(context, SAVED_TO_DRAFTS)
+        onClose()
+    }
     BackHandler(enabled = !sending) { close() }
 
-    fun send() {
+    /** Asks first, since the button is easy to hit by accident and a post goes out right away. */
+    fun review() {
         focusManager.clearFocus()
+        try { Payload.validate(draft) } catch (e: Exception) { fail(e.message ?: "This post can’t be sent yet."); return }
+        failure = null
+        confirming = true
+    }
+    fun send() {
+        confirming = false
         try { Payload.validate(draft) } catch (e: Exception) { fail(e.message ?: "This post can’t be sent yet."); return }
         failure = null
         sending = true
@@ -273,16 +298,26 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    IconButton(onClick = ::close, enabled = !sending, modifier = Modifier.testTag("close")) { Icon(Icons.Outlined.Close, "Close") }
+                    IconButton(onClick = ::close, enabled = !sending, modifier = Modifier.testTag("close")) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
                 },
                 title = {
                     Box {
-                        Row(
-                            Modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = draft.editURL == null && !sending) { kindMenu = true }.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(draft.kind.title)
-                            if (draft.editURL == null) Icon(Icons.Outlined.ArrowDropDown, "Post Type")
+                        Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = draft.editURL == null && !sending) { kindMenu = true }.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                            Text(
+                                if (draft.isBlank) "New ${draft.kind.title}" else draft.displayTitle.lineSequence().first(),
+                                style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("composer.heading"),
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+                                Text(draft.kind.title, style = MaterialTheme.typography.bodySmall, color = quiet)
+                                if (draft.editURL == null) Icon(Icons.Outlined.ArrowDropDown, "Post Type", Modifier.size(16.dp), tint = quiet)
+                                // Steady rather than "Saving…" with every word, which would flicker on e-ink.
+                                Text(
+                                    " · " + if (unsaved) "Not saved" else if (draft.isBlank || draft == initial && draft.editURL != null) "Autosaves" else "Autosaved",
+                                    style = MaterialTheme.typography.bodySmall, color = if (unsaved) MaterialTheme.colorScheme.error else quiet,
+                                    maxLines = 1, modifier = Modifier.testTag("composer.saved"),
+                                )
+                            }
                         }
                         DropdownMenu(expanded = kindMenu, onDismissRequest = { kindMenu = false }) {
                             KindMenuItems(store.preferences, draft.kind, onPick = { kind ->
@@ -293,12 +328,13 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
                     }
                 },
                 actions = {
-                    Button(
-                        onClick = ::send, enabled = !draft.isBlank && !sending && !importing,
+                    // Quieter than a filled button, and it only opens the question whether to post.
+                    TextButton(
+                        onClick = ::review, enabled = !draft.isBlank && !sending && !importing,
                         modifier = Modifier.padding(end = 8.dp).testTag("publish"),
                     ) {
-                        if (sending) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                        else Text(sendTitle, fontWeight = FontWeight.SemiBold)
+                        if (sending) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else Text("$sendTitle…", fontWeight = FontWeight.SemiBold)
                     }
                 },
             )
@@ -397,6 +433,7 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
         }
     }
 
+    if (confirming) PostDialog(draft, sendTitle, store.account?.host, if (showsSyndication) store.config.targets else emptyList(), onDismiss = { confirming = false }, onSend = ::send)
     if (writingSocial) SocialCopySheet(draft, socialDestinations, socialCounter, store.follows, onDismiss = { writingSocial = false }) { copy ->
         draft = draft.copy(socialCopy = copy)
         writingSocial = false
@@ -416,6 +453,27 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
         addingLink = false
         runCatching { WebUrl.site(value) }.getOrNull()?.let(rich::link)
     }
+}
+
+/** The last step before a post goes out: what it is and where it goes. */
+@Composable
+fun PostDialog(draft: Draft, action: String, host: String?, targets: List<SyndicationTarget>, onDismiss: () -> Unit, onSend: () -> Unit) {
+    val site = host ?: "your site"
+    val also = targets.filter { it.uid in draft.syndication }.map { it.name }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (draft.editURL != null) "Update this post on $site?" else if (draft.remoteDraft) "Save this draft on $site?" else "Post to $site?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(draft.displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                val details = listOfNotNull(draft.kind.title, draft.visibility.takeIf { it.isNotEmpty() }?.capitalizedWords()) +
+                    (if (also.isEmpty() || draft.remoteDraft) emptyList() else listOf("also to " + also.joinToString(", ")))
+                Text(details.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { Button(onClick = onSend, modifier = Modifier.testTag("publish.confirm")) { Text(action) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Keep Editing") } },
+    )
 }
 
 private fun Draft.syndicating(target: SyndicationTarget, on: Boolean): Draft =

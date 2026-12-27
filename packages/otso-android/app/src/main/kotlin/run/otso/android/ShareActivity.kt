@@ -189,13 +189,19 @@ private fun ShareSheet(store: AppStore, initial: Draft?, onFinish: () -> Unit) {
     var kindMenu by remember { mutableStateOf(false) }
     var describing by remember { mutableStateOf<Attachment?>(null) }
     var kept by remember { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf(false) }
+    // The draft as the sheet filled it in. Closing it like that keeps nothing; anything changed by hand is kept.
+    var filled by remember(initial) { mutableStateOf(initial) }
     var captureId by remember { mutableStateOf<String?>(null) }
     var captureSent by remember { mutableStateOf<List<String>?>(null) }
 
     fun fail(message: String) { failure = message; haptics.performHapticFeedback(HapticFeedbackType.Reject) }
     fun close() {
-        // A draft that was saved once keeps its latest edits.
-        if (kept && !done) draft?.let { runCatching { store.save(it) } }
+        // What was written here isn't lost by closing the sheet, and a draft that was saved once keeps its latest edits.
+        val d = draft
+        if (d != null && !done && busy == null && (kept || d != filled && !d.isBlank)) {
+            runCatching { store.save(d) }.onSuccess { toast(context, SAVED_TO_DRAFTS) }.onFailure { toast(context, "Couldn’t save this draft.") }
+        }
         scope.launch { sheet.hide(); onFinish() }
     }
 
@@ -215,6 +221,7 @@ private fun ShareSheet(store: AppStore, initial: Draft?, onFinish: () -> Unit) {
             var next = current
             if (next.title.isEmpty()) next = next.copy(title = found.title)
             if (next.field("summary").isEmpty() && found.description.isNotEmpty()) next = next.withField("summary", found.description)
+            if (current == filled) filled = next
             next
         }
     }
@@ -230,7 +237,7 @@ private fun ShareSheet(store: AppStore, initial: Draft?, onFinish: () -> Unit) {
     fun save() {
         val d = draft ?: return
         busy = "save"
-        try { store.save(d); kept = true; done = true; haptics.performHapticFeedback(HapticFeedbackType.Confirm); close() }
+        try { store.save(d); kept = true; done = true; toast(context, SAVED_TO_DRAFTS); haptics.performHapticFeedback(HapticFeedbackType.Confirm); close() }
         catch (e: Exception) { fail(e.message ?: "Couldn’t save this draft.") }
         finally { busy = null }
     }
@@ -432,11 +439,11 @@ private fun ShareSheet(store: AppStore, initial: Draft?, onFinish: () -> Unit) {
                 FilledTonalButton(onClick = ::save, enabled = busy == null && !done, modifier = Modifier.weight(1f).height(52.dp).testTag("share.save")) {
                     if (busy == "save") CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Save Draft")
                 }
-                Button(onClick = ::publish, enabled = busy == null && !done && store.account != null && !d.isBlank, modifier = Modifier.weight(1f).height(52.dp).testTag("share.publish")) {
+                Button(onClick = { confirming = true }, enabled = busy == null && !done && store.account != null && !d.isBlank, modifier = Modifier.weight(1f).height(52.dp).testTag("share.publish")) {
                     when {
                         busy == "publish" -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                         done -> Icon(Icons.Outlined.Check, "Posted")
-                        else -> Text("Post", fontWeight = FontWeight.SemiBold)
+                        else -> Text("Post…", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -448,6 +455,10 @@ private fun ShareSheet(store: AppStore, initial: Draft?, onFinish: () -> Unit) {
                 }
             }
         }
+    }
+    if (confirming) draft?.let { d ->
+        val shares = d.visibility.isEmpty() || d.visibility == "public"
+        PostDialog(d, "Post", store.account?.host, if (shares) store.config.targets else emptyList(), onDismiss = { confirming = false }) { confirming = false; publish() }
     }
     describing?.let { attachment ->
         TextDialog("Description", attachment.alt, label = "Describe this photo", onDismiss = { describing = null }) { alt ->
