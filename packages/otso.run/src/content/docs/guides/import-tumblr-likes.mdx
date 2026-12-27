@@ -12,8 +12,10 @@ import { Steps } from '@astrojs/starlight/components';
 1. **Register an app with Tumblr.** Open [tumblr.com/oauth/apps](https://www.tumblr.com/oauth/apps) and register an application. Any name and website will do. Set both the default callback URL and the OAuth2 redirect URL to:
 
    ```
-   http://127.0.0.1:8765/callback
+   https://www.otso.run/app/callback/
    ```
+
+   Tumblr doesn't accept an address on your own computer, so this page passes the sign-in back to otso on your Mac. It stores nothing.
 
 2. **Connect it.**
 

@@ -1,0 +1,37 @@
+---
+// Hands the browser back to `otso auth` after signing in to a service that won't accept a
+// callback address on your own computer (Tumblr). It sends the browser, with the code and
+// state, to otso's fixed address on this same computer and nowhere else. The code is useless
+// without the app's secret, which never leaves otso. Nothing is stored or sent from here.
+---
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Back to otso</title>
+<style>
+  body { font: 18px/1.5 system-ui, sans-serif; max-width: 36em; margin: 4em auto; padding: 0 1em; color: #111; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<h1>Back to otso</h1>
+<p id="message">This page finishes signing in for the otso command. Start with otso auth in a terminal.</p>
+<p><a id="link" hidden>Continue to otso</a></p>
+<script is:inline>
+(function () {
+  var params = new URLSearchParams(location.search);
+  if (!params.get('state') || !(params.get('code') || params.get('error'))) return;
+  var target = 'http://127.0.0.1:8765/callback' + location.search;
+  var link = document.getElementById('link');
+  link.href = target;
+  link.hidden = false;
+  document.getElementById('message').textContent = 'If nothing happens, check that otso auth is still running in a terminal on this computer, then use the link below.';
+  location.replace(target);
+})();
+</script>
+</body>
+</html>

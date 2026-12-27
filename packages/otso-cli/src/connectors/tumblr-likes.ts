@@ -1,7 +1,7 @@
 import { EVENTS_TABLE } from '../core/chronicle.js';
 import { saveCredentials, type Credentials } from '../core/credentials.js';
 import { getJson, HttpError } from '../core/http.js';
-import { redirectUri, waitForAuthorizationCode } from '../core/oauth.js';
+import { RELAY_REDIRECT_URI, waitForAuthorizationCode } from '../core/oauth.js';
 import { fromUnixSeconds } from '../core/time.js';
 import type { AuthSpec, RunContext, RunStats } from './types.js';
 import { addStats } from './util.js';
@@ -126,7 +126,7 @@ export const tumblrAuth: AuthSpec = {
   instructions: [
     'Signing in is for the posts you liked; your own posts come from the blog export (otso ingest tumblr).',
     'Register an application at tumblr.com/oauth/apps (any name and website).',
-    'Set both the default callback URL and the OAuth2 redirect URL to http://127.0.0.1:8765/callback.',
+    `Set both the default callback URL and the OAuth2 redirect URL to ${RELAY_REDIRECT_URI} (it passes the sign-in back to this Mac).`,
     'Enter its OAuth consumer key and secret; your browser then opens so you can allow access.',
   ],
   fields: [
@@ -142,12 +142,12 @@ export const tumblrAuth: AuthSpec = {
       authorize.search = new URLSearchParams({
         client_id: creds.clientId,
         response_type: 'code',
-        redirect_uri: redirectUri(),
+        redirect_uri: RELAY_REDIRECT_URI,
         // Read only, plus a refresh token.
         scope: 'basic offline_access',
       }).toString();
       const code = await waitForAuthorizationCode({ authorizeUrl: authorize.toString(), log: console.log });
-      const t = await token(creds, { grant_type: 'authorization_code', code, redirect_uri: redirectUri() });
+      const t = await token(creds, { grant_type: 'authorization_code', code, redirect_uri: RELAY_REDIRECT_URI });
       if (!t?.access_token || !t.refresh_token) throw new Error('Tumblr did not return a refresh token');
       creds.refreshToken = t.refresh_token;
       bearer = t.access_token;
