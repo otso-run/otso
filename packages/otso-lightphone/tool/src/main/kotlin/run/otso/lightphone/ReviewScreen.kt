@@ -1,6 +1,7 @@
 package run.otso.lightphone
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +23,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.SimpleLightScreen
-import com.thelightphone.sdk.textentry.LightTextEditResult
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightBottomBar
 import com.thelightphone.sdk.ui.LightIcons
@@ -56,9 +56,8 @@ class ReviewScreen(sealedActivity: SealedLightActivity, private val id: String) 
     override fun willShow() { Otso.loadConfig(fresh = true) }
 
     private fun write(title: String, text: String, then: (String) -> Unit) {
-        editText(title = title, text = text, submitLabel = "DONE") { result ->
-            if (result is LightTextEditResult.Submitted) then(result.text)
-        }
+        val field = TextFieldState(text)
+        navigateTo({ KeptTextScreen(it, title, field, singleLine = false) { if (field.text.toString() != text) then(field.text.toString()) } })
     }
 
     @Composable

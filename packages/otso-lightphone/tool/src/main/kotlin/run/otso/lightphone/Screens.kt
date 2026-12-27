@@ -2,6 +2,7 @@ package run.otso.lightphone
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Row
@@ -83,6 +84,9 @@ class DraftsScreen(private val sealedActivity: SealedLightActivity) : SimpleLigh
     }
 
     override fun willHide() { Otso.stopListening() }
+
+    /** The phone is locked or another tool opens. The list shows again with a new connection: this one won't last. */
+    override fun onAppPause() { Otso.stopListening() }
 
     private fun open(id: String) = navigateTo({ EditorScreen(it, id) })
 
@@ -525,9 +529,8 @@ class DetailsScreen(sealedActivity: SealedLightActivity, private val id: String)
     override fun willShow() { Otso.loadConfig() }
 
     private fun edit(title: String, text: String, then: (String) -> Unit) {
-        editText(title = title, text = text, singleLine = true, autoCapitalize = false, submitLabel = "DONE") { result ->
-            if (result is LightTextEditResult.Submitted) then(result.text)
-        }
+        val field = TextFieldState(text)
+        navigateTo({ KeptTextScreen(it, title, field, autoCapitalize = false) { if (field.text.toString() != text) then(field.text.toString()) } })
     }
 
     @Composable

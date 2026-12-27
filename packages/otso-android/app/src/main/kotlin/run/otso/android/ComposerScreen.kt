@@ -79,6 +79,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -114,6 +115,7 @@ import run.otso.core.WebUrl
 import run.otso.core.WritingHelp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
@@ -168,7 +170,8 @@ fun ComposerScreen(store: AppStore, initial: Draft, onClose: () -> Unit) {
     val live = remember(initial.id) { store.hub.connect(initial, current = { draft }, arrived = { draft = it }) }
     LaunchedEffect(draft) { delay(700); persist(); live?.saved(draft) }
     DisposableEffect(live) { onDispose { live?.close() } }
-    LaunchedEffect(draft) { delay(150); live?.edit(draft) }
+    // At most every 150 ms, but without waiting for a pause: a fast typist's words would otherwise arrive in lumps.
+    LaunchedEffect(live) { snapshotFlow { draft }.conflate().collect { live?.edit(draft); delay(150) } }
     val latest by rememberUpdatedState(::persist)
     DisposableEffect(Unit) { onDispose { latest() } }
     LaunchedEffect(draft.target, draft.kind) {

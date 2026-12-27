@@ -2,10 +2,15 @@
 
 The top version is the app's version. Each `-` line shows in the app under What's New.
 
-## 0.11
+## 0.12
 
 - Social counts are worked out from the text your site really posts: without Markdown, and with the link only when your site adds one.
 - Write separate Bluesky and Mastodon text on more sites, ones that name a property for each network.
+
+## 0.11
+
+- What you type in a draft shows on your other devices as you go, instead of when you pause.
+- A draft left open while the phone slept catches up as soon as you come back to it.
 
 ## 0.10
 
