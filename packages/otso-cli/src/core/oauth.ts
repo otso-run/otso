@@ -12,7 +12,8 @@ export const OAUTH_PORT = 8765;
 export const redirectUri = (port = OAUTH_PORT) => `http://127.0.0.1:${port}/callback`;
 
 /**
- * For services that refuse a callback on 127.0.0.1 (Tumblr): a page on
+ * For services that refuse a callback on 127.0.0.1 (Tumblr) or may not hand
+ * back the state (MLTSHP): a page on
  * otso.run that sends the browser on to redirectUri(), code and all.
  * Source: packages/otso.run/src/pages/app/callback/index.astro.
  */
@@ -45,6 +46,11 @@ export interface OAuthOptions {
   authorizeUrl: string;
   port?: number;
   timeoutMs?: number;
+  /**
+   * Accept a reply without a state, for services that may not return it
+   * (MLTSHP). A state that comes back must still match.
+   */
+  stateOptional?: boolean;
   /** Swappable in tests. */
   openBrowser?: (url: string) => Promise<unknown>;
   log?: (message: string) => void;
@@ -66,7 +72,8 @@ export async function waitForAuthorizationCode(opts: OAuthOptions): Promise<stri
     fetch(req) {
       const u = new URL(req.url);
       if (u.pathname !== '/callback') return new Response('Not found', { status: 404 });
-      if (u.searchParams.get('state') !== state) return page('Link out of date', 'This sign-in link is from an earlier try. Run otso auth again.');
+      const returned = u.searchParams.get('state');
+      if (returned !== state && !(opts.stateOptional && returned === null)) return page('Link out of date', 'This sign-in link is from an earlier try. Run otso auth again.');
       const error = u.searchParams.get('error');
       if (error) {
         settle.reject(new Error(`Sign-in was not completed (${error})`));

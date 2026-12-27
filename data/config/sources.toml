@@ -1355,6 +1355,50 @@ SELECT
 FROM events WHERE type = 'LikeAction'
 """
 
+# MLTSHP: files you posted to your shakes and files you liked (otso sync
+# mltshp). A like has the date the file was posted; the API has no other.
+[[sources]]
+name = "mltshp"
+enabled = true
+db_path = "mltshp/chronicle/chronicle.db"
+category = "social"
+
+[[sources.queries]]
+table = "events"
+entry_type = "post"
+action_type = "CreateAction"
+object_type = "SocialMediaPosting"
+sql = """
+SELECT
+    source_id as external_id,
+    json_extract(object, '$.name') as title,
+    TRIM(COALESCE(json_extract(object, '$.text'), '') || ' ' ||
+      COALESCE(json_extract(object, '$.filename'), '') || ' ' ||
+      COALESCE(json_extract(object, '$.shake'), '') || ' ' ||
+      COALESCE(json_extract(object, '$.link'), '')) as content,
+    end_time as occurred_at,
+    json_extract(object, '$.url') as url
+FROM events WHERE type = 'CreateAction'
+"""
+
+[[sources.queries]]
+table = "events"
+entry_type = "like"
+action_type = "LikeAction"
+object_type = "SocialMediaPosting"
+sql = """
+SELECT
+    source_id as external_id,
+    json_extract(object, '$.name') as title,
+    TRIM(COALESCE(json_extract(object, '$.text'), '') || ' ' ||
+      COALESCE(json_extract(object, '$.filename'), '') || ' ' ||
+      COALESCE(json_extract(object, '$.author'), '') || ' ' ||
+      COALESCE(json_extract(object, '$.link'), '')) as content,
+    end_time as occurred_at,
+    json_extract(object, '$.url') as url
+FROM events WHERE type = 'LikeAction'
+"""
+
 [[sources]]
 name = "twitter-mockuser"
 enabled = true

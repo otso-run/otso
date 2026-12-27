@@ -27,6 +27,7 @@ import { claude } from './claude.js';
 import { chatgpt } from './chatgpt.js';
 import { linkedin } from './linkedin.js';
 import { twitter } from './twitter.js';
+import { mltshp } from './mltshp.js';
 import { tumblr } from './tumblr.js';
 import { googleTakeout } from './google-takeout.js';
 import { appleCalendar } from './calendar.js';
@@ -73,6 +74,7 @@ export const CONNECTORS: Connector[] = [
   fastmail,
   bandcamp,
   audible,
+  mltshp,
   tumblr,
   // Archive exports
   spotify,
