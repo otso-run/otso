@@ -21,6 +21,10 @@ import { addStats } from './util.js';
  *
  * Likes are only ever added: Tumblr doesn't say whether a like disappeared
  * because you took it back or because the post or its blog was deleted.
+ *
+ * Tumblr's own total can be far higher than what it returns: on an old account,
+ * every page before a certain date can come back empty, whatever is asked for.
+ * So each sync compares the two and says so.
  */
 
 const API = 'https://api.tumblr.com/v2';
@@ -188,6 +192,8 @@ export async function syncLikes({ store, credentials, full, log }: RunContext): 
   // What was liked since the last sync, then anything an earlier sync didn't get to.
   const gaps: Gap[] = [{ before: null, until: newest }, ...(full ? [] : savedGaps(store.getState(GAPS)))];
   let pages = 0;
+  let read = 0;
+  let total = 0;
   let limited = false;
 
   walk: while (gaps.length) {
@@ -203,6 +209,8 @@ export async function syncLikes({ store, credentials, full, log }: RunContext): 
         break walk;
       }
       const posts: any[] = res?.liked_posts ?? [];
+      read += posts.length;
+      total = Number(res?.liked_count) || total;
       addStats(stats, 'events', store.upsert(EVENTS_TABLE, posts.filter((p) => p?.id_string ?? p?.id).map(likeRow)));
 
       const times = posts.map((p) => Number(p?.liked_timestamp)).filter((t) => t > 0);
@@ -221,7 +229,7 @@ export async function syncLikes({ store, credentials, full, log }: RunContext): 
       else gaps[0] = { before: next, until };
       if (newest) store.setState(NEWEST, String(newest));
       store.setState(GAPS, JSON.stringify(gaps));
-      if (++pages % 50 === 0) log(`${(pages * PAGE).toLocaleString()} likes read so far`);
+      if (++pages % 50 === 0) log(`${read.toLocaleString()} likes read so far`);
       if (done) break;
       before = next;
     }
@@ -229,5 +237,14 @@ export async function syncLikes({ store, credentials, full, log }: RunContext): 
 
   log(`${(stats.events?.inserted ?? 0).toLocaleString()} new likes`);
   if (limited) log("Reached Tumblr's request limit (1,000 an hour, 5,000 a day); the next sync carries on with the older likes");
+  else {
+    const { n } = store.db.query("SELECT count(*) AS n FROM events WHERE type = 'LikeAction'").get() as { n: number };
+    if (n < total) {
+      log(
+        `Tumblr counts ${total.toLocaleString()} likes, but Otso has ${n.toLocaleString()}: Tumblr didn't return the other ${(total - n).toLocaleString()}. ` +
+          "It doesn't say why; their posts may be deleted or hidden",
+      );
+    }
+  }
   return stats;
 }
