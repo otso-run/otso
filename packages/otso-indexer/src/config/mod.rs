@@ -37,7 +37,8 @@ pub struct SourceConfig {
     pub queries: Vec<QueryConfig>,
     #[serde(default)]
     pub aggregation: Option<AggregationConfig>,
-    #[serde(default)]
+    /// For rows whose query returns no `visibility`; private if unset.
+    #[serde(default, alias = "default_visibility")]
     pub visibility: Option<String>,
     /// Mock data for data/fixtures only; skipped by a real build unless
     /// `build --include-fixtures` (what `otso index --fixtures` passes).

@@ -55,7 +55,7 @@ Each `[[sources]]` block defines a data source.
 | `enabled` | No | Whether to process this source. Defaults to `true` |
 | `db_path` | Yes | Path to SQLite database, relative to `data_dir` |
 | `category` | No | Category for filtering. See [categories](#categories) below |
-| `default_visibility` | No | Visibility for items without explicit visibility. Options: `public`, `unlisted`, `private`, `secret` |
+| `visibility` | No | Visibility for items whose query doesn't return one. Options: `public`, `unlisted`, `private`, `secret`. Defaults to `private` |
 
 ### Categories
 
@@ -99,7 +99,7 @@ Your SQL query should return these columns:
 | `content` | No | Full text for search indexing |
 | `occurred_at` | Yes | When the event happened. Also accepts `timestamp`, `created_at`, `date`, etc. |
 | `url` | No | Link to original item |
-| `visibility` | No | Item visibility level |
+| `visibility` | No | `public`, `unlisted`, `private` or `secret`. Return `public` only when the source shows the item was public; without this column, the source's `visibility` applies |
 | `metadata` | No | A JSON object (e.g. from `json_object(...)`) of details shown in the result detail, such as author or tags. Not searched; empty values are dropped |
 
 Each build compares a row with what it stored last time. A row whose columns
@@ -209,7 +209,7 @@ name = "my-notes"
 enabled = true
 db_path = "my-notes/notes.db"
 category = "notes"
-default_visibility = "private"
+visibility = "private"
 
 [[sources.queries]]
 table = "notes"
@@ -233,7 +233,7 @@ Key points:
 - Use `strftime('%s', ...)` to convert datetime columns to Unix timestamps
 - Filter out deleted items in the WHERE clause
 - Return `NULL` for optional columns you don't have
-- Set `default_visibility` to control indexing
+- `visibility` is a label on each item: your own search shows private items too, and only `secret` ones are left out
 
 ## Validating Configuration
 

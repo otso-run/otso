@@ -61,6 +61,9 @@ name = "${name}"
 enabled = true
 db_path = "${name}/chronicle/chronicle.db"
 category = "social"
+# The archive doesn't say whether the account is protected. If it isn't, change
+# this to "public"; your likes stay private either way.
+visibility = "private"
 
 [[sources.queries]]
 table = "tweets"
@@ -88,7 +91,8 @@ SELECT
     substr(full_text, 1, 100) as title,
     full_text as content,
     CAST(((CAST(tweet_id AS INTEGER) >> 22) + 1288834974657) / 1000 AS TEXT) as occurred_at,
-    expanded_url as url
+    expanded_url as url,
+    'private' as visibility
 FROM likes
 """
 `;

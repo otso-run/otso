@@ -26,7 +26,7 @@ export function pinboardRows(posts: any[]) {
         description: p.extended || '',
         url: p.href,
         keywords: tags ? tags.split(/\s+/) : [],
-        shared: p.shared !== 'no',
+        shared: p.shared === 'yes',
       },
       result: { name: tags },
       end_time: iso(p.time),

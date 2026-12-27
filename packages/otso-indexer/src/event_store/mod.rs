@@ -45,9 +45,9 @@ impl EventType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Visibility {
-    #[default]
     Public,
     Unlisted,
+    #[default]
     Private,
     Secret,
 }
@@ -618,9 +618,9 @@ fn row_to_event(r: &sqlx::sqlite::SqliteRow) -> Event {
                     payload: serde_json::from_str(r.get::<&str, _>("payload")).unwrap_or_default(),
                     visibility: match visibility_str.as_str() {
                         "unlisted" => Visibility::Unlisted,
-                        "private" => Visibility::Private,
+                        "public" => Visibility::Public,
                         "secret" => Visibility::Secret,
-                        _ => Visibility::Public,
+                        _ => Visibility::Private,
                     },
                     occurred_at: r.get("occurred_at"),
                     ingested_at: r.get("ingested_at"),
