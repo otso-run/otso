@@ -1295,6 +1295,10 @@ WHERE removed_at IS NULL AND COALESCE(text, '') != ''
 # Tumblr: posts from a blog export (otso ingest tumblr <zip>), and the posts
 # you liked, from the API (otso sync tumblr). Tags and
 # where a post was reblogged from are part of the searchable text.
+# The blog export doesn't say which posts are private or drafts, so a post is
+# public only when a WordPress export said so (posts.status). A database
+# without that column yet reads as NULL: the inner "status" then resolves to
+# the one-row "unknown" table instead of failing the query.
 [[sources]]
 name = "tumblr"
 enabled = true
@@ -1314,8 +1318,9 @@ SELECT
       COALESCE((SELECT group_concat('#' || t.value, ' ') FROM json_each(tags) t), '') || ' ' ||
       COALESCE(reblogged_from, '')) as content,
     created_at as occurred_at,
-    CASE WHEN blog IS NOT NULL THEN 'https://' || blog || '.tumblr.com/post/' || id END as url
-FROM posts
+    CASE WHEN blog IS NOT NULL THEN 'https://' || blog || '.tumblr.com/post/' || id END as url,
+    CASE (SELECT status FROM posts s WHERE s.rowid = posts.rowid) WHEN 'publish' THEN 'public' ELSE 'private' END as visibility
+FROM (SELECT NULL AS status) unknown CROSS JOIN posts
 """
 
 [[sources.queries]]

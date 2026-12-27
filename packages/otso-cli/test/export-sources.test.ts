@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,7 +8,7 @@ import { runIngest } from '../src/core/runner.js';
 import { parseActivityHtml, parseTakeoutTime } from '../src/connectors/takeout/activity-html.js';
 import { fixText, messengerRows } from '../src/connectors/facebook.js';
 import { gameCenterRows, signInRows } from '../src/connectors/apple-privacy.js';
-import { blogFromConversations, parsePostHtml, parseTumblrTime } from '../src/connectors/tumblr.js';
+import { blogFromConversations, parsePostHtml, parseTumblrTime, wordpressStatuses } from '../src/connectors/tumblr.js';
 import { runTomlQueries, sandbox, writeFiles } from './helpers.js';
 
 // Every export below is synthetic: made-up names, messages and values.
@@ -269,5 +270,49 @@ describe('tumblr', () => {
     expect(parsePostHtml('3', page('<img src="../../media/3_0.jpg"/>', 'May 2nd, 2009 9:00am')).media).toEqual(['3_0.jpg']);
     expect(parsePostHtml('4', page('&lt;p&gt;An escaped quote&lt;/p&gt;', 'May 2nd, 2009 9:00am'))).toMatchObject({ type: 'quote', title: 'An escaped quote' });
     expect(blogFromConversations(['conversations/convo_1_solo_x.html'])).toBeNull();
+  });
+
+  const wxr = (items: string) =>
+    `<?xml version="1.0"?><rss xmlns:wp="http://wordpress.org/export/1.2/"><channel>${items}</channel></rss>`;
+  const item = (id: string, status: string, extra = '', key = 'tumblr_myblog_id') =>
+    `<item><content:encoded><![CDATA[</item><wp:status>publish</wp:status>]]></content:encoded>${extra}<wp:status><![CDATA[${status}]]></wp:status><wp:postmeta><wp:meta_key>_other</wp:meta_key><wp:meta_value>5</wp:meta_value></wp:postmeta><wp:postmeta><wp:meta_key><![CDATA[${key}]]></wp:meta_key><wp:meta_value><![CDATA[${id}]]></wp:meta_value></wp:postmeta></item>`;
+
+  test('statuses from a WordPress export', () => {
+    const password = '<wp:post_password>x</wp:post_password>';
+    const attachment = '<wp:post_type>attachment</wp:post_type>';
+    const statuses = wordpressStatuses(
+      wxr(
+        item('1', 'publish') + item('2', 'private') + item('3', 'draft') + item('4', 'publish', password) +
+          item('5', 'inherit', attachment) + item('6', 'publish', '', 'something_else') +
+          item('7', 'private') + item('7', 'publish')
+      )
+    );
+    expect(Object.fromEntries(statuses)).toEqual({ '1': 'publish', '2': 'private', '3': 'draft', '4': 'password', '7': 'private' });
+  });
+
+  test('a post is public only when its status says so, and a new export keeps the status', async () => {
+    const { sources } = sandbox();
+    const time = 'May 2nd, 2009 9:00am';
+    const dir = folder(Object.fromEntries(['101', '102', '103', '104'].map((id) => [`posts/html/${id}.html`, page(`<p>post ${id}</p>`, time)])));
+    const labels = () => Object.fromEntries(runTomlQueries('tumblr', sources).map((r: any) => [r.external_id, r.visibility]));
+    await runIngest('tumblr', [dir]);
+    expect(labels()).toEqual({ '101': 'private', '102': 'private', '103': 'private', '104': 'private' });
+
+    const wp = folder({ 'site.xml': wxr(item('101', 'publish') + item('102', 'private') + item('103', 'draft') + item('999', 'publish')) });
+    const [r] = await runIngest('tumblr', [join(wp, 'site.xml')]);
+    expect(r.stats.posts).toEqual({ inserted: 0, updated: 3 });
+    const expected = { '101': 'public', '102': 'private', '103': 'private', '104': 'private' };
+    expect(labels()).toEqual(expected);
+    await runIngest('tumblr', [dir]);
+    expect(labels()).toEqual(expected);
+  });
+
+  test('a database from before statuses were kept still indexes, as private', async () => {
+    const { sources } = sandbox();
+    await runIngest('tumblr', [folder({ 'posts/html/101.html': page('<p>old</p>', 'May 2nd, 2009 9:00am') })]);
+    const db = new Database(join(sources, 'tumblr/chronicle/chronicle.db'));
+    db.exec('ALTER TABLE posts DROP COLUMN status');
+    db.close();
+    expect(runTomlQueries('tumblr', sources)).toMatchObject([{ external_id: '101', visibility: 'private' }]);
   });
 });
