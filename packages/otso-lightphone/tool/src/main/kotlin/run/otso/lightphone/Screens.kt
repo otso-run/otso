@@ -329,6 +329,7 @@ class SignInScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit
         var site by remember { mutableStateOf(signIn?.site.orEmpty()) }
         val newFormat by Otso.newFormat.collectAsState()
         val smartQuotes by Otso.smartQuotes.collectAsState()
+        val textSize by Otso.textSize.collectAsState()
         fun keep() {
             if (url.isNotBlank() && token.isNotBlank()) {
                 Otso.setSignIn(HubSignIn(run.otso.core.DraftHub.normalize(url), token.trim(), site.trim().ifEmpty { null }))
@@ -367,6 +368,7 @@ class SignInScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit
                         Otso.setNewFormat(if (newFormat == ContentFormat.MARKDOWN) ContentFormat.PLAIN else ContentFormat.MARKDOWN)
                     }
                     OptionRow("Smart quotes: ${if (smartQuotes) "On, “like this”" else "Off, \"like this\""}") { Otso.setSmartQuotes(!smartQuotes) }
+                    OptionRow("Text size: ${textSize.name}") { Otso.setTextSize(Otso.TextSize.entries.let { it[(textSize.ordinal + 1) % it.size] }) }
                     OptionRow("What’s new") { navigateTo({ WhatsNewScreen(it) }) }
                     val built = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(BuildInfo.BUILT_AT * 1000)) }
                     LightText("Version ${BuildInfo.VERSION}\nBuilt $built", LightTextVariant.Detail, lighten = true, modifier = pad)

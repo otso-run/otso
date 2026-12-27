@@ -27,7 +27,6 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.sp
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.SimpleLightScreen
 import com.thelightphone.sdk.textentry.LightTextEditResult
@@ -234,12 +233,7 @@ class PostScreen(
                                 ContentFormat.PLAIN -> AnnotatedString(from.content)
                             }
                         } ?: AnnotatedString(post.text)
-                        BasicText(
-                            text, modifier = pad,
-                            style = LightThemeTokens.typography.paragraph.copy(
-                                color = LightThemeTokens.colors.content, fontSize = 15.sp, lineHeight = 19.sp, letterSpacing = 0.sp,
-                            ),
-                        )
+                        BasicText(text, modifier = pad, style = writingStyle())
                         if (post.categories.isNotEmpty()) {
                             LightText(post.categories.joinToString(", "), LightTextVariant.Detail, lighten = true, modifier = pad)
                         }
