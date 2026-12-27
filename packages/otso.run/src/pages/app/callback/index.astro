@@ -13,14 +13,23 @@
 <meta name="referrer" content="no-referrer">
 <title>Back to otso</title>
 <style>
-  body { font: 18px/1.5 system-ui, sans-serif; max-width: 36em; margin: 4em auto; padding: 0 1em; color: #111; }
+  /* The same look as the page otso itself ends on (packages/otso-cli/src/core/oauth.ts). */
+  :root { color-scheme: light dark; }
+  body { min-height: 100vh; margin: 0; display: grid; place-content: center; text-align: center; font: 17px/1.5 system-ui, sans-serif; }
+  main { max-width: 26em; padding: 2em; }
+  small { font-weight: 600; opacity: .6; }
+  h1 { font-size: 1.9em; line-height: 1.2; margin: .4em 0; }
+  p { margin: 0 0 1em; opacity: .75; }
   a { color: inherit; }
 </style>
 </head>
 <body>
+<main>
+<small>Otso</small>
 <h1>Back to otso</h1>
 <p id="message">This page finishes signing in for the otso command. Start with otso auth in a terminal.</p>
 <p><a id="link" hidden>Continue to otso</a></p>
+</main>
 <script is:inline>
 (function () {
   var params = new URLSearchParams(location.search);
