@@ -66,6 +66,8 @@ class LiveEditor(
     private val presences = mutableMapOf<String, Triple<String, String?, Int?>>()
     private var sharing: Job? = null
     private var shared: Pair<String?, Int>? = null
+    /** Where this phone's cursor was on earlier connections: the hub can go on showing it there until it finds them dead. */
+    private val left = mutableSetOf<Pair<String?, Int?>>()
 
     private val doc: Document = store.document(id)
     private val seen: Document = synchronized(doc) { doc.fork() }
@@ -144,6 +146,8 @@ class LiveEditor(
     }
 
     private fun forgetOthers() {
+        shared?.let { left += it }
+        shared = null
         presences.clear()
         others.value = emptyList()
     }
@@ -167,14 +171,14 @@ class LiveEditor(
         val o = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
         if (o["type"]?.jsonPrimitive?.contentOrNull != "presence") return
         val peer = o["peer"]?.jsonPrimitive?.contentOrNull ?: return
-        // This phone's own cursor, from a socket that died in its sleep and that the hub still counts as open.
-        if (o["name"]?.jsonPrimitive?.contentOrNull == NAME) return
+        val name = o["name"]?.jsonPrimitive?.contentOrNull
+        val cursor = o["cursor"]?.jsonPrimitive?.contentOrNull
+        val index = o["index"]?.jsonPrimitive?.intOrNull
         if (o["gone"]?.jsonPrimitive?.booleanOrNull == true) presences.remove(peer)
-        else presences[peer] = Triple(
-            o["name"]?.jsonPrimitive?.contentOrNull ?: "Another device",
-            o["cursor"]?.jsonPrimitive?.contentOrNull,
-            o["index"]?.jsonPrimitive?.intOrNull,
-        )
+        // This phone's own cursor, from a socket that died in its sleep and that the hub still counts as open. The name
+        // alone doesn't tell: another Light Phone has the same one.
+        else if (name == NAME && cursor to index in left) return
+        else presences[peer] = Triple(name ?: "Another device", cursor, index)
         placeOthers()
     }
 

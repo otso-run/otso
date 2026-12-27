@@ -252,8 +252,7 @@ class DraftHubState(
 
         /** Places the other devices' cursors in the body as it reads now. */
         private fun place() {
-            // Not this device's own, from a socket that died in its sleep and that the hub still counts as open.
-            others = session?.cursors().orEmpty().filter { it.name != storage.deviceName }
+            others = session?.cursors().orEmpty()
         }
 
         /** Tells the other devices where the caret is now, if it moved. */
