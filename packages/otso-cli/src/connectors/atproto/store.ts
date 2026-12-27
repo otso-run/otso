@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { ChronicleStore, TableDef } from '../../core/chronicle.js';
 import { request } from '../../core/http.js';
 import type { RunStats } from '../types.js';
-import { addStats } from '../util.js';
+import { addStats, fileExtension } from '../util.js';
 import { blobRefs, matchesCid } from './repo.js';
 
 /**
@@ -148,20 +148,6 @@ export function markDeleted(store: ChronicleStore, opts: { uris?: string[]; keep
   return n;
 }
 
-const EXT: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-  'image/gif': 'gif',
-  'image/heic': 'heic',
-  'image/avif': 'avif',
-  'video/mp4': 'mp4',
-  'video/quicktime': 'mov',
-  'video/webm': 'webm',
-  'audio/mpeg': 'mp3',
-  'application/pdf': 'pdf',
-};
-
 /**
  * Download every blob a live record points at that isn't stored yet, into
  * <sourceDir>/blobs/<cid>.<ext>. A blob whose bytes don't hash to its CID is
@@ -196,7 +182,7 @@ export async function fetchBlobs(
   const queue = [...todo];
   const worker = async () => {
     for (let b = queue.shift(); b; b = queue.shift()) {
-      const rel = `blobs/${b.cid}.${EXT[b.mimeType ?? ''] ?? 'bin'}`;
+      const rel = `blobs/${b.cid}.${fileExtension(b.mimeType)}`;
       const base = { cid: b.cid, mime_type: b.mimeType, size: b.size, record_uri: b.uri };
       try {
         const res = await request(`${opts.pds}/xrpc/com.atproto.sync.getBlob?did=${encodeURIComponent(opts.did)}&cid=${encodeURIComponent(b.cid)}`, {

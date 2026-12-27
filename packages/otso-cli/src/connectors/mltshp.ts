@@ -4,6 +4,7 @@ import type { Credentials } from '../core/credentials.js';
 import { getJson, HttpError, request } from '../core/http.js';
 import { RELAY_REDIRECT_URI, waitForAuthorizationCode } from '../core/oauth.js';
 import { iso } from '../core/time.js';
+import { fetchImages, type WantedImage } from './images.js';
 import type { Connector, RunStats } from './types.js';
 import { addStats } from './util.js';
 
@@ -21,6 +22,7 @@ import { addStats } from './util.js';
  * cut short keeps what it has and the next one carries on.
  *
  * Files are only ever added: one you deleted or no longer like stays here.
+ * Their images are downloaded to <source>/images/<sharekey>.<ext>.
  */
 
 const HOST = 'mltshp.com';
@@ -142,10 +144,20 @@ async function readList(list: List, creds: Credentials, store: ChronicleStore, f
   return read;
 }
 
+/** The image of every stored post and like; one that is both is fetched once. */
+function storedImages(store: ChronicleStore): WantedImage[] {
+  return store.db
+    .query(
+      `SELECT substr(source_id, instr(source_id, '-') + 1) AS id, json_extract(object, '$.image') AS url
+       FROM events WHERE json_extract(object, '$.image') IS NOT NULL`,
+    )
+    .all() as WantedImage[];
+}
+
 export const mltshp: Connector = {
   id: 'mltshp',
   displayName: 'MLTSHP',
-  description: 'Files you posted and liked',
+  description: 'Files you posted and liked, with their images',
   kind: 'api',
   dbPath: 'mltshp/chronicle/chronicle.db',
   tables: [EVENTS_TABLE],
@@ -194,7 +206,7 @@ export const mltshp: Connector = {
     },
   },
 
-  async sync({ store, credentials, full, log }) {
+  async sync({ store, credentials, full, log, sourceDir }) {
     if (!credentials.accessToken || !credentials.tokenSecret) throw new Error('Not signed in to MLTSHP. Run: otso auth mltshp');
     const stats: RunStats = {};
     let read = 0;
@@ -218,6 +230,7 @@ export const mltshp: Connector = {
       log("Reached MLTSHP's request limit; the next sync carries on from here");
     }
     log(`${(stats.events?.inserted ?? 0).toLocaleString()} new posts and likes`);
+    await fetchImages({ store, sourceDir, full, log }, storedImages(store), stats);
     return stats;
   },
 };

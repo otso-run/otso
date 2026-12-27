@@ -48,7 +48,7 @@ export const SOURCES: Source[] = [
         s('Lunch Money', 'lunchmoney', 'api', 'Transactions'),
         s('Mastodon', 'mastodon', 'api', 'Posts, boosts, favourites, bookmarks'),
         s('Micro.blog', 'microblog', 'api', 'Posts and bookmarks'),
-        s('MLTSHP', 'mltshp', 'api', 'Files you posted and liked'),
+        s('MLTSHP', 'mltshp', 'api', 'Files you posted and liked, with images'),
         s('Notion', 'notion', 'api', 'Pages'),
         s('Oura', 'oura', 'api', 'Sleep, readiness, activity, workouts'),
         s('Pinboard', 'pinboard', 'api', 'Bookmarks'),

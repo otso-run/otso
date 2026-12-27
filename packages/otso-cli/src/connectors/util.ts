@@ -18,6 +18,23 @@ export function addStats(total: RunStats, table: string, s: { inserted: number; 
   t.updated += s.updated;
 }
 
+const EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/heic': 'heic',
+  'image/avif': 'avif',
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
+  'video/webm': 'webm',
+  'audio/mpeg': 'mp3',
+  'application/pdf': 'pdf',
+};
+
+/** The extension to save a downloaded file under, from its MIME type. */
+export const fileExtension = (mimeType: string | null | undefined): string => EXT[mimeType ?? ''] ?? 'bin';
+
 /**
  * Expand ~ and a single "*" segment (Things keeps its db under a
  * ThingsData-XXXXX folder whose suffix differs per Mac).
