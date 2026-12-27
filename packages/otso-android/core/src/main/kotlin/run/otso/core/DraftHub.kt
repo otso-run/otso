@@ -223,7 +223,7 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             val doc = document(id)
             val last = settled[id]
             val there0 = remote[id]
-            if (last != null && same(last, draft) && there0 != null && !there0.deleted && there0.heads == synchronized(doc) { DraftDocs.heads(doc).toSet() }) {
+            if (last != null && last.modified == draft.modified && same(last, draft) && there0 != null && !there0.deleted && there0.heads == synchronized(doc) { DraftDocs.heads(doc).toSet() }) {
                 latest[id] = draft
                 continue
             }
@@ -257,8 +257,9 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
                 }
             }
             keepDocument(id, doc)
-            val next = synchronized(doc) { DraftDocs.read(doc, id, draft) } ?: continue
-            if (same(next, draft) || apply(Change.Save(next, draft))) {
+            val next = synchronized(doc) { DraftDocs.read(doc, id, draft)?.copy(modified = DraftDocs.edited(doc)) } ?: continue
+            // The list shows when a draft was last edited on any device, so a new time alone is saved too.
+            if (next == draft || apply(Change.Save(next, draft))) {
                 if (!same(next, draft)) saved += next
                 synchronized(doc) { store.setBase(id, doc.save()) }
                 latest[id] = next
@@ -278,7 +279,7 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
             // goes into it rather than replacing it.
             val doc = document(id)
             try { synchronized(doc) { doc.merge(fetched) } } finally { fetched.free() }
-            val draft = synchronized(doc) { if (DraftDocs.isDeleted(doc)) null else DraftDocs.read(doc, id) } ?: continue
+            val draft = synchronized(doc) { if (DraftDocs.isDeleted(doc)) null else DraftDocs.read(doc, id)?.copy(modified = DraftDocs.edited(doc)) } ?: continue
             keepDocument(id, doc)
             if (apply(Change.Save(draft, null))) { saved += draft; synchronized(doc) { store.setBase(id, doc.save()) } }
         }
@@ -508,7 +509,9 @@ class DraftHubSync(private val hub: DraftHub, private val store: DraftDocStore) 
                 DraftDocs.write(doc, draft, stamp).also { val bytes = doc.save(); store.save(id, bytes); store.setBase(id, bytes) }
             }
         try {
-            if (!DraftDocs.write(base, draft, now)) return false
+            // An edit made here counts from when it was made, not from when it is sent.
+            val stamp = if (draft.modified > DraftDocs.modified(base)) minOf(draft.modified, now) else now
+            if (!DraftDocs.write(base, draft, stamp)) return false
             // The document is saved first, so the base never holds edits the saved document lacks.
             synchronized(doc) { doc.merge(base); store.save(id, doc.save()) }
             // The copy here now matches the base with its edits, which the document holds.

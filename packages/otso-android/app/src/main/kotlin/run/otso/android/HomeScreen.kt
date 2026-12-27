@@ -451,7 +451,7 @@ private fun DraftRow(draft: Draft, onOpen: () -> Unit, onDelete: () -> Unit, onM
         Box {
             Row(Modifier.background(MaterialTheme.colorScheme.surface), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    Row(draft.kind.icon, draft.displayTitle, (listOf(relative(draft.modified)) + draft.tagList.map { "#$it" }).joinToString(" "), null,
+                    Row(draft.kind.icon, draft.displayTitle, (listOf("Edited " + if (System.currentTimeMillis() - draft.modified < 60_000) "just now" else relative(draft.modified)) + draft.tagList.map { "#$it" }).joinToString(" "), null,
                         photo = draft.attachments.firstOrNull { !it.isAudio }?.let { Thumbnail.of(it) }, loading = false,
                         onClick = onOpen, onLongClick = { menu = true })
                 }

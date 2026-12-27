@@ -171,6 +171,15 @@ class GitHubClient(val token: String, private val transport: Transport = Network
         if (e.status == 404) null else throw e
     }
 
+    /** When a file last changed in the repository, in milliseconds since 1970, or null when GitHub doesn't say. */
+    suspend fun changed(path: String, repository: String): Long? = try {
+        val commit = call("GET", "/repos/$repository/commits?per_page=1&path=" + URLEncoder.encode(path, "UTF-8")).arr?.firstOrNull().obj?.get("commit").obj
+        Iso8601.parse(commit?.get("committer").obj?.get("date").str)?.toEpochMilli()
+    } catch (e: OtsoException) {
+        // The draft itself matters more than its date. A sign-in that ended still has to be heard of.
+        if (e.status == 401) throw e else null
+    }
+
     private fun contents(path: String, repository: String) =
         "/repos/$repository/contents/" + path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
 

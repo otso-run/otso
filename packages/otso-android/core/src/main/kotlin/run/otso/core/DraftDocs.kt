@@ -74,8 +74,13 @@ object DraftDocs {
      *
      * A deleted draft only comes back when [draft] changes something: an open composer saving the very contents
      * another device deleted must not undo that deletion. A posted draft never comes back.
+     *
+     * Bringing a document another app wrote into the form this one writes (an empty `fields` left out, say) isn't an
+     * edit either: when the draft last changed stays as it was.
      */
     fun write(doc: Document, draft: Draft, now: Long = System.currentTimeMillis()): Boolean {
+        val fresh = isEmpty(doc)
+        val edited = fresh || read(doc, draft.id)?.let(::fingerprint) != fingerprint(draft)
         var changed = false
         doc.startTransaction().use { tx ->
             fun scalar(key: String, value: String) {
@@ -83,8 +88,8 @@ object DraftDocs {
             }
             scalar("id", draft.id)
             scalar("type", draft.kind.raw)
-            changed = text(tx, "title", draft.title) or changed
-            changed = text(tx, "body", draft.content) or changed
+            changed = text(tx, "title", draft.title, fresh) or changed
+            changed = text(tx, "body", draft.content, fresh) or changed
 
             val existing = tx.get(root, "meta").orElse(null) as? AmValue.Map
             val metaId = existing?.id ?: tx.set(root, "meta", ObjectType.MAP).also { changed = true }
@@ -93,11 +98,11 @@ object DraftDocs {
             val wanted = JsonObject(meta(draft).filterNot { (key, value) -> key == "social-copy" && key !in current && value == JsonObject(emptyMap()) })
             changed = update(tx, metaId, current, wanted) or changed
 
-            if (changed && tx.get(root, "deleted").orElse(null).let { it is AmValue.Bool && it.value } && (number(tx.get(root, "posted").orElse(null)) ?: 0) <= 0) {
+            if (edited && changed && tx.get(root, "deleted").orElse(null).let { it is AmValue.Bool && it.value } && (number(tx.get(root, "posted").orElse(null)) ?: 0) <= 0) {
                 tx.set(root, "deleted", false)
             }
             if (tx.get(root, "created").orElse(null) == null) { tx.set(root, "created", NewValue.integer(now)); changed = true }
-            if (changed) tx.set(root, "modified", NewValue.integer(now))
+            if (edited && changed) tx.set(root, "modified", NewValue.integer(now))
             // Moving a draft in the list isn't an edit: when it last changed stays as it was.
             draft.position?.let { if (it != position(tx)) { tx.set(root, "position", NewValue.f64(it)); changed = true } }
             if (changed) tx.commit() else tx.rollback()
@@ -142,7 +147,40 @@ object DraftDocs {
 
     fun isEmpty(doc: Document): Boolean = doc.heads.isEmpty()
     fun isDeleted(doc: Document): Boolean = doc.get(root, "deleted").orElse(null).let { it is AmValue.Bool && it.value }
-    fun modified(doc: Document): Long = number(doc.get(root, "modified").orElse(null)) ?: 0
+    /** When the draft was last written to, in milliseconds since 1970, or 0. Of changes made apart on two devices, the later one. */
+    fun modified(doc: Document): Long = doc.getAll(root, "modified").orElse(null)?.values().orEmpty().mapNotNull(::number).maxOrNull() ?: 0
+
+    /**
+     * When someone last edited the draft on any device. Usually [modified], but an app that rewrites a draft in its own
+     * form as it syncs can put the time of that sync there. So changes at the end of the history that left the draft
+     * reading the same are passed over.
+     */
+    fun edited(doc: Document): Long {
+        val latest = modified(doc)
+        return runCatching {
+            val parents = DraftHistory.parents(doc.encodeChangesSince(emptyArray()))
+            val hashes = doc.heads.associateBy(::hex).toMutableMap()
+            fun <T> at(heads: Collection<ChangeHash>, look: (Document) -> T): T {
+                val then = doc.fork(heads.toTypedArray())
+                try { return look(then) } finally { then.free() }
+            }
+            fun contents(heads: Collection<ChangeHash>) = at(heads) { then -> read(then, "")?.let(::fingerprint) to isDeleted(then) }
+            val now = contents(hashes.values)
+            var steps = 0
+            while (steps < 50) {
+                val before = hashes.keys.firstNotNullOfOrNull { head ->
+                    val deps = parents[head].orEmpty()
+                    if (deps.isEmpty()) return@firstNotNullOfOrNull null
+                    steps++
+                    val rest = (hashes - head) + deps.associateBy(::hex)
+                    rest.takeIf { contents(it.values) == now }
+                } ?: break
+                hashes.clear()
+                hashes += before
+            }
+            hashes.values.maxOf { head -> at(listOf(head), ::modified) }.takeIf { it > 0 }
+        }.getOrNull() ?: latest
+    }
     /** When the draft was first written to its document, in milliseconds since 1970, or 0. */
     fun created(doc: Document): Long = number(doc.get(root, "created").orElse(null)) ?: 0
 
@@ -273,9 +311,13 @@ object DraftDocs {
         return text.offsetByCodePoints(0, at.coerceIn(0, length))
     }
 
-    /** Makes the text at [key] read [wanted], splicing only the part that differs. */
-    private fun text(tx: Transaction, key: String, wanted: String): Boolean {
+    /**
+     * Makes the text at [key] read [wanted], splicing only the part that differs. Text another app left out stays out
+     * while it is empty, unless the document is [fresh].
+     */
+    private fun text(tx: Transaction, key: String, wanted: String, fresh: Boolean): Boolean {
         val existing = tx.get(root, key).orElse(null)
+        if (existing == null && wanted.isEmpty() && !fresh) return false
         val id = (existing as? AmValue.Text)?.id
         if (id == null) {
             val created = tx.set(root, key, ObjectType.TEXT)
@@ -401,6 +443,60 @@ object DraftDocs {
         null -> emptyList()
         else -> text(value).orEmpty().split(',')
     }.map { it.trim() }.filter { it.isNotEmpty() }
+}
+
+/** Which change came after which in a document's history. The Automerge library for Java has no call for it. */
+internal object DraftHistory {
+    /** The library keeps its own constructor to itself and its subclasses. */
+    private class Hash(bytes: ByteArray) : ChangeHash(bytes)
+
+    /**
+     * Each change's parents, by the change's hash in hex. [changes] are encoded changes one after another, in
+     * Automerge's binary format (automerge.org/automerge-binary-format-spec): magic bytes, checksum, type, length and contents.
+     */
+    fun parents(changes: ByteArray): Map<String, List<ChangeHash>> = buildMap {
+        var at = 0
+        fun length(bytes: ByteArray): Int {
+            var value = 0
+            var shift = 0
+            while (true) {
+                val byte = bytes[at++].toInt()
+                value = value or ((byte and 0x7f) shl shift)
+                if (byte and 0x80 == 0) return value
+                shift += 7
+            }
+        }
+        while (at < changes.size) {
+            at += 8
+            val type = changes[at++].toInt()
+            val size = length(changes)
+            val next = at + size
+            val contents = changes.copyOfRange(at, next).let { if (type == COMPRESSED) inflate(it) else it }
+            require(type == CHANGE || type == COMPRESSED)
+            // A compressed change has the hash it has uncompressed.
+            val digest = java.security.MessageDigest.getInstance("SHA-256").apply { update(CHANGE.toByte()); update(encoded(contents.size)); update(contents) }.digest()
+            at = 0
+            val count = length(contents)
+            put(digest.joinToString("") { "%02x".format(it) }, List(count) { i -> Hash(contents.copyOfRange(at + i * 32, at + (i + 1) * 32)) })
+            at = next
+        }
+    }
+
+    private const val CHANGE = 1
+    private const val COMPRESSED = 2
+
+    private fun encoded(value: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        var rest = value
+        do {
+            val byte = rest and 0x7f
+            rest = rest ushr 7
+            out.write(if (rest == 0) byte else byte or 0x80)
+        } while (rest != 0)
+        return out.toByteArray()
+    }
+
+    private fun inflate(bytes: ByteArray): ByteArray = java.util.zip.InflaterInputStream(bytes.inputStream(), java.util.zip.Inflater(true)).use { it.readBytes() }
 }
 
 /** The one edit that turns one text into another: what is left of the common start and end. */

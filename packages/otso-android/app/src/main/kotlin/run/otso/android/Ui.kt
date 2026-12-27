@@ -20,7 +20,9 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import android.content.Context
 import android.text.format.DateUtils
+import android.widget.Toast
 
 val PostKind.icon: ImageVector get() = when (this) {
     PostKind.NOTE -> Icons.Outlined.EditNote
@@ -37,6 +39,11 @@ val PostKind.icon: ImageVector get() = when (this) {
     PostKind.WEIGHT -> Icons.Outlined.MonitorWeight
     PostKind.EXERCISE -> Icons.AutoMirrored.Outlined.DirectionsRun
 }
+
+const val SAVED_TO_DRAFTS = "Saved to Drafts"
+
+/** A short message that stays up while its screen closes. */
+fun toast(context: Context, message: String) = Toast.makeText(context.applicationContext, message, Toast.LENGTH_SHORT).show()
 
 /** "3 hours ago", "Yesterday" and so on. */
 fun relative(millis: Long): String =

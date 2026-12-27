@@ -220,6 +220,92 @@ class DraftHubTest {
         assertTrue(DraftDocs.modified(hub.docs[ahead.id]!!) in before..System.currentTimeMillis())
     }
 
+    /** A draft as another app may write it: no title, no created time, an empty `fields`, a kind of its own. */
+    private fun foreign(now: Long) = Document().also { doc ->
+        doc.startTransaction().use { tx ->
+            val root = org.automerge.ObjectId.ROOT
+            tx.set(root, "id", full.id)
+            tx.set(root, "type", "note")
+            tx.spliceText(tx.set(root, "body", org.automerge.ObjectType.TEXT), 0, 0, "Written on the phone")
+            val meta = tx.set(root, "meta", org.automerge.ObjectType.MAP)
+            tx.set(meta, "fields", org.automerge.ObjectType.MAP)
+            tx.set(root, "modified", org.automerge.NewValue.integer(now))
+            tx.commit()
+        }
+    }
+
+    @Test fun syncingADraftFromAnotherAppIsNotAnEdit() = blocking {
+        val hub = FakeHub()
+        hub.docs[full.id] = foreign(5_000)
+        val tablet = device(hub)
+        val arrived = tablet.sync(emptyList()).saved.single()
+        assertEquals(5_000L, arrived.modified)
+        tablet.sync(listOf(arrived))
+        tablet.sync(listOf(arrived))
+        assertEquals(5_000L, DraftDocs.modified(hub.docs[full.id]!!))
+        // Opening it in the composer isn't one either.
+        tablet.open(arrived)
+        assertEquals(5_000L, DraftDocs.modified(tablet.document(full.id)))
+        // An empty title the other app left out isn't added, where it could replace one being typed there.
+        assertNull(hub.docs[full.id]!!.get(org.automerge.ObjectId.ROOT, "title").orElse(null))
+    }
+
+    @Test fun aSyncDateLeftByAnotherAppIsPassedOver() = blocking {
+        val hub = FakeHub()
+        val doc = Document()
+        DraftDocs.write(doc, full.copy(content = "One"), now = 1_000)
+        DraftDocs.write(doc, full.copy(content = "One two"), now = 2_000)
+        assertEquals(2_000L, DraftDocs.edited(doc))
+        val stamp = { d: Document, at: Long -> d.startTransaction().use { tx -> tx.set(org.automerge.ObjectId.ROOT, "modified", org.automerge.NewValue.integer(at)); tx.commit() }; Unit }
+        // Two devices each put the time they synced on it, at once, and one of them again later.
+        val other = doc.fork()
+        stamp(doc, 7_000)
+        stamp(other, 8_000)
+        doc.merge(other)
+        assertEquals(8_000L, DraftDocs.modified(doc))
+        assertEquals(2_000L, DraftDocs.edited(doc))
+        stamp(doc, 9_000)
+        assertEquals(2_000L, DraftDocs.edited(doc))
+        hub.docs[full.id] = doc
+        val tablet = device(hub)
+        val arrived = tablet.sync(emptyList()).saved.single()
+        assertEquals(2_000L, arrived.modified)
+        // A device that already shows the sync date is put right.
+        val applied = mutableListOf<DraftHubSync.Change>()
+        tablet.sync(listOf(arrived.copy(modified = 9_000))) { applied += it; true }
+        assertEquals(arrived, (applied.single() as DraftHubSync.Change.Save).draft)
+        // A long history of real edits still ends at the last one, also when it is stored compressed.
+        val long = List(400) { "word$it" }.joinToString(" ")
+        DraftDocs.write(doc, full.copy(content = long), now = 10_000)
+        stamp(doc, 11_000)
+        assertEquals(10_000L, DraftDocs.edited(doc))
+        assertEquals(10_000L, DraftDocs.edited(Document.load(doc.save())))
+    }
+
+    @Test fun ofEditsMadeApartTheLaterOneCounts() {
+        for (late in listOf(true, false)) {
+            val a = Document()
+            DraftDocs.write(a, full.copy(content = "One"), now = 1_000)
+            val b = a.fork()
+            DraftDocs.write(a, full.copy(content = "One two"), now = if (late) 5_000 else 3_000)
+            DraftDocs.write(b, full.copy(content = "Zero One"), now = if (late) 3_000 else 5_000)
+            a.merge(b)
+            assertEquals(5_000L, DraftDocs.modified(a))
+            assertEquals(5_000L, DraftDocs.edited(a))
+        }
+    }
+
+    @Test fun anEditSentLaterKeepsWhenItWasMade() = blocking {
+        val hub = FakeHub()
+        val phone = device(hub)
+        phone.sync(listOf(full))
+        // Written on the train, sent at home.
+        val edited = full.copy(content = "Day three", modified = 50_000)
+        phone.sync(listOf(edited), now = 90_000)
+        assertEquals(50_000L, DraftDocs.modified(hub.docs[full.id]!!))
+        assertEquals(50_000L, device(hub).sync(emptyList()).saved.single().modified)
+    }
+
     @Test fun aCopyImportedFromTheSameFileTakesTheHubsDraftInstead() = blocking {
         val hub = FakeHub()
         // The iPhone sent its copy of a GitHub file; Android imported the same file under another id with the same 8-character start.

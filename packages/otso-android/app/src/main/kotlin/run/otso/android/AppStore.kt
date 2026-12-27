@@ -402,10 +402,11 @@ class AppStore(context: Context) {
         Shortcuts.update(storage, drafts)
     }
 
-    fun save(draft: Draft) {
+    /** [edited] is false for a draft that only changed on another device: it keeps the time it was changed there. */
+    fun save(draft: Draft, edited: Boolean = true) {
         // Without a hub to say where a draft goes in the person's own order, it stays where it first was.
         val position = draft.position ?: if (hub.isOn) null else drafts.firstOrNull { it.id == draft.id }?.place
-        storage.drafts.save(draft.copy(modified = System.currentTimeMillis(), position = position))
+        storage.drafts.save(draft.copy(modified = if (edited) System.currentTimeMillis() else draft.modified, position = position))
         // The composer saves its draft as it's typed: with a drafts hub its live session carries the change, so a
         // round over every draft waits until the composer closes.
         reloadDrafts(sync = !(hub.isOn && draft.id == composer?.id))
@@ -539,11 +540,14 @@ class AppStore(context: Context) {
 
     enum class Route { NONE, OAUTH, SETTINGS, ARCHIVE }
 
-    /** Writes the draft the composer is showing after a pause, or right away when it closes. */
-    fun keep(draft: Draft, saved: Draft?): Draft? {
+    /**
+     * Writes the draft the composer is showing after a pause, or right away when it closes. Returns the draft as it is
+     * now saved, which is still [saved] when it couldn't be written. [edited] is as in [save].
+     */
+    fun keep(draft: Draft, saved: Draft?, edited: Boolean = true): Draft? {
         if (draft == saved) return saved
         if (draft.isBlank) { if (drafts.any { it.id == draft.id }) remove(draft) }
-        else runCatching { save(draft) }.onFailure { error = it.message }
+        else runCatching { save(draft, edited) }.onFailure { error = it.message; return saved }
         return draft
     }
 }
