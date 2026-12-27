@@ -88,6 +88,25 @@ class SitePostsTest {
     }
 
     @Test
+    fun aPostJustSentStaysUntilTheSiteListsIt() = runBlocking {
+        val server = Site(listOf("1" to "One"))
+        var time = 0L
+        val posts = SitePosts(folder, now = { time }) {}
+        posts.open(site)
+        // Sent before the posts were ever fetched, and the site doesn't list it yet.
+        posts.putSent(Post.fromDraft(Draft(kind = PostKind.NOTE, content = "Just sent"), "https://example.com/new"))
+        posts.refresh(server.client, site, server.transport)
+        assertEquals(listOf("Just sent", "One"), texts(posts))
+        assertTrue(posts.justSent("https://example.com/new"))
+        assertFalse(posts.justSent("https://example.com/1"))
+        time = 11 * 60_000L
+        assertFalse(posts.justSent("https://example.com/new"))
+        // By now the list on the phone keeps it anyway.
+        posts.refresh(server.client, site, server.transport)
+        assertEquals(listOf("Just sent", "One"), texts(posts))
+    }
+
+    @Test
     fun aDraftOfAPostKnowsWhichPostItEdits() {
         val doc = Document()
         val draft = Draft(kind = PostKind.PHOTO, content = "A caption", tags = "river", editURL = "https://example.com/1")

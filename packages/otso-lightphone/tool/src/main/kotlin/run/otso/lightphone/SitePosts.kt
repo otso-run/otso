@@ -24,7 +24,7 @@ import kotlin.coroutines.ContinuationInterceptor
  * every post the site lists; after that, only the newer ones. Everything but reading and writing the file runs on the
  * caller's thread, which must always be the same one.
  */
-class SitePosts(private val folder: File, private val changed: (List<Post>) -> Unit) {
+class SitePosts(private val folder: File, private val now: () -> Long = System::currentTimeMillis, private val changed: (List<Post>) -> Unit) {
     /** The current site's file, or null when there is no sign-in. */
     private var store: LibraryStore? = null
     private val writing = Mutex()
@@ -33,6 +33,8 @@ class SitePosts(private val folder: File, private val changed: (List<Post>) -> U
     /** Posts sent or fetched here while a download was running, which may not have them as they are now. */
     private val touched = mutableMapOf<String, Post>()
     private val removed = mutableSetOf<String>()
+    /** When each post was sent from here. A site can take a moment to have a new one. */
+    private val sent = mutableMapOf<String, Long>()
     var library = Library()
         private set(value) { field = value; changed(value.posts) }
 
@@ -41,6 +43,7 @@ class SitePosts(private val folder: File, private val changed: (List<Post>) -> U
         val mine = ++turn
         touched.clear()
         removed.clear()
+        sent.clear()
         library = Library()
         val next = site?.let { LibraryStore(File(folder, URLEncoder.encode(it, "UTF-8") + ".json")) }
         store = next
@@ -61,7 +64,7 @@ class SitePosts(private val folder: File, private val changed: (List<Post>) -> U
     suspend fun refresh(client: MicropubClient, site: String, web: Transport = Network.transport) {
         val mine = turn
         val newer = library.isComplete
-        touched.clear()
+        touched.keys.retainAll { justSent(it) }
         removed.clear()
         val known = if (newer) library.posts.map { it.id }.toSet() else emptySet()
         // Pages arrive on the download's thread, and go in the list on the caller's.
@@ -81,6 +84,15 @@ class SitePosts(private val folder: File, private val changed: (List<Post>) -> U
         library = library.copy(posts = library.posts + page.filter { it.id !in here && it.id !in removed }, complete = false)
     }
 
+    /** Puts a post just sent in the list, where it stays even if the site doesn't list it yet. */
+    suspend fun putSent(post: Post) {
+        sent[post.id] = now()
+        put(post)
+    }
+
+    /** Whether the post was sent so recently that the site may not have it yet. */
+    fun justSent(url: String): Boolean = sent[url]?.let { now() - it < PUBLISHING } == true
+
     /** Puts a post just sent, or just read from the site, in its place in the list. */
     suspend fun put(post: Post) {
         val old = library.posts.firstOrNull { it.id == post.id }
@@ -89,8 +101,8 @@ class SitePosts(private val folder: File, private val changed: (List<Post>) -> U
             published = old.published, photo = post.photo ?: old.photo, photoAlt = post.photoAlt.ifEmpty { old.photoAlt },
             isDraft = old.isDraft, citeAuthor = old.citeAuthor, citeText = old.citeText, syndication = old.syndication,
         )
-        if (next == old) return
         touched[post.id] = next
+        if (next == old) return
         library = library.upserting(next)
         save()
     }
@@ -104,9 +116,14 @@ class SitePosts(private val folder: File, private val changed: (List<Post>) -> U
     }
 
     private suspend fun save() {
-        val now = library
+        val current = library
         val store = store ?: return
-        withContext(Dispatchers.IO) { writing.withLock { if (library === now) runCatching { store.save(now) } } }
+        withContext(Dispatchers.IO) { writing.withLock { if (library === current) runCatching { store.save(current) } } }
+    }
+
+    private companion object {
+        /** How long a site may take to publish a post, in milliseconds. */
+        const val PUBLISHING = 10 * 60_000L
     }
 }
 

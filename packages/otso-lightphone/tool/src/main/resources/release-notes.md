@@ -2,6 +2,11 @@
 
 The top version is the tool's version, the same as versionName in lighttool.toml. Each `-` line shows in the tool under What's new.
 
+## 0.18.0
+
+- Change a post right after you post it: tap Edit the post on the Posted screen.
+- A post you just sent stays in POSTS while your site is still publishing it.
+
 ## 0.16.0
 
 - Link to your own posts: type [[ and part of a post's name, then tap the post above the keyboard.
