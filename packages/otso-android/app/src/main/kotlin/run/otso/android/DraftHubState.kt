@@ -202,7 +202,19 @@ class DraftHubState(
     fun connect(draft: Draft, current: () -> Draft, arrived: (Draft) -> Unit): Live? {
         val sync = hub() ?: return null
         if (!isOn) return null
-        return Live(sync, draft.id, current, arrived)
+        return Live(sync, draft.id, current, arrived).also { editing = it }
+    }
+
+    /** The draft open in the composer. */
+    private var editing: Live? = null
+
+    /**
+     * The app is on screen again. A socket from before the phone slept is usually dead, but isn't found out for a
+     * minute, while nothing typed on either side gets across: the open draft connects anew right away.
+     */
+    fun resumed() {
+        listen()
+        editing?.wake()
     }
 
     inner class Live(private val sync: DraftHubSync, private val id: String, private val current: () -> Draft, private val arrived: (Draft) -> Unit) {
@@ -239,7 +251,10 @@ class DraftHubState(
         }
 
         /** Places the other devices' cursors in the body as it reads now. */
-        private fun place() { others = session?.cursors().orEmpty() }
+        private fun place() {
+            // Not this device's own, from a socket that died in its sleep and that the hub still counts as open.
+            others = session?.cursors().orEmpty().filter { it.name != storage.deviceName }
+        }
 
         /** Tells the other devices where the caret is now, if it moved. */
         private fun share() {
@@ -300,6 +315,19 @@ class DraftHubState(
             delay = (delay * 2).coerceAtMost(30_000)
         }
 
+        /** Replaces the socket with a new one, sending what was typed meanwhile. */
+        fun wake() {
+            if (!open || session == null) return
+            val old = socket
+            socket = null
+            live = false
+            delay = 1_000L
+            session?.forgetCursors()
+            others = emptyList()
+            old?.cancel()
+            connect()
+        }
+
         /**
          * The composer saved [draft] to the phone. The document and its base are saved with it, so that after the app
          * is stopped the saved draft and the document still agree.
@@ -332,6 +360,7 @@ class DraftHubState(
         fun close() {
             if (!open) return
             open = false
+            if (editing === this) editing = null
             main.removeCallbacks(shareLater)
             others = emptyList()
             val session = session ?: return

@@ -58,7 +58,6 @@ import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.rememberKeyboardOptions
-import com.thelightphone.sdk.textentry.LightTextEditResult
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.keyboard.LightEmbeddedLp3Keyboard
 import com.thelightphone.sdk.ui.LightIcons
@@ -104,6 +103,8 @@ import run.otso.core.MarkdownStyle
 
 class EditorViewModel(private val id: String, newKind: String, typing: Boolean, audio: LightAudio, filesDir: File) : LightViewModel<Unit>() {
     val body = TextFieldState()
+    /** The title as it's edited, on the screen it opens ([KeptTextScreen]): kept and sent as it's typed, like the text. */
+    val titleField = TextFieldState()
     val title = MutableStateFlow("")
     val status = MutableStateFlow(LiveEditor.Status.Connecting)
     /** A note under the title (voice typing), until the next edit. */
@@ -116,15 +117,21 @@ class EditorViewModel(private val id: String, newKind: String, typing: Boolean, 
     val help = MutableStateFlow<WritingHelp?>(null)
     /** The other devices with this draft open, and where they are in it. */
     val others get() = live.others
-    private val live = LiveEditor(viewModelScope, Otso.store, Otso.signIn.value, id, newKind, ::arrived) { status.value = it }
+    private val live = LiveEditor(viewModelScope, Otso.store, Otso.signIn.value, id, newKind, ::shown, ::arrived, { status.value = it })
 
     init {
         CrashLog.step("opened a draft")
         title.value = live.title
+        titleField.setTextAndPlaceCursorAtEnd(live.title)
         body.setTextAndPlaceCursorAtEnd(live.body)
         editing.value = typing || live.body.isBlank()
         // Every change to the text goes to the document, and from there to the other devices, as it is typed.
-        viewModelScope.launch { snapshotFlow { body.text.toString() }.collect { live.edit(title.value, it) } }
+        viewModelScope.launch {
+            snapshotFlow { titleField.text.toString() to body.text.toString() }.collect { (heading, _) ->
+                title.value = heading
+                live.edited()
+            }
+        }
         Otso.refreshFollows()
         viewModelScope.launch {
             // The format and type can change in the draft's options.
@@ -141,7 +148,7 @@ class EditorViewModel(private val id: String, newKind: String, typing: Boolean, 
             }
         }
         // Where the caret is goes to the other devices with this draft open, so they can show it.
-        viewModelScope.launch { snapshotFlow { body.selection.start }.collect { live.moved(it) } }
+        viewModelScope.launch { snapshotFlow { body.selection.start }.collect { live.moved() } }
         // What the microphone hears goes in at the caret as it's recognized, and on to the other devices like typing.
         viewModelScope.launch {
             var active = false
@@ -163,8 +170,22 @@ class EditorViewModel(private val id: String, newKind: String, typing: Boolean, 
         if (dictation.listening) dictation.stop() else dictation.start(viewModelScope)
     }
 
+    override fun onScreenShow(screen: SimpleLightScreen<Unit>) {
+        if (away) { away = false; live.wake() }
+    }
+
+    /** The phone was locked, or another tool opened, since this draft was last on screen. */
+    private var away = false
+
+    override fun onAppPause() {
+        away = true
+        live.keep()
+    }
+
     override fun onScreenHide(screen: SimpleLightScreen<Unit>) {
         dictation.stop()
+        // The screen opened may post the draft or read it, so everything typed is in it.
+        live.keep()
     }
 
     /** The keyboard goes away and the text can be read and scrolled. Everything typed is already kept. */
@@ -180,20 +201,28 @@ class EditorViewModel(private val id: String, newKind: String, typing: Boolean, 
         return true
     }
 
-    fun rename(value: String) {
-        title.value = value.lines().joinToString(" ").trim()
-        live.edit(title.value, body.text.toString())
+    /** The title was left: spaces typed around it go. */
+    fun titleDone() {
+        val tidy = titleField.text.toString().trim()
+        if (tidy != titleField.text.toString()) titleField.setTextAndPlaceCursorAtEnd(tidy)
     }
 
-    /** Another device typed: its change goes into the text, and the caret stays with the words around it. */
-    private fun arrived(newTitle: String, newBody: String) {
-        title.value = newTitle
-        val old = body.text.toString()
-        val splice = TextDiff.splice(old, newBody) ?: return
-        val caret = TextDiff.moveCaret(old, newBody, body.selection.start)
-        body.edit {
+    private fun shown() = LiveEditor.Shown(titleField.text.toString(), body.text.toString(), body.selection.start, body.selection.end)
+
+    /** Another device typed: its change goes into the title and text, and the caret stays with the words around it. */
+    private fun arrived(now: LiveEditor.Shown) {
+        title.value = now.title
+        replace(titleField, now.title) { TextDiff.moveCaret(titleField.text.toString(), now.title, it) }
+        replace(body, now.body) { if (it == body.selection.start) now.start else now.end }
+    }
+
+    /** Changes only what differs in [field], with its selection's ends where [move] puts them. */
+    private fun replace(field: TextFieldState, wanted: String, move: (Int) -> Int) {
+        val splice = TextDiff.splice(field.text.toString(), wanted) ?: return
+        val selection = TextRange(move(field.selection.start), move(field.selection.end))
+        field.edit {
             replace(splice.start, splice.start + splice.removed, splice.inserted)
-            selection = TextRange(caret)
+            this.selection = selection
         }
     }
 
@@ -308,9 +337,7 @@ class EditorScreen(
     private var askForMicrophone: (() -> Unit)? = null
 
     private fun editTitle() {
-        editText(title = "Title", text = viewModel.title.value, singleLine = true, submitLabel = "DONE") { result ->
-            if (result is LightTextEditResult.Submitted) viewModel.rename(result.text)
-        }
+        navigateTo({ KeptTextScreen(it, "Title", viewModel.titleField) { viewModel.titleDone() } })
     }
 
     /** The microphone key. LightOS asks for the microphone the first time. */

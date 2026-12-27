@@ -2,6 +2,12 @@
 
 The top version is the tool's version, the same as versionName in lighttool.toml. Each `-` line shows in the tool under What's new.
 
+## 0.21.0
+
+- Letters no longer go missing when you type while another device is typing in the same draft.
+- A draft's title is kept as you type it, however you leave it: DONE or back. The slug, location and date are kept with back too.
+- A draft catches up as soon as you unlock the phone, instead of up to a minute later.
+
 ## 0.18.0
 
 - Change a post right after you post it: tap Edit the post on the Posted screen.
