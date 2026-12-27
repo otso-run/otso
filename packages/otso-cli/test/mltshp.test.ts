@@ -38,7 +38,7 @@ function fakeMltshp() {
     calls: [] as string[],
     nonces: new Set<string>(),
     tokenBody: undefined as URLSearchParams | undefined,
-    /** Pages of files allowed before a 429. */
+    /** Pages of files allowed before the limit. */
     budget: Infinity,
     /** Statuses to answer with before anything else. */
     failures: [] as number[],
@@ -62,7 +62,7 @@ function fakeMltshp() {
     if (url.pathname === '/api/shakes') {
       return Response.json({ shakes: [{ id: 1, name: 'paperboats', type: 'user' }, { id: 2, name: 'Pond Club', type: 'group' }] });
     }
-    if (t.budget-- <= 0) return new Response('', { status: 429 });
+    if (t.budget-- <= 0) return new Response('', { status: 400, headers: { 'X-RateLimit-Remaining': '0' } });
     const [path, before] = url.pathname.split('/before/');
     const files = [...t.lists[path]].reverse();
     const start = before ? files.findIndex((f) => f.pivot_id === before) + 1 : 0;
@@ -151,6 +151,18 @@ describe('mltshp', () => {
     await runSync('mltshp');
     expect(stored('post')).toEqual(range(1, 60));
 
+    // Later syncs keep what they got to as well, and newer files don't hide the rest.
+    t.lists['/api/shakes/1'].push(...range(61, 94).map((n) => file(n)));
+    t.budget = 2;
+    await runSync('mltshp');
+    expect(stored('post')).toEqual([...range(1, 60), ...range(75, 94)]);
+    t.lists['/api/shakes/1'].push(...range(95, 110).map((n) => file(n)));
+    t.budget = 1;
+    await runSync('mltshp');
+    t.budget = Infinity;
+    await runSync('mltshp');
+    expect(stored('post')).toEqual(range(1, 110));
+
     t.budget = 0;
     await expect(runSync('mltshp')).rejects.toThrow('request limit');
   });
@@ -162,6 +174,9 @@ describe('mltshp', () => {
     t.failures = [502, 503];
     await runSync('mltshp');
     expect(stored('post')).toEqual([1]);
+    // A 400 that isn't the limit is an error.
+    t.failures = [400];
+    await expect(runSync('mltshp')).rejects.toThrow('HTTP 400');
     await saveCredentials('mltshp', { clientId: 'key', clientSecret: 'secret', accessToken: 'old', tokenSecret: 'shh' });
     await expect(runSync('mltshp')).rejects.toThrow('otso auth mltshp');
   });
