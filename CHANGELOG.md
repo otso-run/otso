@@ -164,6 +164,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Fixed
 
+- Signing in to a source through the browser (Tumblr, Oura, Spotify, Foursquare, Mastodon) ends on a page that says you're signed in, instead of the browser's "refused to connect" error. [#203](https://github.com/otso-run/otso/pull/203)
 - Otso Drafts for the Light Phone III 0.21.0 no longer loses letters you type while another device is typing in the same draft. A draft's title is kept as you type it, whether you leave it with DONE or back, and a draft catches up as soon as you unlock the phone. [#199](https://github.com/otso-run/otso/pull/199)
 - On Android, what you type in a draft shows on your other devices as you go instead of when you pause, and a draft left open while the phone slept catches up as soon as you come back to it. [#199](https://github.com/otso-run/otso/pull/199)
 - The drafts hub no longer keeps listing a draft as it was before its last change, which made every device fetch it again on each sync, and a device whose connection died no longer cuts off another one typing in the same draft. Deploy the hub again to get this. [#199](https://github.com/otso-run/otso/pull/199)

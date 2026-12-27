@@ -27,6 +27,21 @@ test('oauth: serves the callback and returns the code; rejects a wrong state', a
   expect(code).toBe('abc');
 });
 
+test('oauth: the browser gets its closing page even though otso already has the code', async () => {
+  const port = 18766;
+  let page!: Promise<string>;
+  await waitForAuthorizationCode({
+    authorizeUrl: 'https://example.com/authorize?client_id=x',
+    port,
+    // Like the real one, returns before the browser has loaded anything.
+    openBrowser: async (url) => {
+      page = realFetch(`http://127.0.0.1:${port}/callback?code=abc&state=${new URL(url).searchParams.get('state')}`).then((r) => r.text(), (e) => `failed: ${e}`);
+    },
+  });
+  expect(await page).toContain('Signed in');
+  expect(await realFetch(`http://127.0.0.1:${port}/callback`).then(() => 'open', () => 'closed')).toBe('closed');
+});
+
 const checkin = (id: string, createdAt: number) => ({
   id,
   createdAt,

@@ -21,6 +21,25 @@ export const RELAY_REDIRECT_URI = 'https://www.otso.run/app/callback/';
 /** How the consent page is opened; tests swap this for a fake browser. */
 export const oauthBrowser = { open: (url: string): Promise<unknown> => execa('open', [url]) };
 
+/** What the browser shows at the end. Takes the one-time code out of the address bar. */
+const resultPage = (title: string, message: string) => `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>${title} · Otso</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { min-height: 100vh; margin: 0; display: grid; place-content: center; text-align: center; font: 17px/1.5 system-ui, sans-serif; }
+  main { max-width: 26em; padding: 2em; }
+  small { font-weight: 600; opacity: .6; }
+  h1 { font-size: 1.9em; line-height: 1.2; margin: .4em 0; }
+  p { margin: 0; opacity: .75; }
+</style>
+<main><small>Otso</small><h1>${title}</h1><p>${message}</p></main>
+<script>history.replaceState(null, '', '/callback')</script>
+</html>`;
+
 export interface OAuthOptions {
   /** The consent page URL, already carrying client_id, redirect_uri and scope. */
   authorizeUrl: string;
@@ -39,7 +58,7 @@ export async function waitForAuthorizationCode(opts: OAuthOptions): Promise<stri
 
   let settle!: { resolve: (code: string) => void; reject: (err: Error) => void };
   const done = new Promise<string>((resolve, reject) => (settle = { resolve, reject }));
-  const page = (msg: string) => new Response(`<!doctype html><meta charset="utf-8"><title>otso</title><p>${msg}</p>`, { headers: { 'content-type': 'text/html' } });
+  const page = (title: string, msg: string) => new Response(resultPage(title, msg), { headers: { 'content-type': 'text/html; charset=utf-8', connection: 'close' } });
 
   const server = Bun.serve({
     hostname: '127.0.0.1',
@@ -47,16 +66,16 @@ export async function waitForAuthorizationCode(opts: OAuthOptions): Promise<stri
     fetch(req) {
       const u = new URL(req.url);
       if (u.pathname !== '/callback') return new Response('Not found', { status: 404 });
-      if (u.searchParams.get('state') !== state) return page('This sign-in link is out of date. Run otso auth again.');
+      if (u.searchParams.get('state') !== state) return page('Link out of date', 'This sign-in link is from an earlier try. Run otso auth again.');
       const error = u.searchParams.get('error');
       if (error) {
         settle.reject(new Error(`Sign-in was not completed (${error})`));
-        return page('Sign-in was cancelled. You can close this tab.');
+        return page('Sign-in cancelled', 'Nothing was connected. You can close this tab.');
       }
       const code = u.searchParams.get('code');
-      if (!code) return page('No authorization code came back.');
+      if (!code) return page('Sign-in didn’t finish', 'No authorization code came back. Run otso auth again.');
       settle.resolve(code);
-      return page('Connected. You can close this tab and go back to the terminal.');
+      return page('Signed in', 'You can close this tab and go back to otso.');
     },
   });
   const timer = setTimeout(() => settle.reject(new Error('Timed out waiting for the browser sign-in')), opts.timeoutMs ?? 15 * 60_000);
@@ -67,6 +86,9 @@ export async function waitForAuthorizationCode(opts: OAuthOptions): Promise<stri
     return await done;
   } finally {
     clearTimeout(timer);
+    // Let the browser finish loading the page above: closing its connection
+    // at once makes it retry and end on "refused to connect".
+    await Promise.race([server.stop(), new Promise((r) => setTimeout(r, 1000))]);
     server.stop(true);
   }
 }
