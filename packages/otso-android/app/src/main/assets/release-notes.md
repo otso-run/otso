@@ -2,6 +2,10 @@
 
 The top version is the app's version. Each `-` line shows in the app under What's New.
 
+## 0.14
+
+- Fixes syncing with a drafts hub, which could stop on some drafts edited on more than one device.
+
 ## 0.13
 
 - The top of the composer shows the post's title, or its first words. That includes titles given on another device to a post type that has no title field here.

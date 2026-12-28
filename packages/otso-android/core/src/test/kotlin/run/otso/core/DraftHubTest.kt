@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.automerge.Document
 import org.automerge.SyncState
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -248,6 +249,48 @@ class DraftHubTest {
         assertEquals(5_000L, DraftDocs.modified(tablet.document(full.id)))
         // An empty title the other app left out isn't added, where it could replace one being typed there.
         assertNull(hub.docs[full.id]!!.get(org.automerge.ObjectId.ROOT, "title").orElse(null))
+    }
+
+    /**
+     * A made-up draft edited apart on two devices, whose history makes Automerge fail when it is forked at its heads.
+     * After that, the document couldn't be read or saved.
+     */
+    private fun unforkable(): Document = Document.load(java.util.Base64.getMimeDecoder().decode("""
+            hW9KgzwH+b0A2gcCEFRR9jNATvWhj9Ge8ganHhsQhlTpO29B//QFkaJOed0oqAEZx1RMfM/Y+IkQk3x6+7cfWiwpc1krt5IWxsVSkBTGdgcBBQMFEwcjBkAG
+            QwRWAg4BBQIOETYTbRVMITYjdjQEQhNWP1fUAYABNYEBC4MBKn4BAAQBfgEABAF8DSo2OwIDfwECAgMBfQABAgMBAgAEAQYHAA3vAAEADQQD5gAEAwp+qgGt
+            AQAPAgAAAQIAAAF/AQMAAwF/AAcBfwADAQ8ACAEHAH8BAwALAX8ACgEEAAYBAgAIAQIAfwEABQANAgB4DgFxEQFuBQ8CAX/cAAIBfKJ/IwE8AgF8QgFbbwIB
+            fxIJAX8ABAF/HwcBf1oCAX8AAwF+1ACsfwIBc1oBxwA0TAE1AUoBt38oIwUBfgM2AgF/nX8DAX8pBQF9UgEvBwF9SgFTAAN+eAB8BGJvZHkHY3JlYXRlZAJp
+            ZARtZXRhBghtb2RpZmllZH0IcG9zaXRpb24FdGl0bGUEdHlwZQBqfwtzb2NpYWwtY29weQIEdGFncwACBQF/AAgBBgB/AQMADAF/AAIBCgB/AQQACQECAH8B
+            AwACAQMACgF/AAsBAwAHAX8ACQECAAYBcQQIdQkDKjY6AgN8235/7ACgfwUBfnIPAgF/3AADAX1EATwDAXpCP51/bwESCQF+IGEDAX8fCAF8WgEmWwIBfdQA
+            Aax/AgF0WscANAFMNQECSQFeIwUBfgM2AgF+Apx/AgF/KQYBflIvBwF3AkkBUwKfAQN+Aw1qAwJ/BAIBfwAHAX8E6wABfwACAgIBfAAkxgQABiR9hQEARgUW
+            AkYDFnsmFkY2Rg8WfyYEFn0mFiYGFn1GNkYgFgJGBBZ/JgQWe0Y2RhYmCxYDAAIW6AdERTQ4NkZGOS05MkRGLTQ5RDYtQjg1OS1GMzFBM0UzNzQ4RTHoB7gX
+            iCfwLtg2wD7m69pUCSkQQG5vdGV4dHdvePCfkYvwn4+9c29uw6kg8J+nkeKAjfCfmoB0d29veGVvbmV0YS0gCnjDqWZjYWbDqSDDqWxvbmVvbvCfp5HigI3w
+            n5qAZW5jZyAKc2VldHcgaGVydHdvZW9vbm0KYy0gLSBpdGXwn5GL8J+PvWFmYWbDqW0KaXTwn6eR4oCN8J+agGXDqW0Kb24gaXQteCB0enoEAAUBBQADAQUA
+            fwEOAAIBfwAFAQUABQEIAH8BBwB/AQIAfwEHAAkBBQALAX8ACwF+AAEDAH8ACAF/ACwBfgABejc2OgIDQwIBfUdgJAUBfgI4AwF7Rj0BBQIHAXxJAToCDwF8
+            RjuJf/4ABQ==
+    """))
+
+    @Test fun datingADraftWhoseHistoryAutomergeCannotForkLeavesItUsable() {
+        val doc = unforkable()
+        val before = doc.save()
+        assertTrue(DraftDocs.edited(doc) > 0)
+        assertArrayEquals(before, doc.save())
+        assertNotNull(DraftDocs.read(doc, "x"))
+        // The composer can still open it for live editing.
+        LiveDraft(DraftDocs.read(doc, "x")!!.id, doc) {}.connected()
+    }
+
+    @Test fun aDraftWhoseHistoryAutomergeCannotForkSyncs() = blocking {
+        val hub = FakeHub()
+        val doc = unforkable()
+        val id = DraftDocs.read(doc, "x")!!.id
+        hub.docs[id] = doc
+        val phone = device(hub)
+        val arrived = phone.sync(emptyList()).saved.single()
+        assertEquals(id, arrived.id)
+        val changed = arrived.copy(content = arrived.content + " and more", modified = arrived.modified + 1_000)
+        phone.sync(listOf(changed))
+        assertEquals(changed.content, DraftDocs.read(hub.docs[id]!!, id)?.content)
     }
 
     @Test fun aSyncDateLeftByAnotherAppIsPassedOver() = blocking {

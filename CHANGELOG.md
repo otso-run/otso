@@ -168,6 +168,7 @@ All notable changes to Otso are recorded here. The format is based on
 
 ### Fixed
 
+- Drafts on Android keep syncing with a drafts hub when one of them has a history the sync library can't go back through, as some drafts edited on more than one device do. Before, syncing stopped at that draft. [#213](https://github.com/otso-run/otso/pull/213)
 - The iPhone, iPad and Mac app no longer closes a moment after opening while drafts sync with the drafts hub, as 1.7 could. [#211](https://github.com/otso-run/otso/pull/211)
 - Drafts on the iPhone, iPad and Mac show when they were last edited on any device, not when they last synced, as on Android. Dates that syncing had already changed are put right, an edit made offline keeps the time you made it, and a draft read from a GitHub folder has the date its file last changed there. [#208](https://github.com/otso-run/otso/pull/208)
 - Drafts on Android show when they were last edited on any device, not when they last synced. Syncing a draft written in another app could put the time of the sync on it for every device; that no longer happens, and dates already changed that way are corrected on Android. An edit made offline keeps the time it was made, and drafts read from GitHub show when their file last changed there. [#207](https://github.com/otso-run/otso/pull/207)
