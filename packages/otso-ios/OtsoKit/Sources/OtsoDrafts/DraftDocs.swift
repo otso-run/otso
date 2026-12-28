@@ -145,46 +145,56 @@ public enum DraftDocs {
 
     public static func isEmpty(_ doc: Document) -> Bool { doc.heads().isEmpty }
 
-    public static func isDeleted(_ doc: Document) -> Bool {
-        if case .Scalar(.Boolean(true))? = get(doc, "deleted") { return true }
+    public static func isDeleted(_ doc: Document) -> Bool { isDeleted(doc, at: nil) }
+
+    private static func isDeleted(_ doc: Document, at heads: Set<ChangeHash>?) -> Bool {
+        if case .Scalar(.Boolean(true))? = get(doc, "deleted", at: heads) { return true }
         return false
     }
 
     /// When the draft was last written to, in milliseconds since 1970, or 0. Of changes made apart on two devices, the later one.
-    public static func modified(_ doc: Document) -> Int64 {
-        ((try? doc.getAll(obj: root, key: "modified")) ?? []).compactMap { number($0) }.max() ?? 0
+    public static func modified(_ doc: Document) -> Int64 { modified(doc, at: nil) }
+
+    private static func modified(_ doc: Document, at heads: Set<ChangeHash>?) -> Int64 {
+        let values: Set<Value>?
+        if let heads { values = try? doc.getAllAt(obj: root, key: "modified", heads: heads) } else { values = try? doc.getAll(obj: root, key: "modified") }
+        return (values ?? []).compactMap { number($0) }.max() ?? 0
     }
 
     /// When someone last edited the draft on any device. Usually `modified`, but an app that rewrites a draft in its own
     /// form as it syncs can put the time of that sync there. So changes at the end of the history that left the draft
     /// reading as it did before them are passed over. As the Android app's `DraftDocs.edited`.
+    ///
+    /// Automerge can fail inside while it goes through a document's history. That document can't be used again: even
+    /// saving it stops the app. So this reads a copy, and only with calls that throw when that happens, unlike
+    /// `change(hash:)`. The date is then the one the draft was last written with.
     public static func edited(_ doc: Document) -> Int64 {
-        func contents(_ heads: Set<ChangeHash>) throws -> (words: Data?, deleted: Bool) {
-            let then = try doc.forkAt(heads: heads)
-            return (read(then, id: UUID()).map(fingerprint), isDeleted(then))
-        }
-        /// The change's parents, when it left the draft reading as they did.
-        func passedOver(_ head: ChangeHash) throws -> Set<ChangeHash>? {
-            let parents = Set(doc.change(hash: head)?.deps ?? [])
-            guard !parents.isEmpty else { return nil }
-            // Against its own parents, not the draft as merged: an edit that lost to one made at the same time is still an edit.
-            return try contents([head]) == contents(parents) ? parents : nil
-        }
         do {
-            var heads = doc.heads()
+            let copy = try Document(doc.save())
+            var heads = copy.heads()
+            let history = try DraftHistory.parents(copy.encodeChangesSince(heads: []))
+            func contents(_ heads: Set<ChangeHash>) -> (words: Data?, deleted: Bool) {
+                (read(copy, id: UUID(), local: nil, at: heads).map(fingerprint), isDeleted(copy, at: heads))
+            }
+            /// The change's parents, when it left the draft reading as they did.
+            func passedOver(_ head: ChangeHash) -> Set<ChangeHash>? {
+                guard let parents = history[head], !parents.isEmpty else { return nil }
+                // Against its own parents, not the draft as merged: an edit that lost to one made at the same time is still an edit.
+                return contents([head]) == contents(parents) ? parents : nil
+            }
             /// Changes already found to be edits, which end the walk on their branch.
             var edits = Set<ChangeHash>()
             var steps = 0
             while steps < 50, let head = heads.first(where: { !edits.contains($0) }) {
                 steps += 1
-                if let parents = try passedOver(head) {
+                if let parents = passedOver(head) {
                     heads.remove(head)
                     heads.formUnion(parents)
                 } else {
                     edits.insert(head)
                 }
             }
-            let last = try heads.map { modified(try doc.forkAt(heads: [$0])) }.max() ?? 0
+            let last = heads.map { modified(copy, at: [$0]) }.max() ?? 0
             return last > 0 ? last : modified(doc)
         } catch {
             return modified(doc)
@@ -204,25 +214,29 @@ public enum DraftDocs {
         return (try? encoder.encode(value)) ?? Data()
     }
 
-    /// A key of the document's root, or nil when it is missing or can't be read.
-    private static func get(_ doc: Document, _ key: String) -> Value? {
-        guard let value = try? doc.get(obj: root, key: key) else { return nil }
-        return value
+    /// A key of the document's root, now or as it was at `heads`, or nil when it is missing or can't be read.
+    private static func get(_ doc: Document, _ key: String, at heads: Set<ChangeHash>? = nil) -> Value? {
+        if let heads { return try? doc.getAt(obj: root, key: key, heads: heads) }
+        return try? doc.get(obj: root, key: key)
     }
 
     /// The draft `doc` holds, or nil when it is empty. `local` is the same draft as this device has it: its edit
     /// baseline, the bytes of attachments it already has, and its social text when the document has none, are kept.
     public static func read(_ doc: Document, id: UUID, local: Draft? = nil) -> Draft? {
-        guard !isEmpty(doc) else { return nil }
-        let meta = (get(doc, "meta").flatMap { try? json(doc, $0) })?.object ?? [:]
+        isEmpty(doc) ? nil : read(doc, id: id, local: local, at: nil)
+    }
+
+    /// The draft as `doc` holds it now, or as it held it at `heads`.
+    private static func read(_ doc: Document, id: UUID, local: Draft?, at heads: Set<ChangeHash>?) -> Draft? {
+        let meta = (get(doc, "meta", at: heads).flatMap { try? json(doc, $0, at: heads) })?.object ?? [:]
         func value(_ key: String) -> String { text(meta[key]) ?? "" }
 
-        let kind = PostKind(rawValue: string(get(doc, "type")) ?? "") ?? .note
-        let docID = string(get(doc, "id")).flatMap { UUID(uuidString: $0) } ?? id
+        let kind = PostKind(rawValue: string(get(doc, "type", at: heads)) ?? "") ?? .note
+        let docID = string(get(doc, "id", at: heads)).flatMap { UUID(uuidString: $0) } ?? id
         var draft = Draft(kind: kind)
         draft.id = docID
-        draft.title = textOf(doc, "title")
-        draft.content = textOf(doc, "body")
+        draft.title = textOf(doc, "title", at: heads)
+        draft.content = textOf(doc, "body", at: heads)
         if case .bool(let html)? = meta["html"] { draft.isHTML = html } else { draft.isHTML = value("html") == "true" }
         draft.target = value("target")
         draft.tags = list(meta["tags"]).joined(separator: ", ")
@@ -278,7 +292,7 @@ public enum DraftDocs {
         draft.editURL = value("edits").isEmpty ? nil : URL(string: value("edits"))
         draft.original = local?.original
         draft.accountURL = value("site").isEmpty ? nil : URL(string: value("site"))
-        let changed = modified(doc)
+        let changed = modified(doc, at: heads)
         draft.modified = changed > 0 ? Date(timeIntervalSince1970: Double(changed) / 1000) : (local?.modified ?? Date())
         draft.position = position(doc) ?? local?.position
         return draft
@@ -308,12 +322,17 @@ public enum DraftDocs {
 
     // MARK: Text
 
-    private static func textOf(_ doc: Document, _ key: String) -> String {
-        switch get(doc, key) {
-        case .Object(let id, .Text)?: return (try? doc.text(obj: id)) ?? ""
+    private static func textOf(_ doc: Document, _ key: String, at heads: Set<ChangeHash>?) -> String {
+        switch get(doc, key, at: heads) {
+        case .Object(let id, .Text)?: return (try? textValue(doc, id, at: heads)) ?? ""
         case .Scalar(.String(let value))?: return value
         default: return ""
         }
+    }
+
+    private static func textValue(_ doc: Document, _ id: ObjId, at heads: Set<ChangeHash>?) throws -> String {
+        if let heads { return try doc.textAt(obj: id, heads: heads) }
+        return try doc.text(obj: id)
     }
 
     /// Makes the text at `key` read `wanted`, splicing only the part that differs. Text another app left out stays out
@@ -434,16 +453,18 @@ public enum DraftDocs {
         }
     }
 
-    static func json(_ doc: Document, _ value: Value) throws -> JSONValue {
+    static func json(_ doc: Document, _ value: Value, at heads: Set<ChangeHash>? = nil) throws -> JSONValue {
         switch value {
         case .Object(let id, .Map):
             var o: [String: JSONValue] = [:]
-            for (key, item) in try doc.mapEntries(obj: id) { o[key] = try json(doc, item) }
+            let entries = if let heads { try doc.mapEntriesAt(obj: id, heads: heads) } else { try doc.mapEntries(obj: id) }
+            for (key, item) in entries { o[key] = try json(doc, item, at: heads) }
             return .object(o)
         case .Object(let id, .List):
-            return .array(try doc.values(obj: id).map { try json(doc, $0) })
+            let items = if let heads { try doc.valuesAt(obj: id, heads: heads) } else { try doc.values(obj: id) }
+            return .array(try items.map { try json(doc, $0, at: heads) })
         case .Object(let id, .Text):
-            return .string(try doc.text(obj: id))
+            return .string(try textValue(doc, id, at: heads))
         case .Scalar(let scalar):
             switch scalar {
             case .String(let s): return .string(s)

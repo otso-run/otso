@@ -333,6 +333,44 @@ final class DraftHubTests: XCTestCase {
         XCTAssertEqual(applied, [arrived])
     }
 
+    func testHistoryIsReadFromTheEncodedChanges() throws {
+        let doc = Document()
+        try DraftDocs.write(doc, copy(full) { $0.content = "One" }, now: seconds(1))
+        let other = doc.fork()
+        // Long enough that Automerge compresses the change.
+        let long = (0..<400).map { "Line \($0) of a long draft 👋🏽" }.joined(separator: "\n")
+        try DraftDocs.write(doc, copy(full) { $0.content = long }, now: seconds(2))
+        try DraftDocs.write(other, copy(full) { $0.title = "Elsewhere" }, now: seconds(3))
+        try doc.merge(other: other)
+        try DraftDocs.write(doc, copy(full) { $0.content = "Short again" }, now: seconds(4))
+        let history = try DraftHistory.parents(doc.encodeChangesSince(heads: []))
+        XCTAssertEqual(Set(history.keys), Set(doc.getHistory()))
+        for (hash, parents) in history { XCTAssertEqual(parents, Set(doc.change(hash: hash)!.deps)) }
+        XCTAssertTrue(history.values.contains { $0.count == 2 })
+    }
+
+    func testHistoryThatCannotBeReadThrows() throws {
+        let doc = Document()
+        try DraftDocs.write(doc, full, now: seconds(1))
+        let changes = try doc.encodeChangesSince(heads: [])
+        XCTAssertThrowsError(try DraftHistory.parents(changes.dropLast(5)))
+        XCTAssertThrowsError(try DraftHistory.parents(changes.prefix(6)))
+        XCTAssertThrowsError(try DraftHistory.parents(Data(repeating: 0xff, count: 40)))
+        XCTAssertEqual(try DraftHistory.parents(Data()), [:])
+    }
+
+    func testDatingADraftLeavesItsDocumentAlone() throws {
+        let doc = Document()
+        try DraftDocs.write(doc, full, now: seconds(1))
+        for i in 2..<60 { try DraftDocs.write(doc, copy(full) { $0.content = String(repeating: "word ", count: i) }, now: seconds(Double(i))) }
+        // A sync date on top, to be passed over.
+        try doc.put(obj: .ROOT, key: "modified", value: .Int(90_000))
+        doc.commitWith(timestamp: seconds(90))
+        let before = doc.save()
+        XCTAssertEqual(DraftDocs.edited(doc), 59_000)
+        XCTAssertEqual(doc.save(), before)
+    }
+
     func testOfEditsMadeApartTheLaterOneCounts() throws {
         for late in [true, false] {
             let a = Document()
