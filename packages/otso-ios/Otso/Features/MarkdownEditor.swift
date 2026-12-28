@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 import OtsoKit
 
-/// Edits Markdown source with its formatting shown in place: the text stays Markdown,
-/// and bold, headings, links and the rest are styled as you type, with their syntax faded.
+/// Edits Markdown source as the post will read: the text stays Markdown, and is styled as you type, with its
+/// pictures and videos drawn in it. Syntax and HTML tags are hidden, except faded around the caret, to be edited.
 struct MarkdownEditor: UIViewRepresentable {
     @Binding var text: String
     let controller: RichTextController
@@ -17,8 +17,8 @@ struct MarkdownEditor: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIView(context: Context) -> CursorTextView {
-        let view = CursorTextView()
+    func makeUIView(context: Context) -> MarkdownTextView {
+        let view = MarkdownTextView.make()
         view.delegate = context.coordinator
         view.backgroundColor = .clear
         view.keyboardDismissMode = .interactive
@@ -30,12 +30,16 @@ struct MarkdownEditor: UIViewRepresentable {
         view.accessibilityIdentifier = "article.content"
         context.coordinator.view = view
         controller.target = context.coordinator
+        let coordinator = context.coordinator
+        view.figureChanged = { [weak coordinator] range, figure in coordinator?.change(range, to: figure) }
+        view.figureOpened = { [weak coordinator] range in coordinator?.openSource(range) }
+        view.needsStyling = { [weak coordinator] in coordinator?.restyle() }
         view.text = text
-        context.coordinator.restyle()
+        coordinator.restyle()
         return view
     }
 
-    func updateUIView(_ view: CursorTextView, context: Context) {
+    func updateUIView(_ view: MarkdownTextView, context: Context) {
         context.coordinator.parent = self
         controller.target = context.coordinator
         view.others = others
@@ -55,7 +59,7 @@ struct MarkdownEditor: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, UITextViewDelegate, FormattingTarget {
         var parent: MarkdownEditor
-        weak var view: UITextView?
+        weak var view: MarkdownTextView?
         /// Kept while the link alert has focus, so the link goes where the selection was.
         private var selection = NSRange(location: 0, length: 0)
         /// A bracket is being typed, which may finish a `[[link]]`.
@@ -79,9 +83,12 @@ struct MarkdownEditor: UIViewRepresentable {
         func textViewDidChangeSelection(_ textView: UITextView) {
             guard textView.isFirstResponder else { return }
             selection = textView.selectedRange
+            reveal()
             if textView.markedTextRange == nil { parent.caretMoved(NSMaxRange(textView.selectedRange)) }
             parent.offers?.update(textView, help: parent.help)
         }
+
+        func textViewDidBeginEditing(_ textView: UITextView) { reveal() }
 
         func textViewDidEndEditing(_ textView: UITextView) { restyle(); parent.offers?.clear() }
 
@@ -95,38 +102,87 @@ struct MarkdownEditor: UIViewRepresentable {
             return [.font: body, .foregroundColor: UIColor.label, .paragraphStyle: paragraph]
         }
 
-        /// Restyles the whole text from its Markdown. Posts are short, so this keeps up with typing.
+        /// The text last styled, and what was found in it.
+        private var source: String?
+        private var spans: [MarkdownSpan] = []
+        /// The formatted words whose syntax shows, because the caret is in them.
+        private var revealed: Set<NSRange> = []
+
+        /// Styles the text from its Markdown. Only paragraphs that look different are touched, so the rest keep their layout.
         func restyle() {
             guard let view, view.markedTextRange == nil else { return }
-            let storage = view.textStorage
-            let full = NSRange(location: 0, length: storage.length)
-            let spans = MarkdownStyle.spans(in: view.text).sorted { order($0.kind) < order($1.kind) }
+            let text = view.text ?? ""
+            if text != source {
+                source = text
+                spans = MarkdownStyle.spans(in: text).sorted { order($0.kind) < order($1.kind) }
+                revealed = []
+            }
+            revealed = around(view)
+            let styled = NSMutableAttributedString(string: text, attributes: Self.base)
+            var figures: [(NSRange, PostFigure)] = []
+            for span in spans where NSMaxRange(span.range) <= styled.length {
+                if case .figure(let figure) = span.kind, !isRevealed(span) { figures.append((span.range, figure)) }
+                apply(span, to: styled, in: view)
+            }
+            let storage = view.textStorage, whole = styled.string as NSString
+            guard storage.length == styled.length else { return }
             storage.beginEditing()
-            storage.setAttributes(Self.base, range: full)
-            for span in spans where NSMaxRange(span.range) <= storage.length { apply(span, to: storage) }
+            var at = 0
+            while at < whole.length {
+                let paragraph = whole.paragraphRange(for: NSRange(location: at, length: 0))
+                at = NSMaxRange(paragraph)
+                let new = styled.attributedSubstring(from: paragraph)
+                guard !storage.attributedSubstring(from: paragraph).isEqual(to: new) else { continue }
+                new.enumerateAttributes(in: NSRange(location: 0, length: new.length)) { attributes, part, _ in
+                    storage.setAttributes(attributes, range: NSRange(location: paragraph.location + part.location, length: part.length))
+                }
+            }
             storage.endEditing()
             view.typingAttributes = Self.base
+            view.show(figures)
         }
 
-        /// Blocks first, then inline styles, then faded syntax on top.
+        /// Shows the syntax around the caret, and hides it again where the caret was.
+        private func reveal() {
+            // While typing, the text changes first and is styled after.
+            guard let view, view.markedTextRange == nil, view.text == source, around(view) != revealed else { return }
+            restyle()
+            view.placeOthers()
+        }
+
+        private func around(_ view: UITextView) -> Set<NSRange> {
+            guard view.isFirstResponder else { return [] }
+            let caret = view.selectedRange
+            // Nothing moves under a finger that is selecting.
+            guard caret.length == 0 else { return revealed }
+            return Set(spans.compactMap(\.within).filter { caret.location >= $0.location && caret.location <= NSMaxRange($0) })
+        }
+
+        private func isRevealed(_ span: MarkdownSpan) -> Bool { span.within.map(revealed.contains) ?? true }
+
+        /// Blocks first, then inline styles, then faded syntax, then what is drawn instead of it.
         private func order(_ kind: MarkdownSpan.Kind) -> Int {
             switch kind {
-            case .heading, .quote, .codeBlock: return 0
+            case .heading, .quote, .codeBlock, .aside, .itemStart: return 0
             case .marker: return 2
+            case .bullet, .rule, .figure: return 3
             default: return 1
             }
         }
 
-        private func apply(_ span: MarkdownSpan, to storage: NSTextStorage) {
+        private func apply(_ span: MarkdownSpan, to storage: NSMutableAttributedString, in view: MarkdownTextView) {
             let range = span.range
             switch span.kind {
             case .heading(let level):
                 let style: UIFont.TextStyle = level == 1 ? .title1 : (level == 2 ? .title2 : .title3)
                 storage.addAttribute(.font, value: Self.font(style, traits: .traitBold), range: range)
             case .quote:
-                storage.addAttribute(.foregroundColor, value: UIColor.secondaryLabel, range: range)
+                storage.addAttributes([.foregroundColor: UIColor.secondaryLabel, .otsoQuote: true], range: range)
+                add(.traitItalic, in: range, of: storage)
+                indent(range, of: storage, first: 16, rest: 16)
             case .codeBlock:
-                storage.addAttributes([.font: Self.monospaced(Self.body.pointSize * 0.9), .backgroundColor: UIColor.secondarySystemFill], range: range)
+                storage.addAttributes([.font: Self.monospaced(Self.body.pointSize * 0.9), .otsoCode: true], range: range)
+                indent(range, of: storage, first: 10, rest: 10)
             case .strong: add(.traitBold, in: range, of: storage)
             case .emphasis: add(.traitItalic, in: range, of: storage)
             case .strikethrough:
@@ -139,12 +195,62 @@ struct MarkdownEditor: UIViewRepresentable {
                 storage.addAttribute(.backgroundColor, value: UIColor.secondarySystemFill, range: range)
             case .link:
                 storage.addAttribute(.foregroundColor, value: UIColor.tintColor, range: range)
+            case .aside:
+                storage.addAttribute(.foregroundColor, value: UIColor.secondaryLabel, range: range)
             case .marker:
                 storage.addAttribute(.foregroundColor, value: UIColor.tertiaryLabel, range: range)
+                if !isRevealed(span) { storage.addAttribute(.otsoHidden, value: true, range: range) }
+            case .itemStart:
+                // An item's later lines start under its words, not under its bullet.
+                let start = (storage.string as NSString).substring(with: range).replacingOccurrences(of: "[-*+]", with: "\u{2022}", options: .regularExpression)
+                let width = (start as NSString).size(withAttributes: [.font: Self.body]).width
+                indent(range, of: storage, first: 0, rest: ceil(width))
+            case .bullet:
+                storage.addAttributes([.otsoBullet: true, .foregroundColor: UIColor.secondaryLabel], range: range)
+            case .rule:
+                guard !isRevealed(span) else { return }
+                storage.addAttribute(.otsoHidden, value: true, range: range)
+                storage.addAttributes([.otsoSpace: true, .otsoRule: true], range: NSRange(location: range.location, length: 1))
+            case .figure(let figure):
+                guard !isRevealed(span) else {
+                    return storage.addAttribute(.foregroundColor, value: UIColor.secondaryLabel, range: range)
+                }
+                stand(in: range, of: storage, height: view.height(of: figure))
             }
         }
 
-        private func add(_ trait: UIFontDescriptor.SymbolicTraits, in range: NSRange, of storage: NSTextStorage) {
+        /// Hides a picture's source and makes its first line as tall as the picture, which is drawn over it.
+        private func stand(in range: NSRange, of storage: NSMutableAttributedString, height: CGFloat) {
+            let text = storage.string as NSString
+            storage.addAttribute(.otsoHidden, value: true, range: range)
+            storage.addAttribute(.otsoSpace, value: true, range: NSRange(location: range.location, length: 1))
+            let lines = text.paragraphRange(for: range), first = text.paragraphRange(for: NSRange(location: range.location, length: 0))
+            storage.addAttribute(.paragraphStyle, value: Self.line(height), range: first)
+            let rest = NSRange(location: NSMaxRange(first), length: NSMaxRange(lines) - NSMaxRange(first))
+            // Its other lines hold nothing to see, so they take next to no room.
+            if rest.length > 0 { storage.addAttributes([.paragraphStyle: Self.line(0.1), .font: UIFont.systemFont(ofSize: 0.1)], range: rest) }
+        }
+
+        private static func line(_ height: CGFloat) -> NSParagraphStyle {
+            let style = NSMutableParagraphStyle()
+            style.minimumLineHeight = height
+            style.maximumLineHeight = height
+            return style
+        }
+
+        private func indent(_ range: NSRange, of storage: NSMutableAttributedString, first: CGFloat, rest: CGFloat) {
+            let lines = (storage.string as NSString).paragraphRange(for: range)
+            var changes: [(NSRange, NSParagraphStyle)] = []
+            storage.enumerateAttribute(.paragraphStyle, in: lines) { value, part, _ in
+                let style = (value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+                style.firstLineHeadIndent = max(style.firstLineHeadIndent, first)
+                style.headIndent = max(style.headIndent, first) + rest - first
+                changes.append((part, style))
+            }
+            for (part, style) in changes { storage.addAttribute(.paragraphStyle, value: style, range: part) }
+        }
+
+        private func add(_ trait: UIFontDescriptor.SymbolicTraits, in range: NSRange, of storage: NSMutableAttributedString) {
             storage.enumerateAttribute(.font, in: range) { value, part, _ in
                 let font = value as? UIFont ?? Self.body
                 if let descriptor = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(trait)) {
@@ -219,6 +325,30 @@ struct MarkdownEditor: UIViewRepresentable {
                 && text.substring(with: NSRange(location: NSMaxRange(range), length: 2)) == "**"
                 && !(range.location >= 3 && NSMaxRange(range) + 3 <= text.length
                      && text.substring(with: NSRange(location: range.location - 3, length: 3)) == "***")
+        }
+
+        /// Writes a picture back into the text after its description, caption or place changed, or takes it out (nil).
+        func change(_ range: NSRange, to figure: PostFigure?) {
+            guard let view, NSMaxRange(range) <= (view.text as NSString).length else { return }
+            let old = view.text ?? ""
+            var range = range
+            let source = figure?.source ?? ""
+            if figure == nil {
+                // Its line goes with it, and the blank line after.
+                let text = old as NSString
+                while NSMaxRange(range) < text.length, text.character(at: NSMaxRange(range)) == 10, range.length < text.length { range.length += 1 }
+            }
+            let new = (old as NSString).replacingCharacters(in: range, with: source)
+            let caret = TextDiff.moveCaret(old, new, view.selectedRange.location)
+            replace(range, with: source, select: NSRange(location: caret, length: 0))
+        }
+
+        /// Puts the caret in a picture's source, which shows it as text.
+        func openSource(_ range: NSRange) {
+            guard let view, NSMaxRange(range) <= (view.text as NSString).length else { return }
+            view.becomeFirstResponder()
+            view.selectedRange = NSRange(location: NSMaxRange(range), length: 0)
+            reveal()
         }
 
         /// Replaces text through the text view, so the change can be undone.

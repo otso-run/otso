@@ -417,7 +417,7 @@ struct ComposerView: View {
                         if location.loading { ProgressView() }
                         else { Image(systemName: draft.location.isEmpty ? "location" : "location.fill").contentTransition(.symbolEffect(.replace)) }
                     }
-                    .frame(width: 44, height: 44)
+                    .barButtonFrame()
                     .contentShape(Rectangle())
                 }
                 .accessibilityLabel(draft.location.isEmpty ? "Add Location" : "Remove Location")
@@ -437,7 +437,7 @@ struct ComposerView: View {
 
     private func barButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).frame(width: 44, height: 44).contentShape(Rectangle())
+            Image(systemName: symbol).barButtonFrame().contentShape(Rectangle())
         }
         .accessibilityLabel(title)
     }
@@ -786,5 +786,11 @@ private extension View {
         padding(.horizontal, CursorTextView.margin)
             .frame(maxWidth: CursorTextView.column, alignment: .leading)
             .frame(maxWidth: .infinity)
+    }
+
+    /// A button's room in the action bar. An article has nine buttons, more than an iPhone's width takes at 44 pt,
+    /// so they get narrower together there: a bar wider than the screen would push the whole composer off its margins.
+    func barButtonFrame() -> some View {
+        frame(minWidth: 28, idealWidth: 44, maxWidth: 44, minHeight: 44, maxHeight: 44)
     }
 }

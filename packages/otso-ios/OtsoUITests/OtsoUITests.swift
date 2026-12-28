@@ -542,6 +542,57 @@ final class OtsoUITests: XCTestCase {
         add(shot)
     }
 
+    /// An article reads as the post will: pictures drawn, syntax hidden until the caret is in it, and margins kept.
+    func testArticleShowsItsFormatting() throws {
+        let text = """
+        Some **bold** words, *soft* ones and <em>HTML</em> ones, with a [link](https://example.com).
+
+        <figure class="align-right narrow"><img src="http://localhost:8765/photo.jpg" alt="The app's icon"><figcaption>A caption with <em>emphasis</em></figcaption></figure>
+
+        ## A heading
+
+        - One item that is long enough to run on to a second line on a phone
+        - Another
+
+        > Something somebody said once, at some length, about writing
+
+        ---
+
+        ```
+        let code = 1
+        ```
+
+        The end, after the picture.
+        """
+        let app = launch(route("article", ["text": text]))
+        let editor = app.textViews["article.content"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        let window = app.windows.firstMatch.frame
+        let title = app.descendants(matching: .any)["composer.title"].firstMatch
+        XCTAssertGreaterThanOrEqual(title.frame.minX, 16, "The title keeps its margin")
+        XCTAssertLessThanOrEqual(editor.frame.width, window.width + 1, "The editor is no wider than the screen")
+        for name in ["Bold", "details"] {
+            let button = app.buttons[name].firstMatch
+            XCTAssertGreaterThanOrEqual(button.frame.minX, 16)
+            XCTAssertLessThanOrEqual(button.frame.maxX, window.width - 16)
+        }
+        sleep(2)
+        keep(app, "article-rendered")
+
+        // A tap among the bold words shows their marks; the text itself never changes.
+        editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 85, dy: 20)).tap()
+        sleep(1)
+        keep(app, "article-caret-in-bold")
+        XCTAssertEqual(editor.value as? String, text)
+    }
+
+    private func keep(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     /// Drafts on GitHub starts off, with a way to sign in.
     func testGitHubDraftsStartsSignedOut() {
         let app = launch()
