@@ -254,10 +254,11 @@ private struct Walker: MarkupWalker {
             text.enumerateSubstrings(in: r, options: .byLines) { line, lineRange, _, _ in
                 let leading = (line ?? "").prefix { $0 == " " || $0 == ">" }.utf16.count
                 if leading > 0 { 
-                    let words = lineRange.length > leading
-                    markers.append(MarkdownSpan(.marker, NSRange(location: lineRange.location, length: leading), within: words ? lineRange : nil))
+                    markers.append(MarkdownSpan(.marker, NSRange(location: lineRange.location, length: leading), within: lineRange))
                 }
             }
+            // A quote with no words yet keeps its marks in sight.
+            if markers.allSatisfy({ $0.range == $0.within }) { for index in markers.indices { markers[index].within = nil } }
             spans += markers
         }
         descendInto(blockQuote)

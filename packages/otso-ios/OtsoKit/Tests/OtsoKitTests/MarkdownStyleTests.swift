@@ -82,7 +82,8 @@ final class MarkdownStyleTests: XCTestCase {
         XCTAssertEqual(hidden("[](https://example.com) and ![](https://example.com/a.jpg) here"), [])
         XCTAssertEqual(hidden("## "), [])
         XCTAssertEqual(hidden("- one\n1. two"), [], "A list keeps its bullets and numbers")
-        XCTAssertEqual(hidden("> said\n>\n> more"), ["> ", "> "])
+        XCTAssertEqual(hidden("> said\n>\n> more"), ["> ", ">", "> "])
+        XCTAssertEqual(hidden("> "), [])
         XCTAssertEqual(hidden("```\nlet x = 1\n```"), ["```", "```"])
         XCTAssertEqual(hidden("```\nlet x = 1"), [], "A fence still being written shows")
         let bold = MarkdownStyle.spans(in: "a **b** c").filter { $0.kind == .marker }
