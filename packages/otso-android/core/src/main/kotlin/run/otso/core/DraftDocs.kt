@@ -146,40 +146,50 @@ object DraftDocs {
     fun isPosted(doc: Document): Boolean = (number(doc.get(root, "posted").orElse(null)) ?: 0) > 0
 
     fun isEmpty(doc: Document): Boolean = doc.heads.isEmpty()
-    fun isDeleted(doc: Document): Boolean = doc.get(root, "deleted").orElse(null).let { it is AmValue.Bool && it.value }
+    fun isDeleted(doc: Document): Boolean = isDeleted(doc, null)
+    private fun isDeleted(doc: Document, at: Array<ChangeHash>?): Boolean = get(doc, "deleted", at).let { it is AmValue.Bool && it.value }
     /** When the draft was last written to, in milliseconds since 1970, or 0. Of changes made apart on two devices, the later one. */
-    fun modified(doc: Document): Long = doc.getAll(root, "modified").orElse(null)?.values().orEmpty().mapNotNull(::number).maxOrNull() ?: 0
+    fun modified(doc: Document): Long = modified(doc, null)
+    private fun modified(doc: Document, at: Array<ChangeHash>?): Long = (if (at == null) doc.getAll(root, "modified") else doc.getAll(root, "modified", at)).orElse(null)?.values().orEmpty().mapNotNull(::number).maxOrNull() ?: 0
 
     /**
      * When someone last edited the draft on any device. Usually [modified], but an app that rewrites a draft in its own
      * form as it syncs can put the time of that sync there. So changes at the end of the history that left the draft
      * reading as it did before them are passed over.
+     *
+     * Automerge can fail inside while it goes back in a document's history, as `fork` does for some drafts edited on
+     * more than one device. That document can't be used again, not even to save it, so this reads a copy, and reads it
+     * as it was rather than forking it. If that fails too, the date is the one the draft was last written with.
      */
     fun edited(doc: Document): Long {
         val latest = modified(doc)
+        val bytes = doc.save()
         return runCatching {
-            val parents = DraftHistory.parents(doc.encodeChangesSince(emptyArray()))
-            val hashes = doc.heads.associateBy(::hex).toMutableMap()
-            fun <T> at(heads: Collection<ChangeHash>, look: (Document) -> T): T {
-                val then = doc.fork(heads.toTypedArray())
-                try { return look(then) } finally { then.free() }
-            }
-            fun contents(heads: Collection<ChangeHash>) = at(heads) { then -> read(then, "")?.let(::fingerprint) to isDeleted(then) }
-            var steps = 0
-            while (steps < 50) {
-                val before = hashes.keys.firstNotNullOfOrNull { head ->
-                    val deps = parents[head].orEmpty()
-                    if (deps.isEmpty()) return@firstNotNullOfOrNull null
-                    steps++
-                    // Against its own parents, not the draft as merged: an edit that lost to one made at the same time is still an edit.
-                    if (contents(listOf(hashes.getValue(head))) == contents(deps)) (hashes - head) + deps.associateBy(::hex) else null
-                } ?: break
-                hashes.clear()
-                hashes += before
-            }
-            hashes.values.maxOf { head -> at(listOf(head), ::modified) }.takeIf { it > 0 }
-        }.getOrNull() ?: latest
+            val copy = Document.load(bytes)
+            try { edited(copy, copy.heads) } finally { runCatching { copy.free() } }
+        }.getOrNull()?.takeIf { it > 0 } ?: latest
     }
+
+    /** [edited], on a copy nothing else uses. */
+    private fun edited(copy: Document, heads: Array<ChangeHash>): Long {
+        val parents = DraftHistory.parents(copy.encodeChangesSince(emptyArray()))
+        val hashes = heads.associateBy(::hex).toMutableMap()
+        fun contents(heads: Collection<ChangeHash>) = heads.toTypedArray().let { fingerprint(read(copy, "", null, it)) to isDeleted(copy, it) }
+        var steps = 0
+        while (steps < 50) {
+            val before = hashes.keys.firstNotNullOfOrNull { head ->
+                val deps = parents[head].orEmpty()
+                if (deps.isEmpty()) return@firstNotNullOfOrNull null
+                steps++
+                // Against its own parents, not the draft as merged: an edit that lost to one made at the same time is still an edit.
+                if (contents(listOf(hashes.getValue(head))) == contents(deps)) (hashes - head) + deps.associateBy(::hex) else null
+            } ?: break
+            hashes.clear()
+            hashes += before
+        }
+        return hashes.values.maxOf { modified(copy, arrayOf(it)) }
+    }
+
     /** When the draft was first written to its document, in milliseconds since 1970, or 0. */
     fun created(doc: Document): Long = number(doc.get(root, "created").orElse(null)) ?: 0
 
@@ -210,9 +220,11 @@ object DraftDocs {
      * The draft [doc] holds, or null when it is empty. [local] is the same draft as this device has it: its edit
      * baseline, and the bytes of attachments it already has, are kept.
      */
-    fun read(doc: Document, id: String, local: Draft? = null): Draft? {
-        if (isEmpty(doc)) return null
-        val meta = (doc.get(root, "meta").orElse(null) as? AmValue.Map)?.let { json(doc, it) as? JsonObject } ?: JsonObject(emptyMap())
+    fun read(doc: Document, id: String, local: Draft? = null): Draft? = if (isEmpty(doc)) null else read(doc, id, local, null)
+
+    /** The draft as [doc] holds it now, or as it held it [at] a point in its history. */
+    private fun read(doc: Document, id: String, local: Draft?, at: Array<ChangeHash>?): Draft {
+        val meta = (get(doc, "meta", at) as? AmValue.Map)?.let { json(doc, it, at) as? JsonObject } ?: JsonObject(emptyMap())
         fun value(key: String) = text(meta[key]).orEmpty()
         val localFiles = local?.let { files(it).zip(it.attachments).toMap() }.orEmpty()
         // One entry per file: the same picture moved on two devices at once is inserted twice (the next write tidies it).
@@ -234,10 +246,10 @@ object DraftDocs {
                 origin = v("origin"), destination = v("destination"), departure = v("departure"), arrival = v("arrival"))
         }
         val draft = Draft(
-            id = str(doc.get(root, "id").orElse(null))?.ifEmpty { null } ?: id,
-            kind = PostKind.fromRaw(str(doc.get(root, "type").orElse(null)).orEmpty()) ?: PostKind.NOTE,
-            title = textOf(doc, "title"),
-            content = textOf(doc, "body"),
+            id = str(get(doc, "id", at))?.ifEmpty { null } ?: id,
+            kind = PostKind.fromRaw(str(get(doc, "type", at)).orEmpty()) ?: PostKind.NOTE,
+            title = textOf(doc, "title", at),
+            content = textOf(doc, "body", at),
             isHTML = (meta["html"] as? JsonPrimitive)?.let { it.booleanOrNull ?: (it.content == "true") } ?: false,
             target = value("target"),
             tags = list(meta["tags"]).joinToString(", "),
@@ -256,7 +268,7 @@ object DraftDocs {
             editURL = value("edits").ifEmpty { null },
             original = local?.original,
             accountURL = value("site").ifEmpty { null },
-            modified = modified(doc).takeIf { it > 0 } ?: local?.modified ?: System.currentTimeMillis(),
+            modified = modified(doc, at).takeIf { it > 0 } ?: local?.modified ?: System.currentTimeMillis(),
             position = position(doc) ?: local?.position,
         )
         return draft
@@ -277,8 +289,12 @@ object DraftDocs {
 
     // Text
 
-    private fun textOf(doc: Document, key: String): String = when (val value = doc.get(root, key).orElse(null)) {
-        is AmValue.Text -> doc.text(value.id).orElse("")
+    /** A key of the document's root, now or [at] a point in its history. */
+    private fun get(doc: Document, key: String, at: Array<ChangeHash>?): AmValue? =
+        (if (at == null) doc.get(root, key) else doc.get(root, key, at)).orElse(null)
+
+    private fun textOf(doc: Document, key: String, at: Array<ChangeHash>? = null): String = when (val value = get(doc, key, at)) {
+        is AmValue.Text -> (if (at == null) doc.text(value.id) else doc.text(value.id, at)).orElse("")
         is AmValue.Str -> value.value
         else -> ""
     }
@@ -411,10 +427,10 @@ object DraftDocs {
         else -> value.content.toDoubleOrNull()?.let { NewValue.f64(it) } ?: NewValue.str(value.content)
     }
 
-    private fun json(doc: org.automerge.Read, value: AmValue?): JsonElement = when (value) {
-        is AmValue.Map -> JsonObject(doc.mapEntries(value.id).orElse(emptyArray()).associate { it.key to json(doc, it.value) })
-        is AmValue.List -> JsonArray(doc.listItems(value.id).orElse(emptyArray()).map { json(doc, it) })
-        is AmValue.Text -> JsonPrimitive(doc.text(value.id).orElse(""))
+    private fun json(doc: org.automerge.Read, value: AmValue?, at: Array<ChangeHash>? = null): JsonElement = when (value) {
+        is AmValue.Map -> JsonObject((if (at == null) doc.mapEntries(value.id) else doc.mapEntries(value.id, at)).orElse(emptyArray()).associate { it.key to json(doc, it.value, at) })
+        is AmValue.List -> JsonArray((if (at == null) doc.listItems(value.id) else doc.listItems(value.id, at)).orElse(emptyArray()).map { json(doc, it, at) })
+        is AmValue.Text -> JsonPrimitive((if (at == null) doc.text(value.id) else doc.text(value.id, at)).orElse(""))
         is AmValue.Str -> JsonPrimitive(value.value)
         is AmValue.Bool -> JsonPrimitive(value.value)
         is AmValue.Int -> JsonPrimitive(value.value)
