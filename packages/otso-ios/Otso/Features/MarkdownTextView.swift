@@ -57,7 +57,7 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     }
 
     func layoutManager(_ layoutManager: NSLayoutManager, boundingBoxForControlGlyphAt glyphIndex: Int, for textContainer: NSTextContainer, proposedLineFragment proposedRect: CGRect, glyphPosition: CGPoint, characterIndex: Int) -> CGRect {
-        CGRect(x: glyphPosition.x, y: glyphPosition.y, width: 1, height: 1)
+        CGRect(x: glyphPosition.x, y: glyphPosition.y, width: 0, height: 1)
     }
 
     override func drawBackground(forGlyphRange glyphs: NSRange, at origin: CGPoint) {
@@ -65,8 +65,11 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         guard let storage = textStorage, let container = textContainers.first else { return }
         let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
         let left = origin.x + container.lineFragmentPadding, width = container.size.width - container.lineFragmentPadding * 2
-        /// The room of all the lines a stretch of text is on, the parts out of sight included.
+        let text = storage.string as NSString
+        /// The room of all the lines a stretch of text is on, the parts out of sight and its last line break included.
         func room(_ range: NSRange) -> CGRect {
+            var range = range
+            if NSMaxRange(range) < storage.length, text.character(at: NSMaxRange(range)) == 10 { range.length += 1 }
             var box = CGRect.null
             enumerateLineFragments(forGlyphRange: glyphRange(forCharacterRange: range, actualCharacterRange: nil)) { rect, _, _, _, _ in box = box.union(rect) }
             return box.offsetBy(dx: origin.x, dy: origin.y)

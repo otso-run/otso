@@ -199,7 +199,18 @@ struct MarkdownEditor: UIViewRepresentable {
                 storage.addAttribute(.foregroundColor, value: UIColor.secondaryLabel, range: range)
             case .marker:
                 storage.addAttribute(.foregroundColor, value: UIColor.tertiaryLabel, range: range)
-                if !isRevealed(span) { storage.addAttribute(.otsoHidden, value: true, range: range) }
+                guard !isRevealed(span) else { return }
+                storage.addAttribute(.otsoHidden, value: true, range: range)
+                storage.removeAttribute(.backgroundColor, range: range)
+                // Hidden characters that start a line would be laid out at the end of the one before, so the first keeps its place.
+                if range.location == 0 || (storage.string as NSString).character(at: range.location - 1) == 10 {
+                    storage.addAttribute(.otsoSpace, value: true, range: NSRange(location: range.location, length: 1))
+                }
+                // A code block's fences, out of sight, are the room above and below the code in its box.
+                if storage.attribute(.otsoCode, at: range.location, effectiveRange: nil) != nil {
+                    let line = (storage.string as NSString).paragraphRange(for: range)
+                    storage.addAttribute(.paragraphStyle, value: Self.line(10), range: line)
+                }
             case .itemStart:
                 // An item's later lines start under its words, not under its bullet.
                 let start = (storage.string as NSString).substring(with: range).replacingOccurrences(of: "[-*+]", with: "\u{2022}", options: .regularExpression)

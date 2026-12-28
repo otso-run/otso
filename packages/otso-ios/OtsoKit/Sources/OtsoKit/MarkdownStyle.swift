@@ -31,6 +31,9 @@ public struct MarkdownSpan: Equatable, Sendable {
 public enum MarkdownStyle {
     public static func spans(in source: String) -> [MarkdownSpan] {
         guard !source.isEmpty else { return [] }
+        // A text view's string is an NSString underneath, which is several times slower to walk by UTF-8.
+        var source = source
+        source.makeContiguousUTF8()
         var walker = Walker(source: source)
         walker.visit(Document(parsing: source))
         return walker.spans + InlineHTML.spans(in: source, skipping: walker.literal)
