@@ -371,6 +371,30 @@ final class DraftHubTests: XCTestCase {
         XCTAssertEqual(doc.save(), before)
     }
 
+    /// A made-up draft edited apart on two devices, whose history makes Automerge 0.7.2 fail inside `forkAt(heads:)`
+    /// ("MissingOps"). Saving the document after that stopped the app.
+    func testDatingADraftWhoseHistoryAutomergeCannotForkLeavesItUsable() throws {
+        let saved = try XCTUnwrap(Data(base64Encoded: """
+            hW9KgzwH+b0A2gcCEFRR9jNATvWhj9Ge8ganHhsQhlTpO29B//QFkaJOed0oqAEZx1RMfM/Y+IkQk3x6+7cfWiwpc1krt5IWxsVSkBTGdgcBBQMFEwcjBkAG
+            QwRWAg4BBQIOETYTbRVMITYjdjQEQhNWP1fUAYABNYEBC4MBKn4BAAQBfgEABAF8DSo2OwIDfwECAgMBfQABAgMBAgAEAQYHAA3vAAEADQQD5gAEAwp+qgGt
+            AQAPAgAAAQIAAAF/AQMAAwF/AAcBfwADAQ8ACAEHAH8BAwALAX8ACgEEAAYBAgAIAQIAfwEABQANAgB4DgFxEQFuBQ8CAX/cAAIBfKJ/IwE8AgF8QgFbbwIB
+            fxIJAX8ABAF/HwcBf1oCAX8AAwF+1ACsfwIBc1oBxwA0TAE1AUoBt38oIwUBfgM2AgF/nX8DAX8pBQF9UgEvBwF9SgFTAAN+eAB8BGJvZHkHY3JlYXRlZAJp
+            ZARtZXRhBghtb2RpZmllZH0IcG9zaXRpb24FdGl0bGUEdHlwZQBqfwtzb2NpYWwtY29weQIEdGFncwACBQF/AAgBBgB/AQMADAF/AAIBCgB/AQQACQECAH8B
+            AwACAQMACgF/AAsBAwAHAX8ACQECAAYBcQQIdQkDKjY6AgN8235/7ACgfwUBfnIPAgF/3AADAX1EATwDAXpCP51/bwESCQF+IGEDAX8fCAF8WgEmWwIBfdQA
+            Aax/AgF0WscANAFMNQECSQFeIwUBfgM2AgF+Apx/AgF/KQYBflIvBwF3AkkBUwKfAQN+Aw1qAwJ/BAIBfwAHAX8E6wABfwACAgIBfAAkxgQABiR9hQEARgUW
+            AkYDFnsmFkY2Rg8WfyYEFn0mFiYGFn1GNkYgFgJGBBZ/JgQWe0Y2RhYmCxYDAAIW6AdERTQ4NkZGOS05MkRGLTQ5RDYtQjg1OS1GMzFBM0UzNzQ4RTHoB7gX
+            iCfwLtg2wD7m69pUCSkQQG5vdGV4dHdvePCfkYvwn4+9c29uw6kg8J+nkeKAjfCfmoB0d29veGVvbmV0YS0gCnjDqWZjYWbDqSDDqWxvbmVvbvCfp5HigI3w
+            n5qAZW5jZyAKc2VldHcgaGVydHdvZW9vbm0KYy0gLSBpdGXwn5GL8J+PvWFmYWbDqW0KaXTwn6eR4oCN8J+agGXDqW0Kb24gaXQteCB0enoEAAUBBQADAQUA
+            fwEOAAIBfwAFAQUABQEIAH8BBwB/AQIAfwEHAAkBBQALAX8ACwF+AAEDAH8ACAF/ACwBfgABejc2OgIDQwIBfUdgJAUBfgI4AwF7Rj0BBQIHAXxJAToCDwF8
+            RjuJf/4ABQ==
+            """, options: .ignoreUnknownCharacters))
+        let doc = try Document(saved)
+        let before = doc.save()
+        XCTAssertGreaterThan(DraftDocs.edited(doc), 0)
+        XCTAssertEqual(doc.save(), before)
+        XCTAssertNotNil(DraftDocs.read(doc, id: UUID()))
+    }
+
     func testOfEditsMadeApartTheLaterOneCounts() throws {
         for late in [true, false] {
             let a = Document()
