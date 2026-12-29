@@ -145,6 +145,43 @@ final class MarkdownStyleTests: XCTestCase {
         XCTAssertEqual(image.source, "![a](https://example.com/a.jpg)")
     }
 
+    func testCharacterReferencesInAPicture() throws {
+        var image = try XCTUnwrap(PostFigure(#"<img src="https://example.com/a.jpg?a=1&#38;b=2" alt="&#169; &#x2019; &amp;lt;">"#))
+        XCTAssertEqual(image.src, "https://example.com/a.jpg?a=1&b=2")
+        XCTAssertEqual(image.alt, "© ’ &lt;")
+        image.alt = "New"
+        XCTAssertEqual(image.source, #"<img src="https://example.com/a.jpg?a=1&amp;b=2" alt="New">"#)
+        for source in [
+            #"<img src="https://example.com/a.jpg" alt="&copy;">"#,
+            ##"<img src="https://example.com/a.jpg" alt="&#150;">"##,
+            "![&copy;](https://example.com/a.jpg)",
+        ] { XCTAssertNil(PostFigure(source), source) }
+    }
+
+    func testEditingOnePictureKeepsTheNext() throws {
+        let one = "![one](https://example.com/1.jpg)", two = "![two](https://example.com/2.jpg)"
+        func edited(_ text: String, _ picture: String, _ change: (inout PostFigure) -> Void) throws -> String {
+            var figure = try XCTUnwrap(PostFigure(picture))
+            change(&figure)
+            let edit = PostFigure.edit(text, (text as NSString).range(of: picture), to: figure)
+            return (text as NSString).replacingCharacters(in: edit.range, with: edit.source)
+        }
+        func removed(_ text: String, _ picture: String) -> String {
+            let edit = PostFigure.edit(text, (text as NSString).range(of: picture), to: nil)
+            return (text as NSString).replacingCharacters(in: edit.range, with: edit.source)
+        }
+        let figure = #"<figure class="align-right"><img src="https://example.com/1.jpg" alt="one"></figure>"#
+        let moved = try edited("\(one)\n\(two)\n\nend", one) { $0.align = .right }
+        XCTAssertEqual(moved, "\(figure)\n\n\(two)\n\nend")
+        XCTAssertEqual(figures(moved).map(\.1), [figure, two])
+        XCTAssertEqual(try edited("\(one)\n\nend", one) { $0.align = .right }, "\(figure)\n\nend")
+        XCTAssertEqual(try edited(one, one) { $0.align = .right }, figure)
+        XCTAssertEqual(try edited("\(one)\n\(two)", one) { $0.alt = "new" }, "![new](https://example.com/1.jpg)\n\(two)")
+        XCTAssertEqual(removed("a\n\n\(one)\n\nend", one), "a\n\nend")
+        XCTAssertEqual(removed("\(one)\n\(two)\n\nend", two), "\(one)\n\nend")
+        XCTAssertEqual(removed("\(one)\n\(two)\n\nend", one), "\(two)\n\nend")
+    }
+
     func testHTMLTagsFormatTheirWords() {
         let source = "A <em>soft</em> and <strong>hard</strong> <a href=\"https://example.com/?a=1\">link</a>, `<b>no</b>`, 1 < 2 and <https://example.com>"
         XCTAssertEqual(text(source, .emphasis), ["<em>soft</em>"])

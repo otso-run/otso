@@ -342,13 +342,7 @@ struct MarkdownEditor: UIViewRepresentable {
         func change(_ range: NSRange, to figure: PostFigure?) {
             guard let view, NSMaxRange(range) <= (view.text as NSString).length else { return }
             let old = view.text ?? ""
-            var range = range
-            let source = figure?.source ?? ""
-            if figure == nil {
-                // Its line goes with it, and the blank line after.
-                let text = old as NSString
-                while NSMaxRange(range) < text.length, text.character(at: NSMaxRange(range)) == 10, range.length < text.length { range.length += 1 }
-            }
+            let (range, source) = PostFigure.edit(old, range, to: figure)
             let new = (old as NSString).replacingCharacters(in: range, with: source)
             let caret = TextDiff.moveCaret(old, new, view.selectedRange.location)
             replace(range, with: source, select: NSRange(location: caret, length: 0))

@@ -46,6 +46,8 @@ public struct PostFigure: Equatable, Sendable {
     public init?(_ source: String) {
         let source = source.trimmingCharacters(in: .whitespacesAndNewlines)
         if let parts = Self.groups(Self.markdown, source) {
+            // Markdown reads `&copy;` as a character, which would be lost in writing it back.
+            guard Self.references(in: source).isEmpty else { return nil }
             self.init(src: parts[1], alt: parts[0].replacingOccurrences(of: #"\\([\\\[\]])"#, with: "$1", options: .regularExpression))
             form = .markdown
         } else if let parts = Self.groups(Self.tag, source) {
@@ -68,7 +70,9 @@ public struct PostFigure: Equatable, Sendable {
         let text = attributes as NSString
         var found: [String: String] = [:], end = 0
         for match in Self.attribute.matches(in: attributes, range: NSRange(location: 0, length: text.length)) {
-            found[text.substring(with: match.range(at: 1))] = Self.decode(text.substring(with: match.range(at: 2)))
+            let value = text.substring(with: match.range(at: 2))
+            guard Self.references(in: value).allSatisfy({ Self.character($0) != nil }) else { return nil }
+            found[text.substring(with: match.range(at: 1))] = Self.decode(value)
             end = NSMaxRange(match.range)
         }
         guard end == text.length, let src = found["src"], !src.isEmpty,
@@ -100,6 +104,29 @@ public struct PostFigure: Equatable, Sendable {
         return "<figure\(kind)>\(image)\(words.isEmpty ? "" : "<figcaption>\(words)</figcaption>")</figure>"
     }
 
+    /// The edit that puts `figure` in place of the picture at `range`, or takes that picture out (nil).
+    public static func edit(_ text: String, _ range: NSRange, to figure: PostFigure?) -> (range: NSRange, source: String) {
+        let text = text as NSString
+        func isBlank(_ line: NSRange) -> Bool { text.substring(with: line).allSatisfy(\.isWhitespace) }
+        let after = NSMaxRange(text.lineRange(for: range))
+        guard let figure else {
+            // Its line goes with it, and the blank lines after, unless they end the paragraph of the line before.
+            let start = text.lineRange(for: range).location
+            let isApart = start == 0 || isBlank(text.lineRange(for: NSRange(location: start - 1, length: 0)))
+            var range = range
+            while NSMaxRange(range) < text.length, text.character(at: NSMaxRange(range)) == 10 {
+                range.length += 1
+                if !isApart { break }
+            }
+            return (range, "")
+        }
+        var source = figure.source
+        // HTML runs to the next blank line, so without one it would take in the lines after a Markdown image.
+        if source.hasPrefix("<"), !text.substring(with: range).hasPrefix("<"), after < text.length,
+           !isBlank(text.lineRange(for: NSRange(location: after, length: 0))) { source += "\n" }
+        return (range, source)
+    }
+
     private static func oneLine(_ text: String) -> String {
         text.replacingOccurrences(of: #"\s*\n\s*"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
     }
@@ -110,8 +137,32 @@ public struct PostFigure: Equatable, Sendable {
         return (1..<match.numberOfRanges).map { match.range(at: $0).location == NSNotFound ? "" : text.substring(with: match.range(at: $0)) }
     }
 
-    private static let entities = [("&quot;", "\""), ("&lt;", "<"), ("&gt;", ">"), ("&#39;", "'"), ("&apos;", "'"), ("&amp;", "&")]
-    private static func decode(_ text: String) -> String { entities.reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1) } }
+    private static let reference = try! NSRegularExpression(pattern: "&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);")
+    private static let named = ["quot": "\"", "lt": "<", "gt": ">", "apos": "'", "amp": "&"]
+
+    /// The names or numbers of the character references in some HTML, such as `amp` and `#39`.
+    private static func references(in text: String) -> [String] {
+        reference.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length)).map { (text as NSString).substring(with: $0.range(at: 1)) }
+    }
+
+    /// What a reference stands for, or nil for one this doesn't know. Browsers read control numbers their own way.
+    private static func character(_ name: String) -> String? {
+        guard name.hasPrefix("#") else { return named[name] }
+        let digits = name.dropFirst()
+        let number = digits.lowercased().hasPrefix("x") ? UInt32(digits.dropFirst(), radix: 16) : UInt32(digits)
+        guard let number, number >= 32, !(127...159).contains(number) else { return nil }
+        return Unicode.Scalar(number).map { String(Character($0)) }
+    }
+
+    private static func decode(_ text: String) -> String {
+        var result = text as NSString
+        for match in reference.matches(in: text, range: NSRange(location: 0, length: result.length)).reversed() {
+            guard let character = character(result.substring(with: match.range(at: 1))) else { continue }
+            result = result.replacingCharacters(in: match.range, with: character) as NSString
+        }
+        return result as String
+    }
+
     private static func encode(_ text: String) -> String {
         text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "\"", with: "&quot;")
             .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
