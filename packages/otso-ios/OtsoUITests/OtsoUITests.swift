@@ -14,13 +14,24 @@ final class OtsoUITests: XCTestCase {
     private func route(_ path: String, _ items: [String: String] = [:]) -> [String] {
         var components = URLComponents(string: "otso://" + path)!
         if !items.isEmpty { components.queryItems = items.map { URLQueryItem(name: $0.key, value: $0.value) } }
-        return ["--route", components.url!.absoluteString]
+        // XCTest drops apostrophes from launch arguments, and a URL may have them as they are.
+        return ["--route", components.url!.absoluteString.replacingOccurrences(of: "'", with: "%27")]
     }
 
     /// A growing text field is a text view to XCUITest on some releases and a text field on others.
     private func content(in app: XCUIApplication) -> XCUIElement {
         let view = app.textViews["composer.content"]
         return view.waitForExistence(timeout: 3) ? view : app.textFields["composer.content"]
+    }
+
+    /// Taps a button of an alert that was just typed in. The keyboard leaves for a moment after the test types, and the
+    /// alert moves with it: a tap then misses, and XCTest cancels the alert as if it were in the way.
+    private func tap(_ button: String, in alert: XCUIElement, of app: XCUIApplication) {
+        sleep(1)
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+        sleep(1)
+        alert.buttons[button].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 3), "\(button) should close the alert")
     }
 
     /// Holds New Post and picks a type.
@@ -189,7 +200,9 @@ final class OtsoUITests: XCTestCase {
         row(text, in: app).tap()
         XCTAssertTrue(app.buttons["publish"].waitForExistence(timeout: 5)); app.buttons["publish"].tap()
         XCTAssertTrue(app.buttons["posts.kind.all"].waitForExistence(timeout: 15), "Is scripts/fixture_server.py running?")
-        XCTAssertTrue(row(text, in: app).waitForExistence(timeout: 5)); capture("after-publishing")
+        // The site's posts are below the drafts, which earlier tests may have left many of.
+        for _ in 0..<12 where !row(text, in: app).waitForExistence(timeout: 1) { app.swipeUp() }
+        XCTAssertTrue(row(text, in: app).exists); capture("after-publishing")
     }
 
     func testBlankNoteCannotPostAndLeavesNoDraft() {
@@ -531,7 +544,7 @@ final class OtsoUITests: XCTestCase {
         let field = app.alerts["Link"].textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 3))
         field.typeText("quill.example")
-        app.alerts["Link"].buttons["Add"].tap()
+        tap("Add", in: app.alerts["Link"], of: app)
         editor.typeText("site")
         // The link goes where the cursor was, still inside the marks, with its label at the cursor.
         XCTAssertEqual(editor.value as? String, typed + "**strong*soft [site](https://quill.example/)***")
@@ -584,6 +597,33 @@ final class OtsoUITests: XCTestCase {
         sleep(1)
         keep(app, "article-caret-in-bold")
         XCTAssertEqual(editor.value as? String, text)
+    }
+
+    /// A tap on a picture opens its menu, and a new description changes nothing else in the text.
+    func testPictureMenuEditsItsDescription() throws {
+        let text = """
+        Before.
+
+        <figure class="align-right"><img src="http://localhost:8765/photo.jpg" alt="Old words"><figcaption>A caption</figcaption></figure>
+
+        After.
+        """
+        let app = launch(route("article", ["text": text]))
+        let editor = app.textViews["article.content"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        let picture = app.buttons["figure"].firstMatch
+        XCTAssertTrue(picture.waitForExistence(timeout: 5))
+        sleep(2)
+        picture.tap()
+        XCTAssertTrue(app.buttons["Edit Description"].waitForExistence(timeout: 3))
+        for name in ["Edit Caption", "Placement", "Edit as Text", "Remove"] { XCTAssertTrue(app.buttons[name].exists, name) }
+        keep(app, "picture-menu")
+        app.buttons["Edit Description"].tap()
+        let alert = app.alerts["Description"], field = alert.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        field.typeText(" and new")
+        tap("Save", in: alert, of: app)
+        XCTAssertEqual(editor.value as? String, text.replacingOccurrences(of: "Old words", with: "Old words and new"))
     }
 
     private func keep(_ app: XCUIApplication, _ name: String) {
