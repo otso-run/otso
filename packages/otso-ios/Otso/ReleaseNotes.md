@@ -2,6 +2,12 @@
 
 The top version is the app's version: run `python3 scripts/generate_project.py` after adding one. Each `-` line shows in the app under What's New.
 
+## 1.9
+
+- Articles look like the post while you write: pictures and videos show with their captions, and Markdown and HTML marks are hidden until your cursor is in them.
+- Tap a picture to play a video, change its description, caption or placement, edit it as text, or remove it.
+- The article editor has its margins back on iPhone.
+
 ## 1.8
 
 - Fixes a crash just after opening the app, while drafts were syncing.

@@ -31,7 +31,7 @@ enum DeviceName {
 
 /// A text view that shows other devices' carets, each a coloured bar with the device's name above it. They are
 /// subviews of the text view, so they scroll with the text, and they are placed again whenever it lays out.
-final class CursorTextView: UITextView {
+class CursorTextView: UITextView {
     var others: [OtherCursor] = [] {
         didSet { if others != oldValue { placeOthers() } }
     }
